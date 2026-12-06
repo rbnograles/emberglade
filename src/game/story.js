@@ -1,12 +1,13 @@
 import { xpToNext } from './progress.js';
 import { bearing } from './quests.js';
 import { checkTitleUnlocks } from './titles.js';
+import { LORE, TWELVE_ORDER } from './mythics.js';
+import { rankIndex } from './guild.js';
+import { isFeatureUnlocked } from './unlocks.js';
 
 // Story and Exploration: how a world begins, and Hesper's story. In Story the player wakes beside her
 // camp; in Exploration somewhere a long walk from it, and the story starts when they find her.
-// Her prologue is three story days. Each day is a list of steps done one at a time; a step is done by
-// events (as the guided goals are) noted after it became the step in hand. When a day is done the
-// next opens at the next dawn, or at once if that day ended with a dawn or a night's sleep.
+// Survival steps count events in order. The trials read milestones from the player's saved progress.
 export const MODES = ['story', 'exploration'];
 export const MODE_NAMES = { story: 'Story', exploration: 'Exploration' };
 export const MODE_TEXT = {
@@ -17,9 +18,9 @@ export const STORY_START = 10; // tiles south of the fire a Story player wakes, 
 export const EXPLORE_NEAR = 300; // and an Exploration player, between these two distances from it
 export const EXPLORE_FAR = 700;
 export const SEEN_RANGE = 200; // tiles: the camp's smoke is seen from this far
-export const REACH_VILLAGE = 30; // tiles: the village of day 3 is found on coming this close
+export const REACH_VILLAGE = 30; // tiles: the city of Stage 3 is found on coming this close
 export const RUMOUR_ROUND = 50; // a rumour's distance, to the nearest this many tiles
-export const END_COINS = 30; // what the end of the prologue pays
+export const END_COINS = 30; // reward for reporting the City of Beginning
 export const END_SHARE = 0.75; // and this much of a level
 
 // The first thing she says, by how the world began.
@@ -28,38 +29,121 @@ export const MEET = {
   exploration: "You found my smoke, then. Good. Not many walk this far without a reason. I'm Hesper, and I watch for things most people would rather not see coming. Sit. Whatever brought you can wait until you've eaten.",
 };
 
+const rank = (id) => ({
+  text: `Reach Guild Rank ${id}`,
+  met: (g) => g.rules?.enemies === 0 || rankIndex(g.guild?.rank) >= rankIndex(id),
+});
+const hearth = (id, name) => ({
+  text: `Restore ${name}'s Hearth`,
+  met: (g) => g.encounters?.restored?.has(id) || g.gen?.restored?.has(id),
+});
+const delve = (id, name) => ({
+  text: `Reach Floor 3 in ${name}`,
+  met: (g) => (g.dungeons?.bestFloor?.[id] ?? 0) >= 3 || (g.dungeons?.clears?.[id] ?? 0) > 0,
+});
+const fortress = (tier, name) => ({
+  text: `Claim the banner of ${name}`,
+  met: (g) => [...(g.worldStory?.liberated ?? [])].some((key) => g.gen?.fortresses?.get(key)?.tier === tier),
+});
+const vehicle = (id, name) => ({
+  text: `Build a ${name}`,
+  met: (g) => g.journal?.items?.has(id) || (g.questlines?.counts?.[`build:${id}`] ?? 0) > 0,
+});
+
 /**
- * Hesper's 3-Day Prologue steps, each paired with a balanced XP reward so following Hesper's story
- * moves the player steadily across early levels (Lv 1 → Lv 7+) alongside the guided goals.
- * `{village}`, `{far}` and `{way}` are filled in from the village chosen when day 3 opens.
+ * How: Each trial lists boss slots and milestones that read existing progress.
+ * Why: Bosses and milestones can be completed before Hesper assigns the stage.
+ * Benefits: A save can resume without repeating a victory or clearing a dungeon again.
  */
-export const PROLOGUE = [
+export const ACT_I = [
   {
+    title: 'First Light',
     steps: [
       { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 8, say: 'Sit, if you like. The fire is warm.' },
       { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, xp: 15, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
       { text: 'Live through the night', need: { dawn: 1 }, night: true, xp: 25, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
     ],
-    close: "You're still here. That's more than most manage on their first night. The gloomlings came to the edge of your light and no further. Remember that: the dark only takes what it can reach. Rest. I'll have more for you at dawn.",
+    close: "You're still here. That's more than most manage on their first night. The gloomlings came to the edge of your light and no further. Remember that: the dark only takes what it can reach.",
   },
   {
+    title: 'Fire, Roof, and Bed',
     steps: [
       { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 25, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
       { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 35, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
       { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 35, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
-    close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Tomorrow I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",
+    close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Now I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",
   },
   {
+    title: 'The City of Beginning',
     steps: [
       { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, xp: 45, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
       { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, xp: 30, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
       { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, xp: 0, say: 'Well? Come back and tell me what they said.' },
     ],
+    close: "So the city feels it too. Take these coins and look for my Watchers' chronicles. Before I can send you farther, I need to know what you'll do when a great beast stands between you and home.",
+  },
+  {
+    title: 'Hearth and Steel', bosses: [['cockatrice']],
+    say: "Start with the Cockatrice. The Guild and Briarhart's hearth will stand you in good stead. Seek the Forge teacher and watch for the Iron Company's first dispatches.",
+    milestones: [rank('E'), hearth('briarhart', 'Briarhart')],
+  },
+  {
+    title: 'Beasts of the Meadow', bosses: [['manticore'], ['stormmare']],
+    say: 'The Manticore and Stormmare hold the meadow. Follow the first Watcher dispatches and see what you can bring back from Ironhollow.',
+    milestones: [rank('D'), delve('known:0', 'Ironhollow Bastion')],
+  },
+  {
+    title: 'Into the Blossom', bosses: [['peryton']],
+    say: 'The Peryton runs the Blossom Grove. Look for the Loom and Rune teacher when you arrive, and seek out the Beast Hunter when the Guild knows your name.',
+    milestones: [rank('C'), fortress(1, 'an Outpost Palisade')],
+  },
+  {
+    title: 'Petals and Spirit-Fire', bosses: [['bloomwyrm'], ['qilin']],
+    say: 'Petalveil has been left to tend that hearth alone. Help her. The Bloom Wyrm and Qilin are near, and you will want a boat and a way to glide before this road is done.',
+    milestones: [
+      hearth('petalveil', 'Petalveil'),
+      {
+        text: 'Complete a Teacher Trial',
+        met: (g) => g.rules?.enemies === 0 || ['forge', 'hunter', 'hearths', 'arcanist', 'vanguard', 'sovereign', 'artisan', 'invocations']
+          .some((id) => (g.questlines?.stage?.[id] ?? 0) > 0 || g.trials?.won(id)),
+      },
+      vehicle('boat', 'Boat'), vehicle('glider', 'Glider'),
+    ],
+  },
+  {
+    title: 'Shadows of Autumn', bosses: [['barghest']],
+    say: 'Seek Acornback and the Barghest in the autumn woods. The Arcanist and Hearths teachers, Master Kaien, and the Calamity Dungeons lie along this road.',
+    milestones: [rank('B'), hearth('acornback', 'Acornback')],
+  },
+  {
+    title: 'Hunger Under the Leaves', bosses: [['wendigo'], ['harvestwraith', 'hydra']],
+    say: 'Find the Wendigo and the Harvest Wraith, or hunt the Hydra in its place. Delve into Silvervein and take an Iron Bastion. See the Iron Company through if you can.',
+    milestones: [delve('known:1', 'Silvervein Catacombs'), fortress(3, 'an Iron Bastion')],
+  },
+  {
+    title: 'Deep Timber and Vanguard', bosses: [['werewolf']],
+    say: 'The Werewolf stalks the pines. Conecrest needs a hand, and the Vanguard and Warlord dispatches will take you farther into the forest.',
+    milestones: [rank('A'), hearth('conecrest', 'Conecrest')],
+  },
+  {
+    title: 'Terrors of the Pines', bosses: [['direbear'], ['webmother', 'greendragon']],
+    say: 'Face the Dire Bear and the Webmother, or take the Green Dragon in its place. Visit the Sanctum of Ambrel. Master Kaien can teach you to see a blow coming and give you the Will to meet it.',
+    milestones: [
+      delve('known:2', 'Gilded Sanctum of Ambrel'),
+      { text: 'Learn Observation and Armament Will', met: (g) => g.rules?.enemies === 0 || (g.progress?.hakiMastery ?? 0) >= 2 },
+    ],
+  },
+  {
+    title: 'Ready for the Twelve',
+    steps: [{ text: 'Speak to Hesper at Level 200 or higher', need: { 'talk:hesper': 1 }, say: 'You have walked the trials. Come back when you are ready for what lies beyond them.' }],
   },
 ];
 
-// What she tells at the end of the prologue. {country}: where the gentlest seal not yet taken lies.
+export const LEGENDARY_TRIALS = ACT_I.flatMap((stage) => stage.bosses ?? []);
+export const SEALS_MIN_LEVEL = 200;
+
+// What she tells at the end of Act I. {country}: where the gentlest seal not yet taken lies.
 export const ENDING = [
   "They told you the evenings are longer. They don't know why. I do. Sit down; this takes a while.",
   'Before the hearths, before the keepers, something was made and never finished: the Unmade Titan. Those who made it could not end it, so they bound it with twelve seals.',
@@ -78,24 +162,31 @@ export const ENDING = [
 ];
 
 export class Story {
-  constructor(game, mode, saved) {
+  constructor(game, mode, saved, seals) {
     this.game = game;
     this.mode = MODES.includes(mode) ? mode : 'exploration';
     const s = saved && typeof saved === 'object' ? saved : {};
     this.met = !!s.met;
-    this.day = Number.isInteger(s.day) && s.day >= 0 && s.day < PROLOGUE.length ? s.day : 0;
-    this.step = Number.isInteger(s.step) && s.step >= 0 && s.step < PROLOGUE[this.day].steps.length ? s.step : 0;
+    this.day = Number.isInteger(s.day) && s.day >= 0 && s.day < ACT_I.length ? s.day : 0;
+    this.step = Number.isInteger(s.step) && s.step >= 0 && s.step < (ACT_I[this.day].steps?.length ?? 0) ? s.step : 0;
     this.progress = Object.fromEntries(Object.entries(s.progress && typeof s.progress === 'object' ? s.progress : {}).filter(([, n]) => Number.isFinite(n)));
-    this.opens = Number.isFinite(s.opens) ? s.opens : null; // the game day the day in `day` opens on; null once open
     this.fainted = !!s.fainted; // fainted since the night step began
     const v = s.village;
-    this.village = v && typeof v.key === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z) ? { key: v.key, name: String(v.name ?? 'the village'), x: v.x, z: v.z } : null;
+    this.village = v && typeof v.key === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z)
+      ? { key: v.key, name: String(v.name ?? 'the village'), x: v.x, z: v.z } : null;
+    if (this.day === 2) {
+      const city = this.beginningCityTarget();
+      if (!this.village || city?.key === this.village.key) this.village = city ?? this.village ?? this.nearestVillage();
+      if (!this.village) this.step = ACT_I[2].steps.length - 1;
+    }
     this.rumoured = !!s.rumoured;
     this.seen = this.mode === 'story' || !!s.seen;
-    this.fresh = !!s.fresh; // a day has opened that she has not been spoken to about
-    this.done = !!s.done;
+    this.fresh = !!s.fresh || Number.isFinite(s.opens); // Includes stages waiting for dawn in older saves.
+    // Earlier worlds allowed the player to win seals before finishing Hesper's opening quests.
+    const hadSeal = Array.isArray(seals?.taken) && seals.taken.some((id) => TWELVE_ORDER.includes(id));
+    this.done = !!s.done || hadSeal;
     // Opening arrival scene played once on brand-new worlds; legacy saves that already started skip it
-    this.introSeen = s.introSeen !== undefined ? !!s.introSeen : !!(s.met || s.done || (Number.isInteger(s.day) && s.day > 0) || (Number.isInteger(s.step) && s.step > 0));
+    this.introSeen = s.introSeen !== undefined ? !!s.introSeen : !!(s.met || this.done || (Number.isInteger(s.day) && s.day > 0) || (Number.isInteger(s.step) && s.step > 0));
     this.wait = 0;
   }
 
@@ -117,10 +208,37 @@ export class Story {
 
   get camp() { return this.game.gen.camp; }
 
-  // The step in hand, or null while waiting for a dawn or once the prologue is done.
-  get current() {
-    if (this.done || this.opens !== null) return null;
-    return PROLOGUE[this.day]?.steps[this.step] ?? null;
+  // Keep the zero-based day field in saves. The UI shows it as a stage number.
+  get stage() { return ACT_I[this.day]; }
+
+  get current() { return this.done ? null : this.stage.steps?.[this.step] ?? null; }
+
+  /**
+   * How: Reads the saved kill journal for any boss in the slot.
+   * Why: Alternatives satisfy the same trial and repeated kills never add a second slot.
+   * Benefits: The story and tracker use the same check after a reload.
+   * @param {string[]} ids
+   * @returns {boolean}
+   */
+  trialDone(ids) {
+    return this.game.rules?.enemies === 0 || ids.some((id) => (this.game.journal?.slain?.[id] ?? 0) > 0);
+  }
+
+  /**
+   * How: Checks the current stage's bosses and parallel milestones.
+   * Why: The player can complete the objectives in any order.
+   * Benefits: The HUD and quest details both show live progress without a second record of victories.
+   * @returns {{text: string, done: boolean}[]}
+   */
+  trialObjectives() {
+    if (this.done || !this.stage.bosses) return [];
+    return [
+      ...this.stage.bosses.map((ids) => ({
+        text: `Defeat ${ids.map((id) => LORE[id].name).join(' or ')}`,
+        done: this.trialDone(ids),
+      })),
+      ...this.stage.milestones.map(({ text, met }) => ({ text, done: !!met(this.game) })),
+    ];
   }
 
   // {village}, {far} and {way}, from the camp to the village of day 3.
@@ -142,65 +260,75 @@ export class Story {
   note(key, n = 1) {
     const step = this.current;
     if (!step || !(key in step.need)) return;
+    if (this.day === ACT_I.length - 1 && this.game.progress.level < SEALS_MIN_LEVEL) return;
     this.progress[key] = Math.min(step.need[key], (this.progress[key] ?? 0) + n);
-    if (Object.entries(step.need).every(([k, want]) => (this.progress[k] ?? 0) >= want)) this.complete(key === 'dawn' || key === 'sleep');
+    if (Object.entries(step.need).every(([k, want]) => (this.progress[k] ?? 0) >= want)) this.complete();
     else this.game.emit('story', { state: 'progress' });
   }
 
   /**
-   * Completes the current Prologue step, paying its balanced step XP reward and advancing to the
-   * next step, next day, or Prologue completion.
-   *
-   * How: Grants `doneStep.xp` (when positive) via `game.gainXp()`, announces the step + XP toast,
-   * clears per-step progress, and advances `this.step` / `this.day` (opening immediately when
-   * finished by `dawn` or `sleep`).
-   * Why: Previously Hesper's 8 intermediate Prologue steps gave zero XP, making the story feel
-   * unrewarding compared to gathering goals.
-   * Benefits:
-   * - Every completed Hesper objective visibly advances the player's level toward Journal, Skills,
-   *   and Mercenaries unlocks.
-   *
-   * @param {boolean} [byDawn=false] - True when completed by surviving dawn or sleeping.
+   * How: Pays the current step's XP and opens the next step or stage.
+   * Why: Quest completion controls the story pace.
+   * Benefits: The next objective is available as soon as the player finishes the previous one.
    * @returns {void}
    */
-  complete(byDawn = false) {
-    const g = this.game, steps = PROLOGUE[this.day].steps, doneStep = steps[this.step];
-    const stepXp = doneStep?.xp ?? 0;
-    if (stepXp > 0) g.gainXp(stepXp);
-    g.toast(`Story: ${this.fill(doneStep.text)}, done${stepXp > 0 ? ` (+${stepXp} XP)` : ''}`);
+  complete() {
+    const g = this.game, doneStep = this.current;
+    if (!doneStep) return;
+    if (doneStep.xp > 0) {
+      g.gainXp(doneStep.xp);
+      g.toast(`Story objective complete · +${doneStep.xp} XP`);
+    }
     this.progress = {};
-    this.step++;
-    if (this.step < steps.length) {
-      if (steps[this.step].night) this.fainted = false;
+    if (this.step + 1 < this.stage.steps.length) {
+      this.step++;
+      if (this.current.night) this.fainted = false;
       g.emit('story', { state: 'step' });
       return;
     }
-    if (this.day === PROLOGUE.length - 1) return void this.finish();
-    this.day++;
-    this.step = 0;
-    this.opens = byDawn ? g.day : g.day + 1;
-    if (byDawn) this.openDay();
-    else g.emit('story', { state: 'rest' });
-  }
-
-  // A new day of the story opens. Day 3 sends the player to the City of Beginning (falling back to nearest village).
-  openDay() {
-    this.opens = null;
-    this.fresh = true;
-    this.progress = {};
-    if (this.day === 2) {
-      this.village = this.beginningCityTarget() ?? this.nearestVillage();
-      if (!this.village) this.step = PROLOGUE[2].steps.length - 1; // none anywhere near: straight back to her
-    }
-    this.game.toast(`Story, day ${this.day + 1}: ${this.fill(this.current.text)}`);
-    this.game.emit('story', { state: 'day' });
+    if (this.day === ACT_I.length - 1) return void this.finish();
+    if (this.day === 2) this.finishFirstFires();
+    else this.openNextStage();
   }
 
   /**
-   * Resolves the **City of Beginning** as Hesper's Day 3 quest destination.
+   * How: Advances the stage and resolves the city target on entry to Stage 3.
+   * Why: Stage transitions need no calendar check.
+   * Benefits: City travel and trial objectives appear as soon as they are available.
+   * @returns {void}
+   */
+  openNextStage() {
+    this.day++;
+    this.step = 0;
+    this.fresh = true;
+    if (this.day === 2) {
+      this.village = this.beginningCityTarget() ?? this.nearestVillage();
+      if (!this.village) this.step = ACT_I[2].steps.length - 1;
+    }
+    this.game.toast(`Act I · Stage ${this.day + 1}/${ACT_I.length} · ${this.stage.title}`);
+    this.game.emit('story', { state: 'stage' });
+  }
+
+  /**
+   * How: Opens Stage 4 and pays the city report reward.
+   * Why: The city report opens World Chronicles before the Legendary hunts.
+   * Benefits: Players can claim the city reward once and pursue the parallel stories immediately.
+   * @returns {void}
+   */
+  finishFirstFires() {
+    const g = this.game, chroniclesOpen = isFeatureUnlocked(g, 'world_story');
+    this.openNextStage();
+    g.give('coin', END_COINS);
+    g.gainXp(Math.round(xpToNext(g.progress.level) * END_SHARE));
+    if (!chroniclesOpen) g.toast('World Chronicles are open. Press J to see them.');
+    g.emit('inv');
+  }
+
+  /**
+   * Resolves the **City of Beginning** as Hesper's Stage 3 destination.
    *
    * How: Reads `this.game.gen.beginningCity` and returns its `{ key, name, x, z, radius }` record
-   * so Hesper's Day 3 steps guide the player directly to its octagonal gates and citizens.
+   * so Hesper's Stage 3 steps guide the player directly to its octagonal gates and citizens.
    * Why: Makes visiting the City of Beginning an official milestone of Hesper's Prologue quest.
    * Benefits:
    * - Clean fallback to `nearestVillage()` if an older synthetic test omits `beginningCity`.
@@ -228,35 +356,45 @@ export class Story {
     const g = this.game;
     this.done = true;
     this.progress = {};
-    // Give the player breathing room before the first Creature Breakout warning after Hesper's reveal
-    if (g.disasters && !g.disasters.coming && !g.disasters.current) {
-      g.disasters.next = Math.max(g.disasters.next, g.day + 5);
+    if (g.disasters && !g.disasters.current) {
+      g.disasters.coming = null;
+      g.disasters.next = g.day + 5;
     }
-    g.give('coin', END_COINS);
-    g.gainXp(Math.round(xpToNext(g.progress.level) * END_SHARE));
+    g.twelve?.syncStones();
     checkTitleUnlocks(g);
     g.questlines?.check();
-    g.toast(`Hesper's prologue is done: ${END_COINS} coins · Creature Breakouts & World Chronicles unlocked!`);
-    g.emit('inv');
+    g.toast('Act II is open. The Twelve Seals are on your map.');
     g.emit('story', { state: 'done' });
   }
 
-  // Dawn has come (naturally, by sleeping or by fainting). A night lived through without fainting
-  // counts; and a day waiting on this dawn opens.
+  // Dawn counts for First Light if the player survived the night without fainting.
   dawn() {
     if (this.current?.night) {
       if (this.fainted) {
         this.fainted = false;
-        this.game.toast('Story: you fainted in the night. Live through the next one');
+        this.game.toast('You fainted during the night. Survive the next night.');
       } else this.note('dawn');
     }
-    if (this.opens !== null && this.game.day >= this.opens) this.openDay();
   }
 
   faint() { this.fainted = true; }
 
-  // Once a second: the camp is seen from afar, and the village of day 3 is found.
+  /**
+   * How: Checks stored boss victories and milestones as the game updates.
+   * Why: Each trial opens the next stage as soon as the player meets its last objective.
+   * Benefits: Previously completed objectives count as soon as their stage opens.
+   * @returns {void}
+   */
+  advanceTrials() {
+    while (!this.done && this.stage.bosses?.every((ids) => this.trialDone(ids))
+      && this.stage.milestones.every(({ met }) => met(this.game))) {
+      this.openNextStage();
+    }
+  }
+
+  // Check trial progress every update. Check for camp smoke and city arrival once a second.
   tick(dt) {
+    this.advanceTrials();
     if ((this.wait -= dt) > 0) return;
     this.wait = 1;
     const p = this.game.player, c = this.camp;
@@ -270,8 +408,8 @@ export class Story {
     if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= reach) this.note('reach');
   }
 
-  // Someone has been spoken to. Hesper answers with her words, and after her prologue with those of
-  // chapter 1, the Twelve (see twelve.js); anyone else, null.
+  // Someone has been spoken to. Hesper answers with her words, and after her trials with those of
+  // Act II, the Twelve (see twelve.js); anyone else, null.
   talkedTo(v) {
     if (v?.role !== 'wanderer') {
       if (v?.role === 'elder' || v?.role === 'guildmaster') this.game.record?.(`talk:${v.role}`);
@@ -279,26 +417,32 @@ export class Story {
       if (this.village && v?.place === this.village.key) this.note('talk:village');
       return null;
     }
-    this.game.worldStory?.note?.('talk:hesper');
-    if (this.done) return this.game.twelve?.talk() ?? this.ending();
+    this.advanceTrials();
+    if (this.done) {
+      this.game.worldStory?.note?.('talk:hesper');
+      return this.game.twelve?.talk() ?? this.ending();
+    }
     const first = !this.met;
     const fresh = this.fresh;
     this.met = true;
     this.seen = true;
     this.fresh = false;
+    const prevStage = this.day;
     this.note('talk:hesper');
-    return this.done ? this.ending() : this.words(first, fresh);
+    this.game.worldStory?.note?.('talk:hesper');
+    const lines = this.done ? this.ending() : this.words(first, fresh || this.day > prevStage);
+    if (this.day > prevStage) this.fresh = false;
+    return lines;
   }
 
-  // What she says now: the end once it is told; otherwise her first words if this is the first
-  // meeting, then the words for the step in hand, or for the day just done. The first word with her
-  // after a day has opened (fresh) closes the day before, then gives the step.
+  // Hesper gives the previous stage's closing line once, then describes the current objective.
   words(first = false, fresh = false) {
     if (this.done) return this.game.twelve?.words() ?? this.ending();
     const out = first ? [MEET[this.mode]] : [];
-    if (fresh && !first && this.day > 0 && this.opens === null) out.push(PROLOGUE[this.day - 1].close);
-    if (this.opens !== null) out.push(PROLOGUE[this.day - 1].close);
-    else if (this.current) out.push(this.fill(this.current.say));
+    const close = ACT_I[this.day - 1]?.close;
+    if (fresh && !first && close) out.push(close);
+    const say = this.current?.say ?? this.stage.say;
+    if (say) out.push(this.fill(say));
     return out;
   }
 
@@ -318,16 +462,21 @@ export class Story {
     if (!this.met) {
       if (!c) return null;
       const d = Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z);
-      if (this.seen) return { who: 'Story', what: PROLOGUE[0].steps[0].text, state: `${Math.round(d)} m` };
+      if (this.seen) return { who: 'Story', what: ACT_I[0].steps[0].text, state: `${Math.round(d)} m` };
       if (this.rumoured) return { who: 'Rumour', what: `Hesper keeps a camp about ${this.rounded(d)} tiles to the ${bearing(p.x, p.z, c.x + 0.5, c.z + 0.5)}`, state: '' };
       return null;
     }
-    if (this.opens !== null) return { who: `Story · day ${this.day} done`, what: 'Rest now. Hesper has more for you at dawn', state: 'rest' };
-    const step = this.current, steps = PROLOGUE[this.day].steps;
+    const who = `Act I · Stage ${this.day + 1}/${ACT_I.length}`;
+    const objectives = this.trialObjectives();
+    if (objectives.length) {
+      const remaining = objectives.filter(({ done }) => !done);
+      return { who, what: remaining[0]?.text ?? this.stage.title, state: `${objectives.length - remaining.length}/${objectives.length}` };
+    }
+    const step = this.current;
     const want = Object.values(step.need).reduce((a, b) => a + b, 0);
     const have = Object.entries(step.need).reduce((a, [k, n]) => a + Math.min(n, this.progress[k] ?? 0), 0);
     const state = step.need['talk:hesper'] ? 'see Hesper' : step.night ? 'until dawn' : want > 1 ? `${have}/${want}` : '';
-    return { who: `Story · day ${this.day + 1} · ${this.step + 1}/${steps.length}`, what: this.fill(step.text), state };
+    return { who, what: this.fill(step.text), state };
   }
 
   // The mark over Hesper: '!' when she has something new to say, '?' when the step is to go back to her.
@@ -351,7 +500,7 @@ export class Story {
   }
 
   toJSON() {
-    const { met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done, introSeen } = this;
-    return { met, day, step, progress: { ...progress }, opens, fainted, village, rumoured, seen, fresh, done, introSeen };
+    const { met, day, step, progress, fainted, village, rumoured, seen, fresh, done, introSeen } = this;
+    return { met, day, step, progress: { ...progress }, fainted, village, rumoured, seen, fresh, done, introSeen };
   }
 }

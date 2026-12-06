@@ -8,8 +8,8 @@ describe('the tier ladder', () => {
     expect(TIERS).toEqual(['common', 'uncommon', 'rare', 'unique', 'divine', 'secret', 'legendary', 'mythical', 'abomination', 'absolute']);
   });
 
-  it('makes the Twelve Mythical at their region cap levels and grades, one to each country', () => {
-    const want = { griffin: [35, 1], kitsune: [95, 1], leshy: [160, 1], troll: [230, 2], sphinx: [310, 2], minotaur: [400, 3], cyclops: [500, 3], kraken: [600, 3], jotun: [700, 4], mammoth: [800, 4], cerberus: [880, 5], dragon: [940, 5] };
+  it('makes the Twelve Mythical at the campaign levels and grades, one to each country', () => {
+    const want = { griffin: [200, 1], kitsune: [260, 1], leshy: [320, 2], troll: [380, 2], sphinx: [440, 3], minotaur: [500, 3], cyclops: [570, 3], kraken: [640, 4], jotun: [710, 4], mammoth: [790, 4], cerberus: [870, 5], dragon: [940, 5] };
     expect(TWELVE_ORDER).toEqual(Object.keys(want));
     for (const [id, [level, grade]] of Object.entries(want)) {
       expect(MYTHICS[id].tier, id).toBe('mythical');
@@ -43,12 +43,9 @@ describe('the tier ladder', () => {
     expect(MYTHICS.megalodon.hp).toBeGreaterThan(MYTHICS.cockatrice.hp);
   });
 
-  it('gives the Twelve the health and blow of their region cap level, and the might of a guardian on top', () => {
-    // about a thousand from its level and its guardian's might, then raised as a boss of the low
-    // levels is (the square root of greatToughness for the Twelve: about 2.1 at level 50)
-    expect(MYTHICS.griffin.hp).toBeGreaterThan(1200);
-    expect(MYTHICS.griffin.hp).toBeLessThan(3000);
-    expect(MYTHICS.griffin.might * 3).toBeGreaterThan(10);
+  it('gives the Twelve the health and blow of their campaign level, and the might of a guardian on top', () => {
+    expect(MYTHICS.griffin.hp).toBeGreaterThan(mightAt(200).hp);
+    expect(MYTHICS.griffin.might * 3).toBeGreaterThan(mightAt(200).hit);
     expect(MYTHICS.dragon.hp).toBeGreaterThan(3.9e6);
     expect(MYTHICS.dragon.hp).toBeLessThan(4.1e6);
     expect(Math.round(MYTHICS.dragon.might * 5)).toBeGreaterThan(1600);
@@ -126,8 +123,8 @@ describe('the tables keyed by tier', () => {
 
   it("pays the experience of a creature's level", async () => {
     const { killXp } = await import('../src/game/progress.js');
-    expect(killXp('cyclops', 'mythical')).toBe(25000);
-    expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(35).xp / 10) * 10);
+    expect(killXp('cyclops', 'mythical')).toBe(Math.round(mightAt(570).xp / 10) * 10);
+    expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(200).xp / 10) * 10);
     expect(killXp('cockatrice', 'legendary')).toBe(Math.round(mightAt(24).xp / 10) * 10);
     expect(killXp('titan', 'absolute')).toBe(60000);
     expect(killXp('behemoth', 'abomination')).toBeGreaterThan(55000);
@@ -231,7 +228,10 @@ describe("the Twelve's sites", () => {
 
 const game = async (extra = {}) => {
   const { Game } = await import('../src/game/game.js');
-  return new Game(null, { seed: 1, mode: 'story', ...extra });
+  const g = new Game(null, { seed: 1, mode: 'story', ...extra });
+  g.story.done = true;
+  g.twelve.syncStones();
+  return g;
 };
 // (on the ground there, as a player who walked up would be)
 const stand = (g, site, off = 0) => {
@@ -239,6 +239,40 @@ const stand = (g, site, off = 0) => {
   return Object.assign(g.player, { x, z, y: g.ground(x, z), vy: 0 });
 };
 const guardian = (g, id) => g.enemies.find((e) => e.home === 'twelve:' + id);
+
+it('keeps a discovered seal dormant before Act II, even on peaceful worlds', { timeout: 60000 }, async () => {
+  const g = await game(), s = g.gen.twelve.get('griffin');
+  g.story.done = false;
+  stand(g, s);
+  g.twelve.tick(1);
+  expect(guardian(g, 'griffin')).toBeUndefined();
+  expect(g.twelve.marks()).toEqual([expect.objectContaining({ state: 'dormant' })]);
+  const toasts = [];
+  g.on((event, data) => { if (event === 'toast') toasts.push(data.text); });
+  g.rules = { ...g.rules, enemies: 0 };
+  expect(g.twelve.useStone('griffin')).toBe(true);
+  expect(toasts.join(' ')).toMatch(/dormant/i);
+  expect(g.twelve.take('griffin')).toBeFalsy();
+  expect(g.twelve.taken).toEqual([]);
+});
+
+it('announces an earlier dormant discovery once when the player returns in Act II', { timeout: 60000 }, async () => {
+  const { Twelve } = await import('../src/game/twelve.js');
+  const g = await game(), s = g.gen.twelve.get('griffin');
+  const announcements = [];
+  g.on((event, data) => { if (event === 'announce') announcements.push(data); });
+  g.zones.phoneHud = true;
+  g.story.done = false;
+  stand(g, s);
+  g.twelve.tick(1);
+  expect(announcements).toEqual([]);
+  g.twelve = new Twelve(g, g.twelve.toJSON());
+
+  g.story.done = true;
+  g.twelve.tick(1);
+  g.twelve.tick(1);
+  expect(announcements).toEqual([expect.objectContaining({ id: 'boss-discovery:twelve:griffin' })]);
+});
 
 describe('the guardians', () => {
   it('wake within 32 tiles of their site and not beyond', { timeout: 60000 }, async () => {
@@ -392,10 +426,11 @@ const takeAll = (g, list) => {
 };
 
 describe("Hesper's chapter 1", () => {
-  it('ends the prologue by naming the country of the gentlest seal', { timeout: 60000 }, async () => {
+  it('ends Act I by naming the country of the gentlest seal', { timeout: 60000 }, async () => {
     const { ENDING } = await import('../src/game/story.js');
     const g = await game();
-    Object.assign(g.story, { met: true, day: 2, step: 2 });
+    Object.assign(g.story, { met: true, done: false, day: 11, step: 0 });
+    g.progress.level = 200;
     const said = g.story.talkedTo(hesper);
     expect(g.story.done).toBe(true);
     expect(said.at(-1)).toContain('Start with the gentlest: somewhere in the Green Meadow.');
@@ -503,10 +538,11 @@ describe('showing the Twelve', () => {
 
   it('shows a site found before Hesper told of them, and no others', { timeout: 60000 }, async () => {
     const g = await game();
+    g.story.done = false;
     g.twelve.revealed.add('troll');
     expect(g.twelve.marks().map((m) => m.id)).toEqual(['troll']);
     expect(g.twelve.compassMark()).toBe(null);
-    expect(g.twelve.journalRows().map((r) => r.id)).toEqual(['troll']);
+    expect(g.twelve.journalRows()).toEqual([]);
   });
 
   it("fills the journal's Seals tab", { timeout: 60000 }, async () => {
@@ -531,7 +567,7 @@ describe('showing the Twelve', () => {
   it('notes on the hover card that a guardian is one of the Twelve', async () => {
     const { creatureTip } = await import('../src/ui/creature-tip.js');
     const tip = creatureTip({ kind: 'enemy', entity: { id: 1, kind: 'minotaur', home: 'twelve:minotaur' } }, { day: 5 });
-    expect(tip.kind).toContain('Mythical III creature · Lv 400');
+    expect(tip.kind).toContain('Mythical III creature · Lv 500');
     expect(tip.note).toBe('One of the Twelve: it guards the Seal of Ways');
   });
 });

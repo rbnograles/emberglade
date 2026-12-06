@@ -5,12 +5,11 @@
  * Renders an illustrated RPG story dialogue modal inside `windowed('hesper', ...)`,
  * combining a twilight campfire scene backdrop, Hesper's ornate portrait frame,
  * a beat-by-beat typewriter dialogue box (with click/Space/Enter advance and
- * reduced-motion support), a Twelve Seals progress strip in Chapter I, and an
+ * reduced-motion support), a Twelve Seals progress strip in Act II, and an
  * illustrated quest objective plaque synced with `game.story.hudLine()`.
  *
  * Why it exists:
- * Hesper carries Emberglade's main narrative arc (the three-day Prologue and
- * Chapter I: The Twelve). Presenting her dialogue with classic RPG framing and
+ * Hesper carries Emberglade's main narrative arc (the Twelve Trials and the Twelve Seals). Presenting her dialogue with classic RPG framing and
  * paced beats makes story reveals — especially the Unmade Titan lore — feel
  * memorable and readable instead of a plain wall of text.
  *
@@ -23,6 +22,7 @@
 
 import { windowed } from './guild.js';
 import { TWELVE_ORDER } from '../game/mythics.js';
+import { ACT_I, LEGENDARY_TRIALS } from '../game/story.js';
 import { isFeatureUnlocked } from '../game/unlocks.js';
 import { createNpcBanner, createQuestPlaque, el } from './npc-dialogue.js';
 
@@ -38,14 +38,14 @@ const TYPE_DELAY_MS = 15;
  * without duplicating story state.
  *
  * @param {object} game - The active game instance.
- * @returns {string} Chapter badge label (e.g., `'Prologue · Day 1'`, `'Chapter I · The Twelve'`).
+ * @returns {string} Chapter badge label (e.g., `'Act I · Stage 1/12'`, `'Act II · The Twelve Seals'`).
  */
 export function storyChapterLabel(game) {
   if (game.story?.done) {
-    return game.twelve?.done ? 'Chapter I · Complete' : 'Chapter I · The Twelve';
+    return game.twelve?.done ? 'Act III · The Unmade Titan' : 'Act II · The Twelve Seals';
   }
-  const day = (game.story?.day ?? 0) + 1;
-  return `Prologue · Day ${day}`;
+  const stage = (game.story?.day ?? 0) + 1;
+  return `Act I · Stage ${stage}/${ACT_I.length}`;
 }
 
 /**
@@ -196,18 +196,16 @@ function createSpeechBox(lines, close) {
  * Why: Visually anchors the long-term Chapter I story quest inside Hesper's dialogue.
  * Benefits: Gives players an immediate sense of mythic RPG progression.
  *
- * @param {object} twelve - The `game.twelve` state controller.
- * @returns {HTMLElement} The seals tracker strip element.
+ * @param {string} label - Name of the objective set.
+ * @param {boolean[]} completed - Whether each objective is complete.
+ * @returns {HTMLElement} The tracker strip.
  */
-function createSealsStrip(twelve) {
-  const total = TWELVE_ORDER.length;
-  const takenCount = twelve?.taken?.length ?? 0;
+function createTrackerStrip(label, completed) {
   const strip = el('div', 'rpg-seals-strip');
-  strip.append(el('span', '', `Twelve Seals · ${takenCount}/${total}`));
+  strip.append(el('span', '', `${label} · ${completed.filter(Boolean).length}/${completed.length}`));
   const dots = el('div', 'rpg-seals-dots');
-  for (let i = 0; i < total; i++) {
-    dots.append(el('span', `rpg-seal-dot${i < takenCount ? ' taken' : ''}`));
-  }
+  dots.setAttribute('aria-hidden', 'true');
+  for (const done of completed) dots.append(el('span', `rpg-seal-dot${done ? ' taken' : ''}`));
   strip.append(dots);
   return strip;
 }
@@ -255,7 +253,9 @@ export function openHesper(game, hesper, said) {
     footer.append(speech.controls);
 
     if (game.story?.done && game.twelve) {
-      body.append(createSealsStrip(game.twelve));
+      body.append(createTrackerStrip('Twelve Seals', TWELVE_ORDER.map((id) => game.twelve.taken.includes(id))));
+    } else if (game.story.day >= 3) {
+      body.append(createTrackerStrip('Legendary Trials', LEGENDARY_TRIALS.map((ids) => game.story.trialDone(ids))));
     }
 
     const now = game.story.hudLine();

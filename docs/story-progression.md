@@ -1,7 +1,7 @@
 # Emberglade Story Progression (Unified Multi-Track Blueprint)
 
 > [!IMPORTANT]
-> **Design Status:** Unified multi-track blueprint awaiting approval before code implementation.
+> **Status:** The game uses this blueprint for the Act I trials and the Act II handoff.
 > This blueprint weaves **Main Story Acts 0–III** with **every parallel system** from **Level 1 to Level 1000**. It connects Guild Ranks, 13 Paths, 180 Chronicles, 3 Mercenary Sagas, Dungeons, Hearths, Vehicles, Velaris, and Low Ember Breakouts.
 
 Emberglade builds its story around one rule: **fire holds back the dusk**. Long before the hearths and keepers existed, smiths and wardens built the **Unmade Titan** to carry the world's fire. They stopped before they finished it, could not destroy it, and bound it with **twelve seals** guarded by **the Twelve**.
@@ -216,17 +216,25 @@ Source files: [disasters.js](../src/game/disasters.js), [raids.js](../src/game/r
 
 ---
 
-## Planned Code Implementation Checklist (On Approval)
+## Code Implementation
 
-| Module | Planned Code Changes |
+| Module | Code Changes |
 | --- | --- |
-| [story.js](../src/game/story.js) | Expand `PROLOGUE` into 12 quest-driven `ACT_I` stages (Stages 1–12) with zero forced day-waits; wire Legendary kills, Guild ranks, hearths, and dungeon milestones into Stages 4–11; move the 14-beat Titan reveal to Stage 12 |
+| [story.js](../src/game/story.js) | Define 12 stages in `ACT_I`. Open each stage when the player completes the previous one. Reserve the Titan reveal for Stage 12. |
 | [mythics.js](../src/game/mythics.js) | Rescale `TWELVE` levels to `200, 260, 320, 380, 440, 500, 570, 640, 710, 790, 870, 940`; update `GRADES.mythical` to `[200, 320, 440, 640, 870]` |
 | [twelve.js](../src/game/twelve.js) | Gate guardian waking and seal taking behind `story.done` (Act I Stage 12 cleared); show a dormant-stone toast if approached early |
 | [unlocks.js](../src/game/unlocks.js) | Open `world_story` after Stage 3 (or Lv 15); gate `seals` tab, `the_twelve`, and `breakout` behind Act I Stage 12 completion |
 | [world-story.js](../src/game/world-story.js) | Keep early regional arc Chapter 12 completable via its existing 12-regional-kills option while Seals wait for Act II |
 | [ui/story.js](../src/ui/story.js) & [bigmap.js](../src/ui/bigmap.js) | Show `Act I · Stage X/12` badge, 12-Legendary trial tracker strip, and dormant seal marker states |
 | `tests/` | Update Prologue, Twelve, Mythics, and Unlocks Vitest suites; add coverage for immediate stage transitions, parallel milestone hooks, and Lv 200 Mythical scaling |
+
+### Trial requirements and saved progress
+
+- Stages 4–11 read the saved kill journal, Guild rank, restored hearths, and dungeon floors. Specific stages also require fortress banners, vehicles, a Teacher Trial, or Will training.
+- Hesper points players to the parallel Paths, Chronicles, and Sagas. Players can pursue these tracks alongside the required objectives.
+- The Hydra and Harvest Wraith share one trial slot. The Green Dragon and Webmother share another.
+- Older saves keep their objectives and seal progress. If a player already took a seal, the save keeps Act II open. Stages that waited for dawn open when the save loads.
+- Peaceful worlds waive Legendary kills, Guild promotions, and combat training for Act I.
 
 ---
 

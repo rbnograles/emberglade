@@ -1741,7 +1741,9 @@ export class BigMap {
         else this.unknown(site.x, site.z, k.site);
       }
       for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
-      for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
+      for (const m of g.twelve.marks()) {
+        this.marker(m.x, m.z, m.color, m.state === 'dormant' ? `◇ ${m.label}` : m.label);
+      }
     }
     // 4 Known Dungeons, 12 Calamity Dungeons (Lv 100+), and discovered/regional Guild dungeons.
     // Zoom-aware: when zoomed far out across continents (< 0.22 px/tile), show only global Known,

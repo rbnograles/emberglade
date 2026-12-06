@@ -52,6 +52,18 @@ describe('World-Scale 3D Fortresses (world/fortresses.js)', () => {
 });
 
 describe('180 World & Mercenary Story Quests connected to Hesper (game/world-story.js)', () => {
+  it('completes the regional Chapter 12 by kills while the seal is dormant', () => {
+    const g = new Game(null, { seed: 17, mode: 'story' });
+    g.progress.level = 15;
+    const chapter = g.worldStory.catalog.quests.find((q) => q.kind === 'seal' && q.biome === 'meadow');
+    for (let i = 0; i < 11; i++) g.worldStory.onCreatureSlain({ kind: 'gloomling' }, 'meadow');
+    g.worldStory.onCreatureSlain({ kind: 'gloomling' }, 'pine');
+    expect(g.worldStory.completed.has(chapter.id)).toBe(false);
+    g.worldStory.onCreatureSlain({ kind: 'gloomling' }, 'meadow');
+    expect(g.worldStory.completed.has(chapter.id)).toBe(true);
+    expect(g.twelve.taken).toEqual([]);
+  });
+
   it('generates 180 connected main & mercenary quests across 15 arcs with valid coordinates and Hesper links', () => {
     const g = new Game(null, { seed: 11, mode: 'story' });
     const ws = g.worldStory;

@@ -113,7 +113,7 @@ export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
 export const isGreat = (tier) => GREAT_TIERS.includes(tier);
 // The levels each grade starts at: Legendary I to III (spanning region caps 1–940), Mythical I to V (The Twelve, Lv 35–940).
-export const GRADES = { legendary: [1, 250, 550], mythical: [35, 200, 400, 650, 850] };
+export const GRADES = { legendary: [1, 250, 550], mythical: [200, 320, 440, 640, 870] };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 // A creature's grade within its tier (1 up), or 0 for a tier without grades.
 export function gradeOf(tier, level) {
@@ -239,13 +239,11 @@ export function withinReach(list, level) {
 // The Glasswalker, and anything else that roams by chance, keeps away from those far below it.
 export const ROAM_FROM = { unique: 30 };
 
-// Each country creature's level, balanced strictly within its biome's region level cap (see world/regions.js).
-// One to each country is of the Twelve, sitting right at its region's cap from Green Meadow (Lv 50)
-// up to Volcano (Lv 940); the other 24 are Legendary bosses within their region's level band.
+// The Twelve follow the Act II level curve. Regional Legendaries follow their country's level band.
 const LEVELS = {
-  // The Twelve (region cap guardians, Meadow Lv 35 -> Volcano Lv 940)
-  griffin: 35, kitsune: 95, leshy: 160, troll: 230, sphinx: 310, minotaur: 400,
-  cyclops: 500, kraken: 600, jotun: 700, mammoth: 800, cerberus: 880, dragon: 940,
+  // The Twelve (Act II, Lv 200–940)
+  griffin: 200, kitsune: 260, leshy: 320, troll: 380, sphinx: 440, minotaur: 500,
+  cyclops: 570, kraken: 640, jotun: 710, mammoth: 790, cerberus: 870, dragon: 940,
   // Region Legendary bosses (2 per biome, strictly guarded inside each region's [min, cap] band)
   cockatrice: 24, manticore: 28,       // Green Meadow (Lv 1–35)
   peryton: 65, bloomwyrm: 80,          // Blossom Grove (Lv 36–95)
@@ -304,7 +302,7 @@ for (const id of TWELVE_ORDER) {
 }
 
 // id -> the entry it adds to ENEMY_KINDS (see game.js).
-// The Twelve keep the 'mythical' tier across all 12 region caps (Lv 50–940); the other 24 country
+// The Twelve keep the 'mythical' tier across their Act II levels (200–940). The other 24 country
 // bosses hold the 'legendary' tier (graded I–III by level) so every region has great-creature territories.
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
   // the Twelve have a guardian's might already (GUARDIAN_MIGHT), so only the square root of the toughness

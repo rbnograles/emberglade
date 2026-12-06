@@ -52,9 +52,9 @@ describe('NPC RPG dialogue visual assets', () => {
 
 describe('Hesper story chapter badge labels', () => {
   it('formats Prologue day badges and Chapter I states accurately', () => {
-    expect(storyChapterLabel({ story: { done: false, day: 0 } })).toBe('Prologue · Day 1');
-    expect(storyChapterLabel({ story: { done: false, day: 2 } })).toBe('Prologue · Day 3');
-    expect(storyChapterLabel({ story: { done: true }, twelve: { done: false } })).toBe('Chapter I · The Twelve');
-    expect(storyChapterLabel({ story: { done: true }, twelve: { done: true } })).toBe('Chapter I · Complete');
+    expect(storyChapterLabel({ story: { done: false, day: 0 } })).toBe('Act I · Stage 1/12');
+    expect(storyChapterLabel({ story: { done: false, day: 2 } })).toBe('Act I · Stage 3/12');
+    expect(storyChapterLabel({ story: { done: true }, twelve: { done: false } })).toBe('Act II · The Twelve Seals');
+    expect(storyChapterLabel({ story: { done: true }, twelve: { done: true } })).toBe('Act III · The Unmade Titan');
   });
 });
