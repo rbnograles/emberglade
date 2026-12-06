@@ -10,6 +10,19 @@ import { REGIONS } from '../src/world/regions.js';
 describe('the regional creatures', () => {
   const kinds = Object.keys(REGIONALS);
 
+  it('gives a Divine regional creature one roll for its rune vellum', () => {
+    expect(LOOT.petalseraph.filter(([id]) => id === 'rune_vellum')).toEqual([['rune_vellum', 1, 2, 0.6]]);
+  });
+
+  it.each([
+    ['bluedragon', 'gale_feather', 2, 0.75],
+    ['stormgiant', 'gale_feather', 3, 1],
+    ['cinderwyrm', 'ember_heart', 3, 1],
+    ['archon', 'ember_heart', 3, 1],
+  ])('gives %s its tier-specific %s roll', (kind, item, max, chance) => {
+    expect(LOOT[kind].filter(([id]) => id === item)).toEqual([[item, 1, max, chance]]);
+  });
+
   it('are eight to each tier from Common to Secret, every one tied to a land country', () => {
     expect(REGIONAL_TIERS).toEqual(['common', 'uncommon', 'rare', 'unique', 'divine', 'secret']);
     for (const tier of REGIONAL_TIERS) expect(kinds.filter((k) => REGIONALS[k].tier === tier).length, tier).toBe(8);

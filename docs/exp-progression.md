@@ -38,7 +38,7 @@ scaled = n * rules.xp * (1 + mod('xp') + guild.xpBonus) + xpCarry
 - `rules.xp`: World difficulty rule multiplier.
 - `mod('xp')`: Skill tree XP bonuses (such as Bounty).
 - `guild.xpBonus`: Guild rank bonus (`rankIndex * 0.05`, adding `+5%` per rank above F up to `+45%` at EX).
-- `xpCarry`: Keeps fractional XP so small scaled gains never round away to `0`.
+- `xpCarry`: Keeps fractional XP between awards and across saves. Older saves start with `0` carry.
 
 ## 3. Sources of Experience
 
@@ -70,7 +70,7 @@ Trial echoes (`e.trialFoe`) grant `0` XP. All other kills compute `baseXp`:
 3. **Great creature multiplier:** `legendary`, `mythical`, `abomination`, and `absolute` bosses multiply `baseXp` by `GREAT_KILL_XP` (`3`).
 4. **Region XP taper (`regionXpScale` in `src/world/regions.js`):**
    - Regular creatures pay `100%` XP up to `regionCap(biome) + 25` (`XP_GRACE_LEVELS`).
-   - Beyond that grace band, XP tapers linearly over `150` levels (`XP_TAPER_SPAN`) down to `0.25` (`XP_TAPER_FLOOR`).
+   - Beyond the grace band, XP tapers linearly over `150` levels (`XP_TAPER_SPAN`) down to `0.25` (`XP_TAPER_FLOOR`). The game rounds the multiplier to the nearest percentage point.
    - The Twelve, Abominations, and Absolute bosses never taper (`taper = 1`).
 5. **Final payout:** `gainXp` awards `Math.max(0, Math.round(baseXp * taper) - 12)` on top of the `12` XP from `record('kill')`.
 
@@ -113,8 +113,10 @@ Abomination and Absolute territories (`Lv 950–1000`) spawn only in `ash` and `
 | 3 | Your Chronicle (Journal, `J`) |
 | 5 | Skill Tree and active skills (`K`) |
 | 7 | Mercenaries and Bounties |
-| 15 | Creature Breakouts and World Story |
+| 15 | World Chronicles, also available after Act I Stage 3 |
 | 100 | Calamity Dungeons (`CALAMITY_MIN_LEVEL`) |
+
+Creature Breakouts unlock when you complete Act I.
 
 ### Character Stats (`STATS` in `src/game/progress.js`)
 

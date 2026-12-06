@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, VEHICLES, heightOfKind } from '../src/game/game.js';
+import { Game, VEHICLES, heightOfKind, hitBodyOf } from '../src/game/game.js';
 import { floorFor, floorBelow, lineOpen } from '../src/world/floors.js';
 import { canFlyKind } from '../src/game/mythics.js';
 
@@ -33,6 +33,62 @@ function madeWorld(tiles = {}) {
 }
 const stand = (g, x, z, y) => Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y, vy: 0 });
 const run = (g, seconds) => { for (let i = 0; i < seconds * 30; i++) g.updateEnemies(1 / 30); };
+
+describe('Hesper’s ward', () => {
+  function wardWorld(time = 0.7) {
+    const g = madeWorld();
+    g.gen.camp = { x: 0, z: 0, h: 0, radius: 13 };
+    g.time = time;
+    return g;
+  }
+
+  it('stops a hostile projectile that crosses the dome between updates', () => {
+    const g = wardWorld();
+    g.projectiles.push({ x: -14, z: 0.5, y: 1, vx: 30, vz: 0, life: 2, damage: 1 });
+    g.updateProjectiles(1);
+    expect(g.projectiles).toHaveLength(0);
+  });
+
+  it.each([[0.7, 14], [0.25, 1]])('lets shots pass at time %s and height %s', (time, y) => {
+    const g = wardWorld(time);
+    g.projectiles.push({ x: -14, z: 0.5, y, vx: 30, vz: 0, life: 2, damage: 1 });
+    g.updateProjectiles(1);
+    expect(g.projectiles).toHaveLength(1);
+  });
+
+  it('stops a giant before its body enters the dome', () => {
+    const g = wardWorld();
+    const radius = hitBodyOf('golem').r;
+    const e = g.spawnEnemy(13.5 + radius + 0.1, 0.5, 'golem', 0);
+    Object.assign(e, { unleashed: true, cool: Infinity, slamIn: Infinity });
+    run(g, 1);
+    expect(Math.hypot(e.x - 0.5, e.z - 0.5) - radius).toBeGreaterThanOrEqual(13);
+  });
+
+  it('blocks boss strikes and charges into the dome', () => {
+    const g = wardWorld();
+    const e = g.spawnEnemy(18.5, 0.5, 'golem', 0);
+    expect(g.windUp(e, 0.5, 0.5, 4, 1, 1, 'barrage')).toBeNull();
+    g.windUp(e, 15.5, 0.5, 18, 1, 1, 'slam', {
+      rushTo: { x: 0.5, z: 0.5 }, status: 'shove',
+    });
+    g.updateQuakes(1);
+    expect(e.x).toBe(18.5);
+    expect(g.player.x).toBe(0.5);
+    expect(g.player.health).toBe(10);
+  });
+
+  it('uses the totem as the source of a fresh beam on each interaction', () => {
+    const g = wardWorld(0.25);
+    g.gen.object = (x, z) => x === 0 && z === 1 ? { t: 'ward_totem' } : null;
+    const beams = [];
+    g.on((type, data) => { if (type === 'wardbeam') beams.push(data); });
+    expect(g.interact(0, 1)).toBe(true);
+    expect(g.interact(0, 1)).toBe(true);
+    expect(beams).toEqual(Array(2).fill({ x: 0.5, y: 0, z: 1.5 }));
+  });
+});
+
 // a tunnel 2 high through a hill `cover` thick, from tile 1 along the x axis for `len` tiles, open at tile 0
 const tunnel = (len = 8, cover = 4, width = 1) => {
   const tiles = {}, top = 2 + cover;

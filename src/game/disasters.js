@@ -662,7 +662,7 @@ export class Disasters {
       e.dir = Math.atan2(e.z - p.z, p.x - e.x);
       if (spec.ranged || !inMelee) g.fireBossShot(e, spec, p, p.y);
     }
-    if ((!confrontsPlayer || !spec.ranged) && inMelee && e.cool <= 0 && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
+    if ((!confrontsPlayer || !spec.ranged) && inMelee && e.cool <= 0 && !g.campWardAt(foe.x, foe.z, fy) && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
       e.cool = 1.3;
       e.strike = 0.35;
       const ax = foe.x, az = foe.z;
@@ -697,7 +697,9 @@ export class Disasters {
     // on the road it keeps its raid's pace, seen or not; after a foe or a piece it goes at full speed
     const speed = goal === d.stops[d.stop] && d.stage === 'march' ? Math.min(spec.speed, d.pace) : spec.speed;
     const x0 = e.x, z0 = e.z;
-    e.moving = giantStep(g, e, ux, uz, speed * (e.slow > 0 ? 0.5 : 1) * dt, dt, undefined, true); // broken loose: on the rampage
+    const keep = (x, z) => !g.creatureWardBlocks(e, x, z);
+    e.moving = giantStep(g, e, ux, uz, speed * (e.slow > 0 ? 0.5 : 1) * dt, dt, keep, true);
+    g.repelCreatureFromWard(e);
     if (e.moving) this.trample(x0, z0, e.x, e.z, true);
   }
 

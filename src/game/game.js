@@ -24,7 +24,7 @@ import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus, outfitEffects, OUTFIT_TIER_RULES } from './outfits.js';
 import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
-import { isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
+import { CREATURE_WEAPON_DROPS, isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
 import { katanaStrike } from './katanas.js';
 import { KatanaStances } from './katana-stances.js';
 import { SETS, setProgress, setBonus } from './sets.js';
@@ -59,7 +59,7 @@ import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
-import { campFor, campAtSpot, campWardContains, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { campFor, campAtSpot, campWardContains, campWardCrosses, campWardBodyLimit, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { planBeginningCity, beginningCityAtSpot } from '../world/beginning-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
@@ -392,7 +392,8 @@ export class Game {
     const ruled = rulesFor(made);
     this.difficulty = ruled.difficulty; // a preset's id, or 'custom'
     this.rules = ruled.rules;
-    this.xpCarry = 0; // the fraction of a point left over when experience is scaled
+    const xpCarry = save?.xpCarry;
+    this.xpCarry = Number.isFinite(xpCarry) && xpCarry >= 0 && xpCarry < 1 ? xpCarry : 0;
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
@@ -1012,7 +1013,7 @@ export class Game {
     return {
       version: SAVE_VERSION,
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, starterOres: this.starterOres?.length ? this.starterOres : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
-      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
+      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), xpCarry: this.xpCarry, actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
       fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
@@ -5549,6 +5550,8 @@ export class Game {
     if (obj.t === 'ward_totem' || obj.t === 'camp_flag' || obj.t === 'fortress_banner') {
       if (!this.inReach(tx, tz)) return false;
       if (obj.t === 'ward_totem') {
+        const x = tx + 0.5, z = tz + 0.5;
+        this.emit('wardbeam', { x, y: this.ground(x, z), z });
         this.toast(this.isNight ? 'Hesper’s ward is active. It protects the clearing until dawn.' : 'Hesper’s ward awakens at dusk and protects the clearing through the night.');
         return true;
       }
@@ -6096,6 +6099,7 @@ export class Game {
         this.finale.hold(e, dt);
         continue;
       }
+      this.repelCreatureFromWard(e);
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       const spec = ENEMY_KINDS[e.kind];
@@ -6140,7 +6144,7 @@ export class Game {
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
       // one at home never sets foot outside its territory, chasing or wandering
-      const keep = (x, z) => (!home || Math.hypot(x - home.x, z - home.z) <= arenaR) && !this.campWardAt(x, z, e.y);
+      const keep = (x, z) => (!home || Math.hypot(x - home.x, z - home.z) <= arenaR) && !this.creatureWardBlocks(e, x, z);
       const canStand = (x, z) => keep(x, z) && (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
       // a great creature on land is a giant: it goes straight at what it wants, over trees and rocks,
       // and knocks down whatever blocks it (giants.js); the rest find their way round
@@ -6296,7 +6300,9 @@ export class Game {
         const postFloor = giant ? giantFloor(this, e) : (this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y));
         const goalY = wantAir ? Math.max(postFloor, qy) : postFloor;
         const climb = Math.max(4, spec.speed * 1.8) * dt;
+        const previousY = e.y;
         e.y += Math.max(-climb, Math.min(climb, goalY - e.y));
+        if (this.creatureWardBlocks(e, e.x, e.z)) e.y = previousY;
         if (!wantAir && e.y <= postFloor + 0.05) {
           e.y = postFloor;
           delete e.flying;
@@ -6334,6 +6340,7 @@ export class Game {
         if (giant) e.y = giantFloor(this, e);
         else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       }
+      this.repelCreatureFromWard(e);
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       const meleeVertical = sea ? (p.y <= WATER_Y + 3.5) : (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : e.flying ? 2.2 : 1.1));
@@ -6369,7 +6376,7 @@ export class Game {
       }
       // a creature cannot reach someone on another floor, or with rock between them
       if (hunting && !spec.ranged && !winding && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
-        meleeVertical && (sea || this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z))) {
+        meleeVertical && !this.campWardAt(quarry.x, quarry.z, qy) && (sea || this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z))) {
         e.cool = 1.3 * recover;
         e.strike = 0.35;
         const ax = quarry.x, az = quarry.z;
@@ -6472,9 +6479,15 @@ export class Game {
     const isAir = this.inAir;
     const airHull = !!(this.vehicle?.air || this.flying);
     for (const s of [...this.projectiles]) {
-      s.x += s.vx * dt;
-      s.z += s.vz * dt;
-      s.y += (s.vy ?? 0) * dt;
+      const nx = s.x + s.vx * dt, ny = s.y + (s.vy ?? 0) * dt, nz = s.z + s.vz * dt;
+      const shotRadius = 0.45 * (s.big ?? 1);
+      if (this.isNight && campWardCrosses(this.gen.camp, s.x, s.y, s.z, nx, ny, nz, shotRadius)) {
+        this.projectiles.splice(this.projectiles.indexOf(s), 1);
+        continue;
+      }
+      s.x = nx;
+      s.y = ny;
+      s.z = nz;
       s.life -= dt;
       const hitR = airHull ? 1.45 : 0.55 + Math.max(0, (s.big ?? 1) - 1) * 0.25;
       const dy = s.y - p.y;
@@ -6733,6 +6746,32 @@ export class Game {
     return this.isNight && campWardContains(this.gen.camp, x, z, y);
   }
 
+  creatureWardBlocks(e, x, z) {
+    const camp = this.gen.camp;
+    if (!this.isNight || !camp) return false;
+    const limit = campWardBodyLimit(camp, e.y, hitBodyOf(e.kind));
+    if (!limit) return false;
+    const px = e.x - camp.x - 0.5, pz = e.z - camp.z - 0.5;
+    const dx = x - e.x, dz = z - e.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = lengthSq ? Math.max(0, Math.min(1, -(px * dx + pz * dz) / lengthSq)) : 0;
+    return Math.hypot(px + dx * t, pz + dz * t) < limit;
+  }
+
+  // A creature can already overlap the dome at dusk or after a change in floor height.
+  repelCreatureFromWard(e) {
+    const camp = this.gen.camp;
+    if (!this.isNight || !camp) return;
+    const limit = campWardBodyLimit(camp, e.y, hitBodyOf(e.kind));
+    const cx = camp.x + 0.5, cz = camp.z + 0.5;
+    const dx = e.x - cx, dz = e.z - cz;
+    const distance = Math.hypot(dx, dz);
+    if (distance >= limit) return;
+    const radius = limit + 0.01;
+    e.x = cx + (distance ? dx / distance : 1) * radius;
+    e.z = cz + (distance ? dz / distance : 0) * radius;
+  }
+
   /**
    * Enforces the Neutral Zone weapon-peace law whenever the player attempts a combat action.
    *
@@ -6930,7 +6969,7 @@ export class Game {
     const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
     const biome = fallen.biome ?? (tile.water && tile.salt ? 'ocean' : tile.biome);
     const taper = fallen.twelve || tier === 'abomination' || tier === 'absolute' ? 1 : regionXpScale(this.progress.level, biome);
-    // a kill is worth its tier (tapered softly when far above the region's cap): the 8 of record('kill') plus the rest
+    // The kill event pays base XP. The rest depends on the creature and the regional taper.
     const extraXp = Math.max(0, Math.round(baseXp * taper) - xpFor('kill'));
     if (extraXp > 0) this.gainXp(extraXp);
     this.noteCreature(e.kind);
@@ -6973,15 +7012,14 @@ export class Game {
    * displays a celebratory toast, and emits `'weapondrop'`.
    * Why: Makes hunting creatures across every biome directly reward players with thematic weapons
    * while prioritizing unowned drops.
-   * Benefits:
-   * - Cleanly decoupled from material loot and testable via injectable `rng`.
+   * Benefits: Only failed weapon rolls count toward pity.
    *
    * @param {Object} enemy - Defeated enemy entity (`enemy.kind`).
    * @param {() => number} [rng=Math.random] - Optional RNG override for deterministic testing.
    * @returns {string|null} Dropped weapon item id, or `null` when nothing dropped.
    */
   awardCreatureWeaponDrop(enemy, rng = Math.random) {
-    if (!enemy?.kind) return null;
+    if (!Object.hasOwn(CREATURE_WEAPON_DROPS, enemy?.kind)) return null;
     const owned = new Set(this.journal.items);
     for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
     const failCount = this.progress?.pity?.weapon ?? 0;
@@ -7424,7 +7462,7 @@ export class Game {
   // from out of the slam's reach above or below.
   pullPlayer(q, dt) {
     const p = this.player, pull = q.pull;
-    if (this.vehicle || Math.abs(p.y - q.y) > GIANT_REACH_HEIGHT + 1) return;
+    if (this.vehicle || this.campWardAt(p.x, p.z, p.y) || Math.abs(p.y - q.y) > GIANT_REACH_HEIGHT + 1) return;
     const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
     if (!(d > pull.min) || d > pull.reach) return;
     const step = Math.min(pull.speed * Math.min(dt, 0.1), d - pull.min);
@@ -7435,7 +7473,9 @@ export class Game {
   // marked now and lands `wait` seconds later, for `blow` of its blows on whoever is still inside.
   windUp(e, x, z, r, wait, blow, look, extra = {}) {
     e.windup = Math.max(e.windup ?? 0, wait);
-    const q = { x, z, y: this.ground(x, z), r, innerR: extra.innerR ?? 0, wait, span: wait, by: e, kind: e.kind, blow, look, ...extra };
+    const y = this.ground(x, z);
+    if (this.campWardAt(x, z, y)) return null;
+    const q = { x, z, y, r, innerR: extra.innerR ?? 0, wait, span: wait, by: e, kind: e.kind, blow, look, ...extra };
     this.quakes.push(q);
     this.emit('windup', { x, z, r, innerR: q.innerR, look, kind: e.kind, wait, color: q.color, skill: q.skill });
     return q;
@@ -7446,7 +7486,7 @@ export class Game {
   updateQuakes(dt) {
     const p = this.player;
     for (const q of [...this.quakes]) {
-      if (!this.enemies.includes(q.by)) {
+      if (!this.enemies.includes(q.by) || this.campWardAt(q.x, q.z, q.y)) {
         this.quakes.splice(this.quakes.indexOf(q), 1);
         continue;
       }
@@ -7461,10 +7501,11 @@ export class Game {
         const { x: rx, z: rz, home } = q.rushTo;
         const okArena = !home || Math.hypot(rx - home.x, rz - home.z) <= (home.radius ?? TERRITORY_RADIUS);
         const okGround = spec.sea ? this.deepAt(rx, rz) : (isGiant(q.kind) ? giantClear(this, rx, rz, bodyOf(q.kind), q.kind, e) : this.enemyCanStand(rx, rz, bodyOf(q.kind)));
-        if (okArena && okGround) {
+        if (okArena && okGround && !this.creatureWardBlocks(e, rx, rz)) {
           e.x = rx;
           e.z = rz;
           if (!spec.sea && isGiant(q.kind)) e.y = giantFloor(this, e);
+          this.repelCreatureFromWard(e);
         }
       }
       // Ranged line assault: fire a rapid elemental volley down the telegraphed line (3D normalized toward target)
@@ -7499,7 +7540,7 @@ export class Game {
       }
       const away = Math.hypot(p.x - q.x, p.z - q.z);
       // zones that share `once` (one skill's many rings) strike the player once between them
-      const inside = away <= q.r && away >= (q.innerR ?? 0) && (spec.sea || Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1) && !q.once?.struck;
+      const inside = away <= q.r && away >= (q.innerR ?? 0) && (spec.sea || Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1) && !q.once?.struck && !this.campWardAt(p.x, p.z, p.y);
       if (inside) {
         if (q.once) q.once.struck = true;
         this.hurt(spec.damage * q.blow * this.rules.enemyDamage, q.by);

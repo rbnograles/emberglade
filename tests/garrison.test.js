@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { villagersOf } from '../src/game/villagers.js';
-import { RANKS, SOLDIER_MAX, GARRISON_MAX, rankLevel, soldierHealth, soldierHit } from '../src/game/garrison.js';
+import { RANKS, SOLDIER_MAX, GARRISON_MAX, rankLevel, soldierHealth, soldierHit, soldierXp } from '../src/game/garrison.js';
 import { CALM_PER_STAR, FINE_PER_STAR, TOWERS_AT, MAX_HEAT } from '../src/game/law.js';
 import { OFFSCREEN_BREAKS, CASTLE_STAY, STOOD_GUARD, KING_GOLD } from '../src/game/disasters.js';
 import { LORE } from '../src/game/mythics.js';
@@ -30,6 +30,11 @@ const breakWall = (g, st, dx = 5) => {
 };
 
 describe('a castle garrison', () => {
+  it('awards twice the same-level soldier XP for a king', () => {
+    expect(soldierXp('soldier', 200)).toBe(4808);
+    expect(soldierXp('king', 200)).toBe(9616);
+  });
+
   it('caps soldiers at level 100, and the elite, knights and king at 300, the king above them all', () => {
     const g = newGame(), castles = castlesOf(g);
     expect(castles.length).toBeGreaterThan(5);

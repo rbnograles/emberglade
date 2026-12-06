@@ -309,22 +309,27 @@ canvas#game.weapon-cursor { cursor: none; }
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 /* Field Guide follows the quest tracker in the desktop HUD. */
 #guide-story { position: relative; z-index: 5;
-  pointer-events: auto; width: 300px; max-width: calc(100vw - 24px); padding: 7px 12px; border-radius: 12px;
-  background: rgba(28, 22, 18, 0.86); border: 1.5px solid rgba(242, 201, 76, 0.42);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36); color: var(--cream); font-size: 12px; line-height: 1.35; backdrop-filter: blur(4px); }
+  pointer-events: auto; width: 300px; max-width: calc(100vw - 24px); padding: 10px 12px; border-radius: 12px;
+  background: rgba(28, 22, 18, 0.96); border: 1px solid rgba(242, 201, 76, 0.42);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36); color: var(--cream); font-size: 13px; line-height: 1.35; }
 #guide-story.hidden { display: none; }
-.guide-story-head { display: flex; align-items: center; gap: 8px; }
-#guide-story-badge { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 900; letter-spacing: 0.7px;
-  color: #241c17; background: #f2c94c; text-transform: uppercase; white-space: nowrap; }
-#guide-story-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; color: #fff6e3; overflow-wrap: anywhere; overflow: hidden; text-overflow: ellipsis; }
-#guide-story-toggle { flex: none; width: 22px; height: 22px; padding: 0; font: inherit; font-size: 14px; font-weight: 900; line-height: 1;
+.guide-story-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+#guide-story-badge { grid-column: 1; font-size: 10px; font-weight: 900; letter-spacing: 0.08em; color: #f2c94c; }
+#guide-story-title { grid-column: 1; font-size: 16px; font-weight: 800; color: #fff6e3; overflow-wrap: anywhere; }
+#guide-story-toggle { grid-area: 1 / 2 / span 2; width: 32px; height: 32px; padding: 0; font: inherit; font-size: 18px; font-weight: 900; line-height: 1;
   color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1px solid rgba(255, 246, 227, 0.22); border-radius: 6px; cursor: var(--cursor-pointer); }
 #guide-story-toggle:hover { border-color: #f2c94c; }
-#guide-story-line { margin-top: 3px; color: rgba(255, 246, 227, 0.82); }
-#guide-story-action { margin-top: 4px; padding: 3px 8px; border-radius: 7px; font-weight: 800; color: #ffe799;
-  background: rgba(242, 201, 76, 0.13); border: 1px solid rgba(242, 201, 76, 0.28); }
+#guide-story-toggle:focus-visible { outline: 2px solid #f2c94c; outline-offset: 2px; }
+#guide-story-line { margin: 5px 0 0; color: #d7c9b6; }
+#guide-story-requirements { margin: 6px 0 0; font-weight: 800; }
+#guide-story-action { margin-top: 7px; padding: 5px 8px; border-radius: 7px; color: #ffe799;
+  background: rgba(242, 201, 76, 0.08); border: 1px solid rgba(242, 201, 76, 0.24); }
+.guide-story-controls { margin: 0; padding: 0; list-style: none; color: var(--cream); }
+.guide-story-controls li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 0; }
+.guide-story-controls li + li { border-top: 1px solid rgba(255, 246, 227, 0.12); }
+.guide-story-control { min-width: 22px; padding: 1px 5px; border: 1px solid rgba(242, 201, 76, 0.3); border-radius: 4px;
+  background: rgba(242, 201, 76, 0.09); color: #ffe799; font: inherit; font-weight: 800; text-align: center; }
 #guide-story.collapsed { width: auto; max-width: min(300px, calc(100vw - 24px)); padding: 4px 10px; cursor: var(--cursor-pointer); }
-#guide-story.collapsed #guide-story-line, #guide-story.collapsed #guide-story-action { display: none; }
 body:has(#bossbar:not([hidden])) #guide-story,
 body:has(#panel:not(.hidden)) #guide-story,
 body:has(#sheet:not(.hidden)) #guide-story,
@@ -409,9 +414,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #toasts { bottom: 214px; }
 }
 @media (pointer: fine) and (max-width: 1080px), (pointer: fine) and (max-height: 540px) {
-  #guide-story { padding: 6px 10px; font-size: 11px; }
+  #guide-story { padding: 7px 10px; font-size: 12px; }
   #guide-story-line { display: none; }
-  #guide-story-action { margin-top: 3px; padding: 3px 7px; font-size: 11px; }
 }
 @media (pointer: fine) and (max-width: 980px) {
   #hotbar .slot, #btn-chronicle, #btn-pack { width: 42px; height: 42px; }
@@ -545,12 +549,13 @@ body:has(#tip.on) #held-name { opacity: 0; }
     transform: translateX(-50%);
     z-index: 5;
     width: min(44vw, calc(320 * var(--u)));
-    max-width: calc(100vw - var(--safe-l) - var(--safe-r) - calc(176 * var(--u)));
-    padding: calc(4 * var(--u)) calc(8 * var(--u));
-    font-size: calc(10 * var(--u));
+    /* stay between the quest tracker (#topleft) and the minimap */
+    max-width: calc(100vw - 2 * (max(var(--safe-l), var(--safe-r)) + min(32vw, calc(230 * var(--u))) + 8px));
+    max-height: calc(100vh - var(--safe-b) - calc(170 * var(--u)));
+    overflow-y: auto;
+    padding: calc(5 * var(--u)) calc(8 * var(--u));
+    font-size: calc(11 * var(--u));
     border-radius: calc(10 * var(--u));
-    background: rgba(24, 19, 15, 0.84);
-    backdrop-filter: blur(4px);
     touch-action: manipulation;
   }
   #guide-story.collapsed {
@@ -558,22 +563,19 @@ body:has(#tip.on) #held-name { opacity: 0; }
     max-width: min(42vw, calc(260 * var(--u)));
     padding: calc(3 * var(--u)) calc(8 * var(--u));
   }
-  .guide-story-head { gap: calc(5 * var(--u)); }
-  #guide-story-badge { font-size: calc(8 * var(--u)); padding: 1px calc(5 * var(--u)); }
-  #guide-story-title { font-size: calc(10.5 * var(--u)); white-space: nowrap; }
-  #guide-story-toggle { position: relative; min-width: calc(22 * var(--u)); min-height: calc(22 * var(--u)); font-size: calc(12 * var(--u)); }
+  #guide-story-badge { font-size: calc(9 * var(--u)); }
+  #guide-story-title { font-size: calc(13 * var(--u)); line-height: 1.2; }
+  /* a small button, with an invisible ring that keeps the tap area about 44px */
+  #guide-story-toggle { position: relative; width: calc(26 * var(--u)); height: calc(26 * var(--u)); font-size: calc(15 * var(--u)); }
   #guide-story-toggle::after { content: ''; position: absolute; inset: -9px; }
   #guide-story-line { display: none; }
-  #guide-story-action {
-    margin-top: calc(3 * var(--u));
-    padding: calc(2.5 * var(--u)) calc(6 * var(--u));
-    font-size: calc(9.5 * var(--u));
-    line-height: 1.24;
-    white-space: normal;
-  }
-  /* Hide mobile guide automatically while boss bars, build layer tools, or full modals are open */
+  #guide-story-requirements { margin-top: calc(3 * var(--u)); }
+  #guide-story-action { margin-top: calc(4 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)); }
+  .guide-story-controls li { gap: calc(6 * var(--u)); padding: 1px 0; line-height: 1.25; }
+  .guide-story-control { padding: 0 calc(4 * var(--u)); }
+  /* Keep the guide clear of contextual touch controls and full-screen panels. */
   body:has(#bossbar:not([hidden])) #guide-story,
-  body:has(#touch-controls .layer:not([hidden])) #guide-story,
+  body:has(#touch-controls :is(.layer, .dive):not([hidden])) #guide-story,
   body:has(#panel:not(.hidden)) #guide-story,
   body:has(#sheet:not(.hidden)) #guide-story,
   body:has(#chronicle:not(.hidden)) #guide-story,
@@ -703,6 +705,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
 /* narrower phones: a tighter action pad and skill pad */
 @media (pointer: coarse) and (max-width: 720px) {
   #walk-stick { width: 108px; height: 108px; }
+  #guide-story:not(.collapsed) { width: 42vw; }
   #topleft { bottom: calc(var(--safe-b) + 130px); }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }

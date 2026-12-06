@@ -63,7 +63,7 @@ export const KILLS_AT_1 = 4.5, KILLS_AT_100 = 16, KILLS_AT_TOP = 36;
 /**
  * Computes the target number of same-level regular mob kills required for a level-up.
  *
- * How: Ramps from `KILLS_AT_1` (2.2) at level 1 to `KILLS_AT_100` (14) at level 100 using a `0.45`
+ * How: Ramps from `KILLS_AT_1` (4.5) at level 1 to `KILLS_AT_100` (16) at level 100 using a `0.45`
  * power curve, then climbs linearly to `KILLS_AT_TOP` (36) at `MAX_LEVEL` (1000).
  * Why: Previously `xpToNext` used a linear formula up to level 100 while `mightAt().xp` grew
  * exponentially, causing kills per level to drop from 5.7 at level 15 down to 2.0 at level 100.
@@ -83,7 +83,7 @@ export const killsPerLevel = (level) => {
 /**
  * Experience points required to advance from `level` to `level + 1`.
  *
- * How: Anchors level 1 at 30 XP for prologue pacing, then multiplies `LEVELLED_KILL_SHARE *
+ * How: Anchors level 1 at 45 XP for prologue pacing, then multiplies `LEVELLED_KILL_SHARE *
  * mightAt(level).xp * killsPerLevel(level)`, rounded to 5 XP below level 10 or 10 XP from level 10
  * upward, floored at `flatXpToNext(level)`.
  * Why: Ties level-up requirements directly to mob kill XP across all 1000 levels so neither mid-game

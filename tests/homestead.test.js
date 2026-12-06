@@ -499,7 +499,7 @@ describe('levels, stats and skills', () => {
     expect(pr.statPoints).toBe(1);
     expect(pr.skillPoints).toBe(2);
     // The climb scales smoothly with same-level kill XP from level 1 through KILLS_AT_100 and KILLS_AT_TOP
-    expect(xpToNext(1)).toBe(30);
+    expect(xpToNext(1)).toBe(45);
     const kill = (lv) => LEVELLED_KILL_SHARE * mightAt(lv).xp;
     expect(xpToNext(50) / kill(50)).toBeCloseTo(killsPerLevel(50), 1);
     expect(xpToNext(100) / kill(100)).toBeCloseTo(KILLS_AT_100, 1);
@@ -575,7 +575,11 @@ describe('levels, stats and skills', () => {
     let ups = 0;
     g.on((type) => { if (type === 'levelup') ups++; });
     for (let i = 0; i < 30; i++) g.record('craft:stick');
-    expect(g.progress.level).toBeGreaterThan(1);
+    expect(g.progress.xp).toBe(0);
+    g.record('hoard');
+    expect(g.progress.level).toBe(1);
+    g.record('hoard');
+    expect(g.progress.level).toBe(2);
     expect(ups).toBe(g.progress.level - 1);
     g.gainXp(1e9);
     expect(g.raiseStat('nonsense')).toBe(false);

@@ -11,7 +11,7 @@ The `rollDrops()` helper in `src/game/game.js` evaluates each `[item, min, max, 
 - **Gather bonus:** If the player's `gather` modifier triggers, the first item in the table gains `+1` extra unit.
 - **Trophy hunter bonus (`loot` mod):** On creature kills, the game checks `Math.random() < effectiveLootBonus(this.mod('loot'))`. If that check passes, the game rolls `LOOT[e.kind]` a second time.
 - **Diminishing returns (`effectiveLootBonus`):** Raw loot modifiers scale asymptotically via `(1.0 * raw) / (1.0 + raw)` so stacked bonuses never reach 100% double-drop saturation.
-- **Pity protection (`prdChance`):** Rare armor and creature weapon rolls track consecutive misses in `Progress.pity` and increase drop probability after a short dry streak.
+- **Pity protection (`prdChance`):** Armor and creature weapon rolls track consecutive misses in `Progress.pity`. Drop chances increase after several misses. A creature without a weapon table has no weapon roll.
 
 ## 2. Treasure Chests and Hoards
 
@@ -70,9 +70,9 @@ When a non-trial creature falls (`killEnemy()` in `src/game/game.js`), the game 
 
 ### Mythics, Bosses, Wanderers, Denizens, and Regionals (`src/game/mythics.js`)
 
-`MYTHIC_LOOT`, `WANDERER_LOOT`, `DENIZEN_LOOT`, and `REGIONAL_LOOT` merge into `LOOT`. Every table keeps its primary trophy drop at index `0` and gains biome essences via `enrichEssenceDrops()`:
+`MYTHIC_LOOT`, `WANDERER_LOOT`, `DENIZEN_LOOT`, and `REGIONAL_LOOT` merge into `LOOT`. Each table keeps its first drop. `enrichEssenceDrops()` adds the defaults below when a creature has no existing entry for the item.
 
-- **Sea creatures** (`snapper`, `megalodon`, `kraken`, `leviathan`, `anglerking`): `tide_pearl` (1–2 at 75%, or 1–3 at 100% for The Twelve).
+- **Sea creatures** (`megalodon`, `kraken`, `leviathan`, `anglerking`): `tide_pearl` (1–2 at 75%, or 1–3 at 100% for The Twelve). Use the base table for `snapper`.
 - **Fire creatures** (`dragon`, `firedragon`, `phoenix`, `ifrit`, `cerberus`, `cinderwyrm`, `chimera`, `archon`, `unmade`): `ember_heart` (1–2 at 75%, or 1–3 at 100% for Twelve and Abomination).
 - **Frost creatures** (`yeti`, `jotun`, `icedrake`, `mammoth`, `amarok`, `icewraith`, `hailstag`, `rimewyrm`, `whitedragon`): `frost_heart` (1–2 at 75%, or 1–3 at 100% for The Twelve).
 - **Wind and winged creatures:** `stormcrow`, `griffin`, `roc`, `peryton`, `thunderbird`, `wyvern`, `dunevulture`, `stormmare`, `stormgiant`, `bluedragon`, `browndragon`, and `greendragon` drop `gale_feather` (1–2 at 75%). The Twelve and Abominations drop 1–3 at 100%.
