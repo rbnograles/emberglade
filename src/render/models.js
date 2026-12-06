@@ -454,7 +454,7 @@ export function buildItemModels(world) {
   for (const k of KEEPERS) use(carvingId(k));
   for (const { id } of ROOF_COURSES) use(id);
   for (const { id } of SPIRES) use(id);
-  for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table']) use(id);
+  for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table', 'camp_flag', 'fortress_banner']) use(id);
   // straight from the world
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'stone_rail', 'coral_wall', 'door', 'wood_floor', 'stone_floor', 'paving',
     'lantern', 'kelp', 'clam', 'coral']) use(id);

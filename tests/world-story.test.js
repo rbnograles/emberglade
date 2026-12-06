@@ -99,6 +99,7 @@ describe('180 World & Mercenary Story Quests connected to Hesper (game/world-sto
     ws.useBanner(fort.key);
     expect(ws.liberated.has(fort.key)).toBe(false);
     expect(g.inv.count('coin')).toBe(coinsBefore);
+    expect(g.inv.count('fortress_banner')).toBe(0);
 
     // Defeat all defenders via real woundMercenary combat pipeline
     for (const d of [...defenders]) {
@@ -107,8 +108,18 @@ describe('180 World & Mercenary Story Quests connected to Hesper (game/world-sto
     expect(g.mercenaries.active.filter((h) => h.fortressKey === fort.key).length).toBe(0);
 
     // Claim War Banner -> liberates fortress, awards payout, and completes linked raid quests
+    const limit = g.inv.limit;
+    g.inv.limit = 0;
+    expect(ws.useBanner(fort.key)).toBe(true);
+    expect(ws.liberated.has(fort.key)).toBe(false);
+    expect(g.world.get(fort.x, fort.z - 2)?.t).toBe('fortress_banner');
+    g.inv.limit = limit;
     expect(ws.useBanner(fort.key)).toBe(true);
     expect(ws.liberated.has(fort.key)).toBe(true);
+    expect(g.world.get(fort.x, fort.z - 2)).toBeNull();
+    expect(g.inv.count('fortress_banner')).toBe(1);
+    ws.useBanner(fort.key);
+    expect(g.inv.count('fortress_banner')).toBe(1);
     expect(g.inv.count('coin')).toBeGreaterThan(coinsBefore);
     const linked = ws.quests.filter((q) => q.kind === 'fortress' && q.fortressKey === fort.key);
     expect(linked.length).toBeGreaterThanOrEqual(1);
