@@ -8,6 +8,7 @@ import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight, bladeDome
 import { hitBodyOf } from '../game/game.js';
 import { Sparks } from './effects.js';
 import { fxTexture, SHEETS, SPRITE_NAMES } from './fx-sprites.js';
+import { skillPixelEffect } from './skill-pixel-effects.js';
 import { hakiPalette } from '../game/haki.js';
 
 import { weaponClassOf } from '../game/weapons.js';
@@ -230,6 +231,7 @@ BOLTS.willsky = WILL_BOLT;
 // Cosmic rift's crack: the void inside, its violet rim, the white of the stars torn through
 const RIFT = { void: 0x05010d, rim: 0x8a5cff, hot: 0xf0c8ff, accent: 0xff77c8 };
 const spriteGeometry = new THREE.PlaneGeometry(1, 1); // a soft sprite's square (see sprite)
+const screenRight = new THREE.Vector3();
 const SPRITE_MAX = 120; // soft sprites alive at once, at full effects
 // Hail of arrows: each arrow falls along this from high over the circle, taking ARROW_FALL seconds
 const ARROW_DROP = new THREE.Vector3(-2.5, 14, -1.2);
@@ -1221,6 +1223,11 @@ export class SkillFx {
     const y = d.y ?? (this.y(d.x, d.z) + 1.0);
     const scale = theme.scale ?? 1;
 
+    if (cls === 'sword') {
+      this.pixelCast({ ...d, kind: 'strike', x: p.x, y: p.y, z: p.z });
+      this.sprite('hit-spark', d.x, y, d.z, { size: 1.3, life: 0.28, opacity: this.reduceFlash ? 0.45 : 0.8, order: 9 });
+    }
+
     if (cls === 'hammer') {
       // Heavy seismic impact slam: twin expanding shockwaves + flying stone chips + golden stun sparks
       const gy = this.y(d.x, d.z);
@@ -1493,8 +1500,11 @@ export class SkillFx {
       }, () => this.drop([streak, line], [mat, core]));
       return;
     }
-    if (d.phase === 'cut') this.bladeCut(d, L);
-    else if (d.phase === 'bat') this.bladeBat(d, L);
+    if (d.phase === 'cut') {
+      const name = d.look === 'dim_cleave' ? 'pixel-claw' : 'pixel-cleave';
+      this.pixelCast({ ...d, dx: d.ux, dz: d.uz }, [name, 'forward']);
+      this.bladeCut(d, L);
+    } else if (d.phase === 'bat') this.bladeBat(d, L);
     else if (d.phase === 'land') this.bladeLand(d, L);
   }
 
@@ -2250,25 +2260,45 @@ export class SkillFx {
   // A soft sprite (fx-sprites.js) in hex: flat on the ground (face 'ground'), flat to the screen
   // ('camera'), or upright and turned to a yaw (a number). It swells from size to size x grow, comes in
   // at once and fades as (1 - k) ** fade; it may rise, drift ({ x, z } a second), turn (spin, radians a
-  // second) or stay on a point (follow, a function). A sheet (explosion, puff, darksmoke) plays its
+  // second) or stay on a point (follow, a function). A sheet plays its
   // frames once over its life. Sprites are kept in their own list, like the bolts (see zap), so a cloud
   // of dust never ends a longer effect early; past maxPuffs the oldest goes.
-  sprite(name, x, y, z, { hex = 0xffffff, size = 1, grow = 1, life = 0.6, opacity = 0.85, face = 'camera', turn = 0, spin = 0, rise = 0, drift = null, follow = null, fade = 1.2, add = false, order = 6, delay = 0 } = {}) {
+  /**
+   * How: Spawn a pooled-budget sprite using a shared base texture and per-instance sheet UVs.
+   * Why: Concurrent sheets must each advance independently.
+   * Benefits: Both particle packs use the same lifetime, blending and cleanup as existing sprites.
+   * @param {string} name
+   * @param {number} x
+   * @param {number} y
+   * @param {number} z
+   * @param {Object} [options]
+   * @returns {Object} The live sprite and its animation state.
+   */
+  sprite(name, x, y, z, { hex = 0xffffff, size = 1, grow = 1, life = SHEETS[name]?.life ?? 0.6, opacity = 0.85, face = 'camera', turn = 0, spin = 0, rise = 0, drift = null, follow = null, fade = 1.2, add = false, order = 6, delay = 0, mirror = false } = {}) {
     while (this.puffs.length >= this.maxPuffs) this.dropPuff(this.puffs[0]);
     const sheet = SHEETS[name], base = fxTexture(name), map = sheet ? base.clone() : base;
     if (sheet) map.repeat.set(1 / sheet.cols, 1 / sheet.rows);
     const mat = new THREE.MeshBasicMaterial({ map, color: hex, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending });
     const m = new THREE.Mesh(spriteGeometry, mat);
+    if (sheet?.pixel) m.name = name;
     m.renderOrder = order;
     if (face === 'ground') m.rotation.set(-Math.PI / 2, 0, turn);
     else if (typeof face === 'number') m.rotation.set(0, face, turn, 'YXZ');
     this.scene.add(m);
-    const pf = { m, mat, map: sheet ? map : null, sheet, age: -delay, life, size, grow, opacity, face, turn, spin, rise, drift, follow, fade, x, y, z };
+    const pf = { m, mat, map: sheet ? map : null, sheet, age: -delay, life, size, grow, opacity, face, turn, spin, rise, drift, follow, fade, x, y, z, mirror };
     this.puffs.push(pf);
     this.stepPuff(pf, 0);
     return pf;
   }
 
+  /**
+   * How: Advance transform, fade and sheet UVs, applying the artist's aspect ratio and pivot.
+   * Why: Stretching rectangular sheets or centering a hand-anchored cut misplaces the effect.
+   * Benefits: Animated arcs and glyphs stay anchored as their frames change.
+   * @param {Object} pf
+   * @param {number} dt
+   * @returns {void}
+   */
   stepPuff(pf, dt) {
     const m = pf.m;
     pf.age += dt;
@@ -2277,15 +2307,23 @@ export class SkillFx {
     const k = Math.min(1, pf.age / pf.life), at = pf.follow?.();
     if (at) m.position.set(at.x, at.y, at.z);
     else m.position.set(pf.x + (pf.drift?.x ?? 0) * pf.age, pf.y + pf.rise * pf.age, pf.z + (pf.drift?.z ?? 0) * pf.age);
-    m.scale.setScalar(pf.size * (1 + (pf.grow - 1) * (1 - (1 - k) ** 2)));
+    const width = pf.size * (1 + (pf.grow - 1) * (1 - (1 - k) ** 2));
+    const height = width * (pf.sheet?.aspect ?? 1), sign = pf.mirror ? -1 : 1;
+    m.scale.set(width * sign, height, width);
     if (pf.face === 'camera') {
       if (this.camera) m.quaternion.copy(this.camera.quaternion);
       m.rotateZ(pf.turn + pf.spin * pf.age);
     } else m.rotation.z = pf.turn + pf.spin * pf.age;
     pf.mat.opacity = pf.opacity * Math.min(1, pf.age / 0.06) * (1 - k) ** pf.fade;
     if (pf.sheet) {
-      const { cols, rows, frames } = pf.sheet, f = Math.min(frames - 1, Math.floor(k * frames));
+      const { cols, rows, frames, pivot, firstFrame = 0 } = pf.sheet;
+      // Projectile impact sheets start after the incoming flight, which the 3D shot already shows.
+      const f = Math.min(frames - 1, firstFrame + Math.floor(k * (frames - firstFrame)));
       pf.map.offset.set((f % cols) / cols, 1 - (Math.floor(f / cols) + 1) / rows);
+      if (pivot) {
+        m.translateX((0.5 - pivot[0]) * width * sign);
+        m.translateY((pivot[1] - 0.5) * height);
+      }
     }
   }
 
@@ -2488,6 +2526,43 @@ export class SkillFx {
   }
 
   // ---- each skill's own look, from what its description says it does ----
+
+  /**
+   * How: Add a short pixel effect at the caster or dash origin on a successful cast.
+   * Why: Fast moves and staged spells need a readable cue even before an impact or zone appears.
+   * Benefits: Skill-specific sprites respect the existing effect budget and reduce-flashing setting.
+   * @param {Object} d The skill event from Actives.cast.
+   * @param {[string, string]} [effect] Override for a separate skill phase.
+   * @returns {void}
+   */
+  pixelCast(d, effect = skillPixelEffect(d)) {
+    if (!effect) return;
+    const [name, anchor] = effect;
+    const p = this.game.player, dx = d.dx ?? 0, dz = d.dz ?? 0;
+    let x = d.x ?? p.x, y = d.y ?? p.y, z = d.z ?? p.z;
+    let lift = 1.05, size = 2.1, face = 'camera', mirror = false;
+    if (anchor === 'origin') {
+      x = d.fx ?? x; y = d.fy ?? y; z = d.fz ?? z;
+      lift = 0.15;
+    } else if (anchor === 'forward') {
+      x += dx * 0.9; z += dz * 0.9;
+      size = 2.5;
+      if (this.camera && name.startsWith('pixel-')) {
+        screenRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+        mirror = screenRight.x * dx + screenRight.z * dz < 0;
+      }
+    } else if (anchor === 'feet' || anchor === 'ground') {
+      lift = 0.14;
+      if (anchor === 'ground') {
+        face = 'ground';
+        size = 3.3;
+      }
+    }
+    const life = Math.min(SHEETS[name].life, 0.95);
+    this.sprite(name, x, (y ?? this.y(x, z)) + lift, z, {
+      face, mirror, size, life, fade: 0.4, opacity: this.reduceFlash ? 0.48 : 0.85, order: 9,
+    });
+  }
 
   // What a cast shows at once, by kind and skill. Returns false for a skill with no look of its own
   // here: the general rings and sparks in event() are drawn for it instead.
@@ -2746,6 +2821,9 @@ export class SkillFx {
     const e = (this.game.enemies ?? []).filter((m) => m.mark).sort((m, n) => Math.hypot(m.x - d.tx, m.z - d.tz) - Math.hypot(n.x - d.tx, n.z - d.tz))[0];
     if (!e) return;
     const y = e.y ?? this.y(e.x, e.z), h = hitBodyOf(e.kind).h;
+    this.sprite('target-mark', e.x, y + h * 0.65, e.z, {
+      size: Math.max(1.8, h), life: 0.65, opacity: this.reduceFlash ? 0.48 : 0.85, order: 9,
+    });
     this.closingRing(e.x, y, e.z, Math.max(2.5, h), L.edge, 0.35);
     this.flash(e.x, y + h * 0.6, e.z, L.edge, 1.4, 0.3);
     this.sparks.burst(e.x, y + h + 0.5, e.z, L.edge, 12, 2);
@@ -2914,6 +2992,7 @@ export class SkillFx {
   strikeFx(d) {
     const L = artOf(d), s = this.sparks, gy = Number.isFinite(d.ty) ? d.ty : this.y(d.tx, d.tz), h = d.h ?? 1.6;
     const chest = gy + Math.min(3.5, h * 0.55), size = Math.max(1.8, Math.min(5, h * 0.85)), yaw = Math.atan2(d.dx ?? 0, d.dz ?? 1);
+    this.sprite('hit-spark', d.tx, chest, d.tz, { size, life: 0.3, opacity: this.reduceFlash ? 0.45 : 0.8, order: 9 });
     if (d.look === 's_slash') {
       // Heaven cleave: a shaft of gold light falls on it, one great crescent cleaves down through it, and
       // a star flares where it was cut
@@ -3973,6 +4052,7 @@ export class SkillFx {
       return;
     }
     if (type === 'skill') {
+      this.pixelCast(d);
       if (d.look === 'haki' && d.kind === 'zone') return void this.willRelease(d);
       if (this.castFx(d)) return; // a skill with a look of its own
       // anything else that bursts round the caster (Stillness, the Decree, ...): a ring, and sparks thrown out
@@ -4057,7 +4137,15 @@ export class SkillFx {
     } else if (type === 'skillburst') {
       return void this.burstFx(d);
     } else if (type === 'magicimpact') {
-      if (d.id === 'piercing_shot') this.pierceImpact(d);
+      if (d.id === 'fireball') this.sprite('fireball-impact', d.x, d.y ?? (this.y(d.x, d.z) + 0.8), d.z, {
+        size: 2.3, life: 0.65, opacity: this.reduceFlash ? 0.45 : 0.8, order: 9,
+      });
+      if (d.id === 'piercing_shot') {
+        this.sprite('arrow-impact', d.x, d.y ?? (this.y(d.x, d.z) + 0.8), d.z, {
+          size: 1.45, life: 0.45, opacity: this.reduceFlash ? 0.45 : 0.8, order: 9,
+        });
+        this.pierceImpact(d);
+      }
       return void this.magicImpactFx(d);
     } else if (type === 'weaponfx') {
       return void this.meleeWeaponFx(d);
@@ -4902,6 +4990,7 @@ export class SkillFx {
     }
     if (d.phase === 'strike') {
       const y = d.y ?? this.y(d.x, d.z);
+      this.pixelCast({ ...d, dx: d.ux, dz: d.uz }, ['pixel-cleave', 'forward']);
       this.flash(d.x + d.ux * 2, y + 1.6, d.z + d.uz * 2, L.edge, 2.4, 0.3);
       return;
     }
