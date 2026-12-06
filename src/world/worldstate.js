@@ -1,5 +1,6 @@
 import { cropFor } from './crops.js';
 import { ceilingAbove, surfaces } from './columns.js';
+import { isOpaqueMaterial } from './materials.js';
 
 export const TOP_LEVEL = 18; // ground plus eighteen upper storeys: enough for a castle's tallest tower
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
@@ -22,7 +23,7 @@ export function cleanLevel(level) {
 // The height a level stands at on a tile.
 export const levelBase = (tile, level) => (isSeat(level) ? seatY(level) : tile.h + level * STOREY);
 // Things that light a crop, and how far.
-const LIGHTS = ['campfire', 'lamp', 'lantern'];
+const LIGHTS = ['campfire', 'lamp', 'lantern', 'paper_lantern', 'gold_lantern', 'silver_lantern'];
 const LIGHT_REACH = 3;
 const COVER_REACH = 4; // rock this close over a crop shades it
 
@@ -244,9 +245,38 @@ export class WorldState {
     this.changed(x, z);
   }
 
-  // Is this height on this tile under rock, out of the sky?
-  // (a roof far above, a tall arch or a cliff lip, is open sky as far as a crop is concerned)
-  coveredAt(x, z, y) { return ceilingAbove(this.gen.tile(x, z), y + 0.01) - y <= COVER_REACH; }
+  /**
+   * Checks whether the space at `(x, z, y)` is shaded from open sky by an opaque roof or rock slab.
+   *
+   * How: Finds the lowest rock or placed-block ceiling above `y` via `ceilingAbove()`; if that
+   * ceiling lies within `COVER_REACH`, checks whether the placed material at that ceiling is
+   * transparent under Minecraft material rules (`!isOpaqueMaterial(m)`, such as `rime_slab` ice
+   * skylights). Opaque rock, dirt, stone, planks, and bricks block skylight while transparent
+   * placed skylights let sunlight reach crops beneath.
+   * Why: Adopts Minecraft's material light-transmission rule (`blocksLight`) so glass and ice
+   * skylights allow crops to grow indoors without altering natural cave shade behavior.
+   * Benefits: Enables sunlit greenhouses while preserving cave darkness and glowcap spread rules.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @param {number} y - Elevation to test.
+   * @returns {boolean} True when an opaque ceiling covers `(x, z, y)` within `COVER_REACH`.
+   */
+  coveredAt(x, z, y) {
+    const tile = this.gen.tile(x, z);
+    const ceil = ceilingAbove(tile, y + 0.01);
+    if (ceil - y > COVER_REACH) return false;
+    // Check if the covering slab is exclusively transparent placed blocks (e.g. ice/rime skylights)
+    if (tile.put && tile.slabs) {
+      const slab = tile.slabs.find(([lo, hi]) => Math.abs(lo - ceil) < 1e-6 && hi > lo);
+      if (slab) {
+        const covering = tile.put.filter(([lo, hi]) => lo < slab[1] - 1e-6 && hi > slab[0] + 1e-6);
+        const coveredSpan = covering.reduce((sum, [lo, hi]) => sum + Math.max(0, Math.min(hi, slab[1]) - Math.max(lo, slab[0])), 0);
+        if (coveredSpan >= slab[1] - slab[0] - 1e-6 && covering.every(([, , m]) => !isOpaqueMaterial(m))) return false;
+      }
+    }
+    return true;
+  }
 
   // Everything that gives light to a crop: torches, fires and lamps the player has set down, and
   // the height each stands at.

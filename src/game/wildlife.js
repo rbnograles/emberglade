@@ -33,8 +33,8 @@ function penContains(game, a, b) {
   for (let i = 0; i < queue.length; i++) {
     const [x, z] = queue[i], k = key(x, z);
     if (seen.has(k)) continue;
-    const obj = game.world.get(x, z);
-    if (obj?.t === 'fence' || (obj?.t === 'gate' && !obj.open) || obj?.t === 'door' || obj?.t.endsWith('_wall')) continue;
+    const obj = game.world.get(x, z), od = obj && OBJECTS[obj.t];
+    if (obj?.t === 'fence' || od?.fence || ((obj?.t === 'gate' || od?.gate) && !obj.open) || obj?.t === 'door' || od?.door || od?.block || obj?.t.endsWith('_wall')) continue;
     seen.add(k);
     if (seen.size > 256) return false;
     queue.push([x+1,z], [x-1,z], [x,z+1], [x,z-1]);
