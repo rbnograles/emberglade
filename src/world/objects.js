@@ -81,7 +81,7 @@ const RAW_OBJECTS = {
   window_red: { ...placed('Red-framed window', 0.35), item: 'window', block: true },
   timber_wall_brace: { name: 'Braced timber wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
   log_wall: { name: 'Log wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'log_wall' },
-  fieldstone_wall: { name: 'Fieldstone wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'fieldstone_wall' },
+  fieldstone_wall: { name: 'Fieldstone wall', block: true, top: 1, hp: 3, tool: null, pickR: 0.75, item: 'fieldstone_wall' },
   stone_rail: { name: 'Stone rail', block: true, top: 0.9, hp: 3, tool: null, pickR: 0.75, item: 'stone_rail' },
   stucco_wall: { name: 'Stucco wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'stucco_wall' },
   hoist_beam: { ...placed('Hoist beam', 0), item: 'lantern' },

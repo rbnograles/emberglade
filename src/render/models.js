@@ -2,6 +2,7 @@ import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 import { BUILDING_BLOCKS, LEGACY_FLOOR_BLOCKS } from '../world/blocks.js';
 import { homesteadModels, stairModel } from './homestead.js';
+import { storeyBlockModels } from './storey-blocks.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addBowModels } from './bowmodels.js';
 import { addVehicleModels } from './vehiclemodels.js';
@@ -447,6 +448,7 @@ export function buildModels() {
     .build(0.16));
   homesteadModels(m);
   for (const [old, block] of Object.entries(LEGACY_FLOOR_BLOCKS)) m.set(block + '_surface', m.get(old));
+  storeyBlockModels(m); // storey pieces redrawn as whole 1x1x1 blocks, two to a storey
   for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
   addFieldModels(m);
   addVehicleModels(m); // the vehicles at every step of their build, their parts, and treasure chests

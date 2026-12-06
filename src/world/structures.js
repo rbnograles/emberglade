@@ -401,7 +401,7 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   }
   return { door: at(mid, d - 1), cell, at, dirV, w, d };
 }
-const STOREY_TILES = 1.5;
+const STOREY_TILES = 2;
 
 function chapel(plan, { x0, x1, z0, z1, front, style }) {
   const stone = { ...style, upper: style.base, floor: 'stone_floor' };
