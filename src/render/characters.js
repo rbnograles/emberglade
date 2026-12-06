@@ -714,19 +714,23 @@ export class PlayerModel {
     };
     const body = part(0.5, 0.5, 0.3, shirt, 0, 0.75, 0), head = part(0.46, 0.42, 0.42, skin, 0, 1.21, 0);
     g.add(body, head);
-    // hair pieces; which ones show depends on the style. Those that stand up hide under a hat or helmet.
+    // Hair pieces; which ones show depends on the style. Every piece hides under a helmet, and
+    // crown pieces also hide under a cosmetic hat.
     this.hairPieces = {
-      top: some(part(0.5, 0.16, 0.46, hair, 0, 1.46, 0), 'helmet'), back: some(part(0.5, 0.3, 0.12, hair, 0, 1.3, -0.19)),
-      long: some(part(0.52, 0.5, 0.12, hair, 0, 1.02, -0.2)), sides: some(part(0.54, 0.34, 0.2, hair, 0, 1.22, -0.08)),
+      top: some(part(0.5, 0.16, 0.46, hair, 0, 1.46, 0), 'helmet'),
+      back: some(part(0.5, 0.3, 0.12, hair, 0, 1.3, -0.19), 'helmet'),
+      long: some(part(0.52, 0.5, 0.12, hair, 0, 1.02, -0.2), 'helmet'),
+      sides: some(part(0.54, 0.34, 0.2, hair, 0, 1.22, -0.08), 'helmet'),
       tuft: some(part(0.2, 0.2, 0.3, hair, 0, 1.55, 0.02), 'helmet hat'),
       fringe: some(part(0.48, 0.1, 0.05, hair, 0, 1.385, 0.215), 'helmet'),
-      tail: some(part(0.14, 0.42, 0.12, hair, 0, 1.1, -0.31)),
+      tail: some(part(0.14, 0.42, 0.12, hair, 0, 1.1, -0.31), 'helmet'),
       bun: some(part(0.22, 0.2, 0.2, hair, 0, 1.52, -0.15), 'helmet hat'),
       hawk: some(part(0.12, 0.24, 0.5, hair, 0, 1.5, -0.01), 'helmet hat'),
       spikeA: some(part(0.13, 0.17, 0.13, hair, -0.14, 1.6, 0.06), 'helmet hat'),
       spikeB: some(part(0.13, 0.2, 0.13, hair, 0.02, 1.62, -0.08), 'helmet hat'),
       spikeC: some(part(0.13, 0.16, 0.13, hair, 0.15, 1.6, 0.05), 'helmet hat'),
-      braidL: some(part(0.1, 0.46, 0.1, hair, -0.27, 1.06, 0.1)), braidR: some(part(0.1, 0.46, 0.1, hair, 0.27, 1.06, 0.1)),
+      braidL: some(part(0.1, 0.46, 0.1, hair, -0.27, 1.06, 0.1), 'helmet'),
+      braidR: some(part(0.1, 0.46, 0.1, hair, 0.27, 1.06, 0.1), 'helmet'),
     };
     this.lookParts.shirt.push(body);
     this.lookParts.skin.push(head);
@@ -1308,7 +1312,22 @@ export class PlayerModel {
     this.frame.scale.set(-wide * k, tall * k, wide * k);
   }
 
-  // Show the parts this look has. Hair that stands up hides under a helmet or a hat, and a hat under a helmet.
+  /**
+   * Updates visibility for optional character meshes (hair, hats, headbands, hoods, and crowns)
+   * based on active headwear.
+   *
+   * How: Detects helmet wear from `this.armorParts[0][0].visible || !!this.wornHelm`, hides every
+   * optional mesh whose `userData.under` includes `'helmet'` (all hair pieces, cosmetic hats,
+   * headbands, and outfit hoods/crowns), and delegates to `this.fitTravelGear?.()` to hide or
+   * restore the detailed voxel hair mesh. Crowns leave `this.wornHelm` false so hair stays shown.
+   * Why: Previously lower hair pieces (`back`, `long`, `sides`, `tail`, `braidL`, `braidR`) stayed
+   * visible and clipped through helmets on both detailed and crowd rigs.
+   * Benefits:
+   * - Consistent hair hiding under helmets for both the player and armoured NPCs.
+   * - Preserves cosmetic hat flattening and king crown hair visibility.
+   *
+   * @returns {void}
+   */
   showHair() {
     const helmet = this.armorParts[0][0].visible || !!this.wornHelm, hat = !!this.hat && !helmet;
     for (const mesh of this.optional) {

@@ -263,20 +263,30 @@ const brighten = (g) => {
 const hairCache = new Map(), beardCache = new Map();
 
 /**
- * A hair style's mesh, shared by every figure that wears it.
- * @param {string} style hair style id
- * @param {''|'hat'|'helmet'} under what is worn over it: a hat flattens the crown, a helmet leaves only what hangs below it
- * @returns {THREE.BufferGeometry}
+ * Builds and caches a voxel hair mesh shared by every character that wears the style.
+ *
+ * How: Returns the shared `EMPTY` geometry right away when `under === 'helmet'` so no hair voxels
+ * draw under a helmet. When `under === 'hat'`, trims voxels above `H + 2` so the crown fits under
+ * a cosmetic hat. Caches built geometries by `${style}|${under}`.
+ * Why: Hair voxels that remained at the sides and back clipped through crafted and mecha helmets.
+ * Benefits:
+ * - Prevents hair from poking through helmets across all hairstyles.
+ * - Avoids building or storing extra voxel geometry when a character wears a helmet.
+ *
+ * @param {string} style - Hair style id from `STYLES`.
+ * @param {''|'hat'|'helmet'} [under=''] - Headwear over the hair: `'hat'` flattens the crown, `'helmet'` hides all hair.
+ * @returns {THREE.BufferGeometry} Shared voxel geometry, or `EMPTY` when hidden or bald.
  */
 export function hairGeometry(style, under = '') {
+  if (under === 'helmet') return EMPTY;
   const key = `${style}|${under}`;
   if (!hairCache.has(key)) {
     const v = new V();
     (STYLES[style] ?? STYLES.short)(v);
-    for (const [x, y, z] of [...v.m.values()]) {
-      if (under === 'hat' && y >= H + 2) v.del(x, y, z);
-      if (under === 'helmet' && !(y <= 8 || (z < 0 && y <= 12)) ) v.del(x, y, z);
-      if (under === 'helmet' && (x < -1 || x > W || z > D)) v.del(x, y, z);
+    if (under === 'hat') {
+      for (const [x, y, z] of [...v.m.values()]) {
+        if (y >= H + 2) v.del(x, y, z);
+      }
     }
     const g = geo(v, { jitter: 0.03 }).solid;
     hairCache.set(key, g ? brighten(fit(g)) : EMPTY);
