@@ -19,6 +19,9 @@ const URLS = {
   spark: new URL('../../assets/kenney_fx/spark.png', import.meta.url).href, // a crackle of lightning
   streak: new URL('../../assets/kenney_fx/streak.png', import.meta.url).href, // a soft upright streak of light
   crescent: new URL('../../assets/kenney_fx/crescent.png', import.meta.url).href, // a soft crescent
+  axe_slash: new URL('../../assets/kenney_fx/axe_slash.png', import.meta.url).href,
+  rune_burst: new URL('../../assets/kenney_fx/rune_burst.png', import.meta.url).href,
+  ward_flash: new URL('../../assets/kenney_fx/ward_flash.png', import.meta.url).href,
   twirl: new URL('../../assets/kenney_fx/twirl.png', import.meta.url).href, // a spiral of wind
   glyphs: new URL('../../assets/casting/glyphs.svg', import.meta.url).href,
   dial: new URL('../../assets/casting/dial.svg', import.meta.url).href,

@@ -1226,6 +1226,11 @@ export class SkillFx {
     if (cls === 'sword') {
       this.pixelCast({ ...d, kind: 'strike', x: p.x, y: p.y, z: p.z });
       this.sprite('hit-spark', d.x, y, d.z, { size: 1.3, life: 0.28, opacity: this.reduceFlash ? 0.45 : 0.8, order: 9 });
+    } else if (cls === 'axe') {
+      this.sprite('axe_slash', d.x, y + 0.35, d.z, {
+        hex: theme.primary, size: 2.4 * scale, life: 0.24, turn: -0.35, spin: 4,
+        opacity: this.reduceFlash ? 0.4 : 0.75, order: 9,
+      });
     }
 
     if (cls === 'hammer') {
@@ -1369,7 +1374,7 @@ export class SkillFx {
         break;
       }
       case 'rune':
-        this.sprite('dial', x, y + 0.1, z, { hex: theme.primary, size: 1.5 * k, grow: 1.25, life: 0.36, opacity: 0.8, spin: 2.5, order: 9 });
+        this.sprite('rune_burst', x, y + 0.1, z, { hex: theme.primary, size: 1.5 * k, grow: 1.25, life: 0.36, opacity: this.reduceFlash ? 0.45 : 0.8, spin: 2.5, order: 9 });
         this.sprite('glyphs', x, y + 0.1, z, { hex: theme.accent, size: 1.5 * k, grow: 1.25, life: 0.36, opacity: 0.7, spin: -4, order: 10 });
         break;
       case 'abyss':
@@ -3769,7 +3774,7 @@ export class SkillFx {
       return { m, vx: Math.cos(a) * 5, vy: up * 3 + 1, vz: Math.sin(a) * 5, spin: (Math.random() - 0.5) * 14 };
     });
     this.ring(p.x, p.z, 2.4, L.edge, 0.45, y - 1);
-    this.flash(p.x, y, p.z, L.edge, 2, 0.25);
+    this.sprite('ward_flash', p.x, y, p.z, { hex: L.edge, size: 2, grow: 1.6, life: 0.25, opacity: this.reduceFlash ? 0.36 : 0.75, order: 10 });
     this.play(0.7, (age, dt) => {
       for (const c of shards) {
         c.vy -= 9 * dt;

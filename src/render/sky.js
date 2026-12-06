@@ -17,6 +17,11 @@ const KEYS = [
 
 const SUN_URL = new URL('../../assets/kenney_voxel-pack/PNG/Other/sun.png', import.meta.url).href;
 const MOON_URL = new URL('../../assets/kenney_voxel-pack/PNG/Other/moon.png', import.meta.url).href;
+const PANORAMAS = {
+  dayMap: new URL('../../assets/kenney_skyboxes/day.webp', import.meta.url).href,
+  morningMap: new URL('../../assets/kenney_skyboxes/morning.webp', import.meta.url).href,
+  nightMap: new URL('../../assets/kenney_skyboxes/night.webp', import.meta.url).href,
+};
 
 const smooth = (t) => t * t * (3 - 2 * t);
 const a = new THREE.Color(), b = new THREE.Color();
@@ -148,11 +153,31 @@ const DOME_FRAG = `
 uniform vec3 horizon;
 uniform vec3 zenith;
 uniform float stars;
+uniform sampler2D dayMap;
+uniform sampler2D morningMap;
+uniform sampler2D nightMap;
+uniform float twilight;
+uniform float panoramaVisibility;
+uniform bool panoramasReady;
 varying vec3 vDir;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   vec3 d = normalize(vDir);
   vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.65, d.y));
+  if (panoramasReady && panoramaVisibility > 0.0) {
+    vec2 panoUV = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);
+    // Sample nearby clear sky over Kenney's baked disc so the animated sun and moon remain the only discs.
+    float bakedDisc = length((panoUV - vec2(0.916, 0.777)) * vec2(2.0, 1.0));
+    vec2 clearUV = panoUV + vec2(0.044, 0.0);
+    vec3 pano = mix(mix(texture2D(dayMap, panoUV).rgb, texture2D(nightMap, panoUV).rgb, stars),
+                    texture2D(morningMap, panoUV).rgb, twilight);
+    if (bakedDisc < 0.047) {
+      vec3 clear = mix(mix(texture2D(dayMap, clearUV).rgb, texture2D(nightMap, clearUV).rgb, stars),
+                       texture2D(morningMap, clearUV).rgb, twilight);
+      pano = mix(clear, pano, smoothstep(0.036, 0.047, bakedDisc));
+    }
+    col = mix(col, pano, panoramaVisibility * smoothstep(0.0, 0.24, d.y));
+  }
   // stars: one possible star per cell of a grid wrapped around the dome
   vec2 uv = vec2(atan(d.z, d.x) * 70.0, d.y * 110.0);
   vec2 cell = floor(uv);
@@ -190,7 +215,11 @@ export class Sky {
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(260, 32, 16),
       new THREE.ShaderMaterial({
-        uniforms: { horizon: { value: new THREE.Color() }, zenith: { value: new THREE.Color() }, stars: { value: 0 } },
+        uniforms: {
+          horizon: { value: new THREE.Color() }, zenith: { value: new THREE.Color() }, stars: { value: 0 },
+          dayMap: { value: null }, morningMap: { value: null }, nightMap: { value: null },
+          twilight: { value: 0 }, panoramaVisibility: { value: 0 }, panoramasReady: { value: false },
+        },
         vertexShader: DOME_VERT, fragmentShader: DOME_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
       }),
     );
@@ -199,6 +228,14 @@ export class Sky {
     scene.add(this.dome);
 
     const loader = new THREE.TextureLoader();
+    const uniforms = this.dome.material.uniforms;
+    let pending = Object.keys(PANORAMAS).length;
+    for (const [name, url] of Object.entries(PANORAMAS)) {
+      const map = loader.load(url, () => { uniforms.panoramasReady.value = --pending === 0; });
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = THREE.RepeatWrapping;
+      uniforms[name].value = map;
+    }
     const disc = (url, size) => {
       const tex = loader.load(url);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -261,6 +298,9 @@ export class Sky {
     u.horizon.value.lerp(a.setHex(0x9aa7b3), this.rain * 0.7);
     u.zenith.value.lerp(b.setHex(0x7d8a98), this.rain * 0.7);
     const thick = haze ? haze.level : 0;
+    const twilightDistance = Math.min(time, Math.abs(time - 0.5), 1 - time);
+    u.twilight.value = 1 - smooth(Math.min(1, twilightDistance / 0.12));
+    u.panoramaVisibility.value = 0.76 * (1 - this.rain * 0.8) * (1 - thick) * (1 - gloom);
     if (thick > 0) {
       u.horizon.value.lerp(a.setHex(haze.color), thick * 0.85);
       u.zenith.value.lerp(b.setHex(haze.color), thick * 0.6);
