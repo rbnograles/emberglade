@@ -1,7 +1,7 @@
 import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 import { BUILDING_BLOCKS, LEGACY_FLOOR_BLOCKS } from '../world/blocks.js';
-import { homesteadModels } from './homestead.js';
+import { homesteadModels, stairModel } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addBowModels } from './bowmodels.js';
 import { addVehicleModels } from './vehiclemodels.js';
@@ -13,11 +13,16 @@ import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
 import { OUTFIT_LIST, RARITIES } from '../game/outfits.js';
 import { ITEMS } from '../game/items.js';
+import { MC_PX } from '../world/materials.js';
 
-const TRUNK = 0x7a4b2c;
+const TRUNK = 0x6b4b2a, TRUNK_DARK = 0x563a20, TRUNK_LIGHT = 0x7e5a36, TRUNK_RING = 0xc89e64;
+const BIRCH_BARK = 0xe8e4d8, BIRCH_FLECK = 0x44423e;
+const SPRUCE_BARK = 0x3f2a1a, SPRUCE_DARK = 0x312014;
+const CHERRY_BARK = 0x4c3035, CHERRY_DARK = 0x392327;
 const WOOD = 0xa8743c, WOOD_DARK = 0x8a5a2c, WOOD_LIGHT = 0xd9a066;
 const GREENS = [0x5fb04a, 0x6cc257, 0x4f9c3f];
-const GRAYS = [0x9a9fa6, 0xa8adb4, 0x8b9098];
+const GRAYS = [0x8f949b, 0x9fa4ab, 0x7d8289];
+const DEEPSLATE = [0x4c4f57, 0x585c65, 0x40434a];
 
 // Colour function: mostly a random pick from `palette`, sometimes `accent`.
 const mix = (palette, seed, accent = null, chance = 0) => (x, y, z) => {
@@ -25,133 +30,522 @@ const mix = (palette, seed, accent = null, chance = 0) => (x, y, z) => {
   return palette[(hash2(x * 7 + y * 3, z * 5 + y, seed) * palette.length) | 0];
 };
 
-// Trees stand a fifth taller and wider than they first did: well over a person's head, so a wood
-// feels like one from the ground as well as from above.
-const TREE_SIZE = 0.3;
-// shape 0: one round crown. 1: tall, two crowns stacked on a long trunk. 2: broad, a forked trunk under three low crowns.
-function tree(leaves, seed, accent = null, shape = 0) {
-  const c = mix(leaves, seed + shape * 31, accent, 0.025);
+/**
+ * Stamps one full `1 × 1 × 1` Minecraft block (4×4×4 sub-voxels at `size = 0.25`) centered on the
+ * tile grid so block `(0, 0, 0)` spans `[-0.5, +0.5]` in X/Z and `[0, 1]` in Y.
+ *
+ * How: Fills `[bx * 4 - 2 .. bx * 4 + 1]` in X/Z and `[by * 4 .. by * 4 + 3]` in Y inside `v`.
+ * Why: Multi-block Minecraft trees need exact integer block coordinates (`1.0` per block) with
+ * rich sub-voxel pixel texture detail while keeping mesh vertex counts lightweight in dense forests.
+ * Benefits: Every trunk aligns 1:1 with the tile grid even when asymmetric branches are added.
+ *
+ * @param {Vox} v - Target voxel builder.
+ * @param {number} bx - Block X offset (`0` = tile center).
+ * @param {number} by - Block Y level (`0` = ground level).
+ * @param {number} bz - Block Z offset (`0` = tile center).
+ * @param {number|Function} color - Hex color or `(x, y, z) => hex` shader.
+ * @returns {Vox} The mutated `Vox` builder.
+ */
+function mcBlock(v, bx, by, bz, color) {
+  return v.box(bx * 4 - 2, by * 4, bz * 4 - 2, bx * 4 + 1, by * 4 + 3, bz * 4 + 1, color);
+}
+
+/**
+ * Creates a Minecraft-style log bark color sampler for oak, birch, spruce, cherry, or charred trunks.
+ *
+ * How: Evaluates sub-voxel `(x, y, z)` coordinates to render vertical oak/spruce/cherry bark grain,
+ * horizontal dark flecks on birch, and pale end-grain rings on cut horizontal tops/bottoms.
+ * Why: Differentiates regional tree species with recognizable Minecraft log block textures.
+ * Benefits: Pure procedural palette function with zero texture-atlas overhead.
+ *
+ * @param {'oak'|'birch'|'spruce'|'cherry'|'dead'} kind - Bark style.
+ * @param {number} seed - Deterministic hash seed.
+ * @returns {(x: number, y: number, z: number) => number} Color function.
+ */
+function barkPaint(kind, seed) {
+  if (kind === 'birch') {
+    return (x, y, z) => {
+      if ((y & 3) === 3 && (x & 3) >= -1 && (x & 3) <= 0 && (z & 3) >= -1 && (z & 3) <= 0) return TRUNK_RING;
+      return hash2(x * 5 + z * 3, y * 11, seed + 2) < 0.22 ? BIRCH_FLECK : (x + z) & 1 ? BIRCH_BARK : 0xd9d2c3;
+    };
+  }
+  if (kind === 'spruce') {
+    return (x, y, z) => ((x + z) & 1 ? SPRUCE_BARK : hash2(x * 3, y * 2 + z, seed) < 0.4 ? SPRUCE_DARK : 0x523823);
+  }
+  if (kind === 'cherry') {
+    return (x, y, z) => (hash2(x * 5 + z, y * 3, seed) < 0.38 ? CHERRY_DARK : (x + y) & 1 ? CHERRY_BARK : 0x5e3b42);
+  }
+  if (kind === 'dead') {
+    return (x, y, z) => (hash2(x * 7 + y, z * 5, seed) < 0.38 ? 0x241f23 : (x + z) & 1 ? 0x3a3236 : 0x483f44);
+  }
+  return (x, y, z) => {
+    const stripe = Math.abs(x * 3 + z * 5) % 4;
+    if (stripe === 0) return TRUNK_DARK;
+    return hash2(x * 3 + z, y * 2, seed) < 0.34 ? TRUNK_LIGHT : TRUNK;
+  };
+}
+
+/**
+ * Builds a Minecraft-structured deciduous tree (`1 × 1` full-block log trunk + tiered block canopy).
+ *
+ * How: Assembles exact `1 × 1 × 1` log and leaf blocks via `mcBlock()` at `size = 0.25`:
+ * - Shape 0 (Classic Oak/Birch, 7 blocks tall): 5-block trunk + `5×5×2` lower canopy (notched
+ *   corners) + `3×3` upper canopy + `+` cross crown.
+ * - Shape 1 (Tall Oak/Birch, 9 blocks tall): 7-block trunk + `5×5×2` lower canopy + `3×3` + `+` crown.
+ * - Shape 2 (Branching Big Oak/Blossom, 8 blocks tall): 5-block trunk + two diagonal `1×1` log
+ *   branches carrying clustered `3×3` block crowns under the main canopy.
+ * Why: Replaces blobby non-grid trees (`TREE_SIZE = 0.3`) with true Minecraft block proportions so
+ * trunks are `1 × 1` tiles wide and players walk cleanly beneath the 3-block canopy clearance.
+ * Benefits: Crisp Minecraft forest silhouettes aligned 1:1 with the world block grid.
+ *
+ * @param {number[]} leaves - Leaf hex palette.
+ * @param {number} seed - Deterministic hash seed.
+ * @param {number|null} [accent=null] - Optional fruit/blossom accent color.
+ * @param {number} [shape=0] - Structural variant (`0`, `1`, or `2`).
+ * @param {'oak'|'birch'|'cherry'} [bark='oak'] - Log bark style.
+ * @returns {ReturnType<Vox['build']>} Built tree mesh.
+ */
+function tree(leaves, seed, accent = null, shape = 0, bark = 'oak') {
+  // 4-tone dithered Minecraft pixel foliage: sunlit crown highlights + midtone + interior leaf shadow crevices
+  const leaf = (x, y, z) => {
+    if (accent !== null && hash2(x * 3 + y, z * 5 - y, seed + 5) < 0.055) return accent;
+    const r = hash2(x * 7 + y * 3, z * 5 + y, seed + shape * 31);
+    if (r < 0.18 && (x + y + z) % 2 === 0) return tone(leaves[0], 0.72); // deep leaf pocket shadow
+    if (r > 0.84 && (y & 3) === 3) return tone(leaves[1] ?? leaves[0], 1.15); // sunlit top leaf pixel
+    return leaves[(r * leaves.length) | 0];
+  };
+  const log = barkPaint(bark, seed + shape * 17);
   const v = new Vox();
+  const putLeafLayer = (by, r, dropCorners = false, skipChance = 0) => {
+    for (let bz = -r; bz <= r; bz++) for (let bx = -r; bx <= r; bx++) {
+      const corner = Math.abs(bx) === r && Math.abs(bz) === r;
+      if (corner && (dropCorners || (skipChance > 0 && hash2(bx + 7, bz + by * 13, seed + shape) < skipChance))) continue;
+      mcBlock(v, bx, by, bz, leaf);
+    }
+  };
+  const putCross = (by, cx = 0, cz = 0) => {
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) mcBlock(v, cx + dx, by, cz + dz, leaf);
+  };
+
   if (shape === 1) {
-    v.box(-1, 0, -1, 0, 8, 0, TRUNK)
-      .blob(0, 10, 0, 3.7, 3.1, 3.7, c, 0.35, seed + 1).blob(0, 14.5, 0, 2.7, 2.6, 2.7, c, 0.35, seed + 2);
+    // Tall Minecraft Birch / Maple (9 blocks tall, 1x1 trunk up to y=6)
+    putLeafLayer(5, 2, false, 0.35);
+    putLeafLayer(6, 2, true);
+    putLeafLayer(7, 1, false, 0.25);
+    putCross(8);
+    for (let by = 0; by <= 6; by++) mcBlock(v, 0, by, 0, log);
   } else if (shape === 2) {
-    v.box(-1, 0, -1, 0, 3, 0, TRUNK).box(1, 3, -1, 2, 5, 0, TRUNK).box(-3, 3, -1, -2, 4, 0, TRUNK)
-      .blob(-3, 7, 0, 3.3, 2.7, 3.5, c, 0.35, seed + 3).blob(3, 8, 0, 3.5, 2.9, 3.3, c, 0.35, seed + 4)
-      .blob(0, 9.5, 0, 3.1, 2.5, 3.1, c, 0.35, seed + 5);
-  } else v.box(-1, 0, -1, 0, 5, 0, TRUNK).blob(0, 9, 0, 4.7, 4.0, 4.7, c, 0.35, seed);
-  return v.build(TREE_SIZE);
+    // Branching Big Oak / Cherry Blossom (8 blocks tall, 1x1 trunk with blocky branches)
+    for (let bz = -1; bz <= 1; bz++) for (let bx = -1; bx <= 1; bx++) {
+      if (Math.abs(bx) + Math.abs(bz) <= 1) mcBlock(v, -2 + bx, 5, bz, leaf);
+      if (Math.abs(bx) + Math.abs(bz) <= 1) mcBlock(v, 2 + bx, 4, 1 + bz, leaf);
+    }
+    putLeafLayer(4, 2, true);
+    putLeafLayer(5, 2, false, 0.3);
+    putLeafLayer(6, 1, false, 0.2);
+    putCross(7);
+    for (let by = 0; by <= 4; by++) mcBlock(v, 0, by, 0, log);
+    mcBlock(v, -1, 3, 0, log);
+    mcBlock(v, -2, 4, 0, log);
+    mcBlock(v, 1, 3, 0, log);
+    mcBlock(v, 2, 3, 1, log);
+  } else {
+    // Classic Minecraft Oak (7 blocks tall, 1x1 trunk, 3-block clearance beneath canopy)
+    putLeafLayer(3, 2, false, 0.35);
+    putLeafLayer(4, 2, true);
+    putLeafLayer(5, 1, false, 0.25);
+    putCross(6);
+    for (let by = 0; by <= 4; by++) mcBlock(v, 0, by, 0, log);
+  }
+  return v.build(0.25, { center: false });
 }
 
-// snowy: the tips of every tier are dusted white. slim: a taller, narrower tree.
+/**
+ * Builds a Minecraft Taiga Spruce / Snowy Spruce tree (`1 × 1` spruce trunk + tiered needle rings).
+ *
+ * How: Stacks alternating diamond/cross Minecraft spruce leaf layers (`5×5` notched, `3×3`, `1×1`
+ * spire) around a `1 × 1` dark spruce log column. When `snowy` is true, adds a `4/16` (`1`-subvoxel)
+ * white Minecraft snow cap on top of every leaf block exposed to the sky.
+ * Why: Gives pine and snowy-pine forests true Minecraft Taiga structure and block-aligned snow caps.
+ * Benefits: Matches exact `1 × 1` trunk scale with distinct standard (`9` blocks) and tall (`11` blocks) forms.
+ *
+ * @param {boolean} [snowy=false] - Whether to cap exposed leaves with snow layers.
+ * @param {boolean} [slim=false] - Tall slender Taiga spruce variant.
+ * @returns {ReturnType<Vox['build']>} Built spruce mesh.
+ */
 function pine(snowy = false, slim = false) {
-  const lift = slim ? 3 : 0, k = slim ? 0.78 : 1;
-  const v = new Vox().box(-1, 0, -1, 0, 2 + lift, 0, TRUNK);
-  const green = mix([0x2f7a4a, 0x388a55, 0x286b40], 3), white = mix([0xf4f8fb, 0xe4edf3], 3);
-  const c = (x, y, z) => (snowy && (y % 3 === 2 || y >= 10 || (x + z + y) % 4 === 0) ? white(x, y, z) : green(x, y, z));
-  const layers = [[3, 3.6], [4, 3.1], [5, 2.5], [6, 2.9], [7, 2.3], [8, 1.7], [9, 2.0], [10, 1.4], [11, 0.9], [12, 0.75]];
-  for (const [y, r] of layers) {
-    for (let z = -4; z <= 3; z++) for (let x = -4; x <= 3; x++) if (Math.hypot(x + 0.5, z + 0.5) <= r * k) v.set(x, y + lift, z, c);
+  const v = new Vox();
+  const green = mix([0x2d6e42, 0x367d4c, 0x255e37], 3);
+  const snow = mix([0xf4f8fb, 0xe6eff5], 5);
+  const log = barkPaint('spruce', slim ? 29 : 19);
+  const leafSet = new Set();
+  const key = (x, y, z) => `${x},${y},${z}`;
+  const addLeaf = (bx, by, bz) => {
+    leafSet.add(key(bx, by, bz));
+    mcBlock(v, bx, by, bz, green);
+  };
+  const ring = (by, r, crossOnly = false) => {
+    for (let bz = -r; bz <= r; bz++) for (let bx = -r; bx <= r; bx++) {
+      if (crossOnly && Math.abs(bx) + Math.abs(bz) > r) continue;
+      if (r >= 2 && Math.abs(bx) === r && Math.abs(bz) === r) continue;
+      addLeaf(bx, by, bz);
+    }
+  };
+  const layers = slim
+    ? [[3, 2, false], [4, 1, false], [5, 2, true], [6, 1, false], [7, 1, true], [8, 1, false], [9, 1, true], [10, 0, false]]
+    : [[2, 2, false], [3, 1, false], [4, 2, false], [5, 1, false], [6, 1, true], [7, 1, false], [8, 0, false]];
+  for (const [by, r, cross] of layers) ring(by, r, cross);
+  const topLog = slim ? 8 : 6;
+  for (let by = 0; by <= topLog; by++) mcBlock(v, 0, by, 0, log);
+  if (snowy) {
+    for (const k of leafSet) {
+      const [bx, by, bz] = k.split(',').map(Number);
+      if (!leafSet.has(key(bx, by + 1, bz))) {
+        v.box(bx * 4 - 2, (by + 1) * 4, bz * 4 - 2, bx * 4 + 1, (by + 1) * 4, bz * 4 + 1, snow);
+      }
+    }
   }
-  return v.build(TREE_SIZE * 1.2);
+  return v.build(0.25, { center: false });
 }
 
-const bush = (berries) =>
-  new Vox().blob(0, 2, 0, 2.7, 2.3, 2.7, mix([0x4fa544, 0x5cb850, 0x439a3b], 9, berries ? 0xd9304f : null, 0.13), 0.3, 9).build(0.2);
-
-// A clutch of mushrooms with caps that glow blue-green.
-const glowcap = () =>
-  new Vox()
-    .box(0, 0, 0, 0, 2, 0, 0xe8e3d2).blob(0, 3, 0, 2.2, 1.3, 2.2, mix([0x56f0c8, 0x3fd9b5, 0x7affd9], 41), 0.15, 41)
-    .box(3, 0, 1, 3, 1, 1, 0xe8e3d2).blob(3, 2, 1, 1.6, 1, 1.6, mix([0x56f0c8, 0x7affd9], 42), 0.15, 42)
-    .box(-3, 0, 1, -3, 0, 1, 0xe8e3d2).blob(-3, 1.4, 1, 1.3, 0.9, 1.3, mix([0x3fd9b5, 0x7affd9], 43), 0.15, 43)
-    .build(0.12);
-
-// A strip of vine for a cliff face, three tiles tall, its flat side toward +z.
-const vine = () => {
-  const v = new Vox(), stem = 0x3d6b2f, leaf = mix([0x4f9a3c, 0x5db04a, 0x438a33], 55);
-  v.box(0, 0, 0, 0, 23, 0, stem);
-  for (let y = 1; y <= 22; y += 3) {
-    const side = y % 2 ? 1 : -1;
-    v.box(side > 0 ? 1 : -3, y, 0, side > 0 ? 3 : -1, y + 1, 1, leaf);
-    v.box(side > 0 ? -2 : 1, y + 1, 0, side > 0 ? -1 : 2, y + 2, 1, leaf);
+/**
+ * Builds a Minecraft Sweet Berry Bush (`14/16 × 14/16 × 14/16` crossed-leaf shrub on the `1/16` grid).
+ *
+ * How: Sculpted on `MC_PX = 1/16` (`-7..6` in X/Z, `0..13` in Y) as intersecting vertical foliage
+ * planes with notched silhouettes and bright berry clusters when `berries` is true.
+ * Why: Replaces round voxel blobs with authentic Minecraft bush proportions and pixel readability.
+ * Benefits: Matches `MC_DIMENSIONS.bush` (`14×14×14 px`) and preserves clear visual feedback between
+ * ripe and picked bushes.
+ *
+ * @param {boolean} berries - Whether ripe red berries are visible.
+ * @returns {ReturnType<Vox['build']>} Built bush mesh.
+ */
+function bush(berries) {
+  const v = new Vox();
+  const leaf = mix([0x3b7a38, 0x4c9444, 0x2f682d], 9, berries ? 0xd92b4b : null, 0.14);
+  for (let y = 0; y < 14; y++) {
+    const reach = y === 0 ? 5 : y <= 10 ? 6 : 5;
+    for (let i = -reach - 1; i <= reach; i++) {
+      if (y >= 12 && Math.abs(i) >= 5) continue;
+      v.set(i, y, -1, leaf).set(i, y, 0, leaf);
+      v.set(-1, y, i, leaf).set(0, y, i, leaf);
+      if (y >= 2 && y <= 11 && Math.abs(i) <= 5) {
+        v.set(i, y, i, leaf).set(i, y, -1 - i, leaf);
+      }
+    }
   }
-  return v.build(0.125);
-};
-
-function flower(color) {
-  return new Vox()
-    .box(0, 0, 0, 0, 3, 0, 0x4f9c3f).set(1, 1, 0, 0x6cc257)
-    .set(0, 4, 0, 0xf7d94c).set(1, 4, 0, color).set(-1, 4, 0, color).set(0, 4, 1, color).set(0, 4, -1, color).set(0, 5, 0, color)
-    .build(0.1, { center: false });
+  return v.build(MC_PX, { center: false });
 }
 
+/**
+ * Builds a Minecraft-style glowing mushroom cluster (`10/16 × 9/16 × 10/16` on the `1/16` grid).
+ *
+ * How: Places a central pale stalk with an overhanging stepped cyan-glow cap plus a smaller side
+ * mushroom on exact `MC_PX = 1/16` coordinates.
+ * Why: Matches Minecraft's pixelated mushroom geometry while keeping Emberglade's cave glowcap look.
+ * Benefits: Clean `10×9×10 px` footprint aligned to `MC_DIMENSIONS.glowcap`.
+ *
+ * @returns {ReturnType<Vox['build']>} Built glowcap mesh.
+ */
+function glowcap() {
+  const v = new Vox();
+  const stem = 0xe8e3d2;
+  const cap = mix([0x4de8c2, 0x38cfa9, 0x7affdc], 41, 0xc8fff2, 0.2);
+  v.box(-1, 0, -1, 0, 4, 0, stem)
+    .box(-4, 5, -4, 3, 6, 3, cap)
+    .box(-3, 7, -3, 2, 8, 2, cap);
+  // Smaller companion cap inside the 10x9x10 footprint
+  v.box(3, 0, 2, 3, 2, 2, stem).box(2, 3, 1, 4, 4, 3, cap);
+  v.box(-5, 0, 2, -5, 1, 2, stem).box(-5, 2, 1, -4, 3, 3, cap);
+  return v.build(MC_PX, { center: false });
+}
+
+/**
+ * Builds a Minecraft clinging vine sheet (`16/16` wide × `3` blocks tall × `1/16` thick).
+ *
+ * How: Lays a `1 px` thin vertical leaf lattice (`x ∈ [-8..7]`, `y ∈ [0..47]`, `z = 0`) at `MC_PX`
+ * with natural vine gaps and hanging tendrils.
+ * Why: Matches Minecraft's flat `1/16`-thick vine blocks clinging cleanly to vertical rock cliffs.
+ * Benefits: Crisp 16px pixel pattern across the full 3-block drop (`48 px`).
+ *
+ * @returns {ReturnType<Vox['build']>} Built vine mesh.
+ */
+function vine() {
+  const v = new Vox();
+  const leaf = mix([0x448f35, 0x56a844, 0x37782c], 55);
+  for (let y = 0; y < 48; y++) {
+    for (let x = -8; x <= 7; x++) {
+      const strand = Math.abs(x + Math.round(Math.sin(y * 0.35))) % 5 === 0;
+      const cluster = hash2(x + 11, y * 3 + 7, 57) < (y > 4 ? 0.42 : 0.22);
+      if (strand || cluster) v.set(x, y, 0, leaf);
+    }
+  }
+  return v.build(MC_PX, { center: false });
+}
+
+/**
+ * Builds a Minecraft pixel-grid flower (`8/16 × 12/16 × 8/16` on `MC_PX = 1/16`).
+ *
+ * How: Sculpts distinct Minecraft silhouettes by petal color (Poppy, Oxeye Daisy, Allium, Dandelion)
+ * with leafy stems and crossed pixel blossoms centered in `[-4..3] × [0..11] × [-4..3]`.
+ * Why: Upgrades generic cross flowers to recognizable Minecraft botanical pixel structures.
+ * Benefits: Exact `8×12×8 px` footprint matching `MC_DIMENSIONS.flower`.
+ *
+ * @param {number} color - Petal hex color.
+ * @param {number} [kind=0] - Flower variant (`0` poppy, `1` daisy, `2` allium, `3` dandelion).
+ * @returns {ReturnType<Vox['build']>} Built flower mesh.
+ */
+function flower(color, kind = 0) {
+  const v = new Vox();
+  const stem = 0x458f37, leaf = 0x5eb84c;
+  if (kind === 2) {
+    // Allium: tall stem + blocky spherical blossom
+    v.box(-1, 0, -1, 0, 7, 0, stem).set(1, 2, 0, leaf).set(-2, 4, 0, leaf);
+    v.box(-3, 7, -3, 2, 10, 2, mix([color, 0xc39bf0, 0x9164cc], 14))
+      .box(-2, 11, -2, 1, 11, 1, 0xd8beff);
+  } else if (kind === 1) {
+    // Oxeye Daisy: straight stem + white petal ring + yellow center
+    v.box(-1, 0, -1, 0, 8, 0, stem).box(1, 2, 0, 2, 3, 0, leaf).box(-3, 4, 0, -2, 5, 0, leaf);
+    v.box(-1, 9, -1, 0, 10, 0, 0xf7d94c)
+      .box(-4, 9, -1, -2, 10, 0, color).box(1, 9, -1, 3, 10, 0, color)
+      .box(-1, 9, -4, 0, 10, -2, color).box(-1, 9, 1, 0, 10, 3, color)
+      .box(-2, 11, -2, 1, 11, 1, color);
+  } else if (kind === 3) {
+    // Dandelion: compact stem + bright golden pixel cluster
+    v.box(-1, 0, -1, 0, 6, 0, stem).box(-2, 2, 0, -2, 3, 0, leaf).box(1, 3, 0, 1, 4, 0, leaf);
+    v.box(-3, 7, -3, 2, 9, 2, mix([color, 0xf7db54, 0xe8b82e], 19))
+      .box(-2, 10, -2, 1, 11, 1, 0xffe875);
+  } else {
+    // Poppy: slight curve stem + cupped crimson petals + dark seed center
+    v.box(-1, 0, -1, 0, 6, 0, stem).box(1, 3, 0, 2, 4, 0, leaf).box(-3, 2, 0, -2, 3, 0, leaf);
+    v.box(-3, 7, -3, 2, 9, 2, color).box(-4, 8, -2, 3, 10, 1, color).box(-2, 8, -4, 1, 10, 3, color)
+      .box(-1, 10, -1, 0, 11, 0, 0x2b1e22);
+  }
+  return v.build(MC_PX, { center: false });
+}
+
+/**
+ * Builds a Minecraft crossed `×` tall grass tuft (`14/16 × 13/16 × 14/16` on `MC_PX = 1/16`).
+ *
+ * How: Constructs two intersecting diagonal pixel blade sheets across `[-7..6] × [0..12] × [-7..6]`
+ * with jagged natural blade heights like Minecraft's short/tall grass block.
+ * Why: Replaces sparse thin sticks with Minecraft's iconic lush crossed-blade grass silhouette.
+ * Benefits: Matches `MC_DIMENSIONS.tallgrass` (`14×13×14 px`) and sways smoothly in the wind shader.
+ *
+ * @returns {ReturnType<Vox['build']>} Built tallgrass mesh.
+ */
 function tallgrass() {
   const v = new Vox();
-  const c = mix([0x6cc257, 0x7fd066, 0x58ad47], 4);
-  for (const [x, z, h] of [[-2, -1, 4], [0, 1, 6], [2, -2, 3], [1, 2, 5], [-1, 2, 3], [-3, 1, 5], [3, 0, 4]]) v.box(x, 0, z, x, h - 1, z, c);
-  return v.build(0.1);
-}
-
-const rock = (accent) =>
-  new Vox().blob(0, 1.2, 0, 2.3, 2.0, 2.1, mix(GRAYS, 6, accent, 0.24), 0.35, accent ?? 6).build(0.25);
-
-function campfire() {
-  const v = new Vox();
-  const stone = mix(GRAYS, 2);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    v.set(Math.round(Math.cos(a) * 3.2 - 0.5), 0, Math.round(Math.sin(a) * 3.2 - 0.5), stone);
+  const c = mix([0x59b047, 0x6fc458, 0x489c39], 4);
+  const profile = [4, 7, 10, 8, 12, 9, 13, 11, 7, 12, 9, 10, 6, 4];
+  for (let i = 0; i < 14; i++) {
+    const k = i - 7, h = profile[i];
+    for (let y = 0; y < h; y++) {
+      if (y > 6 && (i + y) % 4 === 0) continue;
+      v.set(k, y, k, c);
+      v.set(k, y, -1 - k, c);
+    }
   }
-  v.box(-2, 0, -1, 1, 0, -1, WOOD).box(-2, 0, 0, 1, 0, 0, WOOD_DARK).box(-1, 1, -2, -1, 1, 1, WOOD_DARK).box(0, 1, -2, 0, 1, 1, WOOD);
-  v.set(-1, 2, -1, 0xe8833a).set(0, 2, 0, 0xe8833a);
-  return v.build(0.125);
+  return v.build(MC_PX, { center: false });
 }
 
-// A spire of rock from the floor of a cave: a stalagmite in rings of grey, thinning to a point, with a
-// paler tip, and a couple of small ones about its foot. (Two heights, picked by the tile.)
+/**
+ * Builds a `1 × 1 × 1` Minecraft cubic cobblestone or ore block (`8×8×8` at `size = 0.125`).
+ *
+ * How: Fills exact block bounds `[-4..3] × [0..7] × [-4..3]` (`1.0 × 1.0 × 1.0`) with speckled
+ * Minecraft stone or deepslate and optional diagonal/clustered ore veins (`accent`, `accent2`)
+ * across all exposed faces.
+ * Why: Aligns surface boulders and ore nodes (`boulder`, `rock_coal`, `rock_copper`, `rock_iron`,
+ * `rock_silver`, `rock_gold`) to true Minecraft `1 × 1 × 1` block sizes and recognizable ore patterns.
+ * Benefits: Shared by `models.js` and `fieldmodels.js` so every surface and cave ore block shares
+ * exact cubic Minecraft geometry.
+ *
+ * @param {number|null} accent - Primary ore vein hex color (or `null` for mossy cobblestone boulder).
+ * @param {{ base?: number[], accent2?: number|null, seed?: number, mossy?: boolean }} [opts] - Palette options.
+ * @returns {ReturnType<Vox['build']>} Built `1 × 1 × 1` cubic rock/ore mesh.
+ */
+export function minecraftOreCube(accent, { base = GRAYS, accent2 = null, seed = 6, mossy = false } = {}) {
+  const v = new Vox();
+  const stoneMix = mix(base, seed);
+  // Crisp Minecraft-style ore cluster pockets distributed deterministically across every face
+  const isVein = (x, y, z) => {
+    const u = (x + 4) & 7, w = (z + 4) & 7, h = y & 7;
+    const p1 = (u === 1 || u === 2) && (h === 5 || h === 6) && (w <= 2 || w >= 6);
+    const p2 = (u === 5 || u === 6) && (h === 2 || h === 3) && (w >= 4 || w <= 1);
+    const p3 = (w === 2 || w === 3) && (h === 1 || h === 2) && (u >= 3 && u <= 6);
+    const p4 = (w === 5 || w === 6) && (h === 5 || h === 6) && (u <= 3);
+    const p5 = h === 7 && ((u === 2 && w === 2) || (u === 3 && w === 2) || (u === 5 && w === 5) || (u === 5 && w === 6));
+    return p1 || p2 || p3 || p4 || p5;
+  };
+  v.box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
+    if (accent !== null && isVein(x, y, z)) {
+      if (accent2 !== null && hash2(x * 7 + y, z * 5, seed + 13) < 0.35) return accent2;
+      return accent;
+    }
+    if (mossy) {
+      // Cobblestone mortar lines + moss patches
+      const crack = (y % 2 === 0 && (x + z) % 3 === 0) || (x === -4 && y === 3) || (z === 3 && y === 5);
+      if (crack) return 0x666a70;
+      if (hash2(x * 5 + y * 3, z * 7, seed + 3) < 0.22) return 0x5c8040;
+    }
+    return stoneMix(x, y, z);
+  });
+  return v.build(0.125, { center: false, bottom: true });
+}
+
+/**
+ * Builds a Minecraft Campfire (`16/16 × 7/16 × 16/16` on `MC_PX = 1/16`).
+ *
+ * How: Stacks four notched `4×4×16` oak logs in two crosswise courses (`y = 0..3` and `y = 3..6`)
+ * around a charcoal/stone firepit bed with glowing embers when `lit` is true.
+ * Why: Matches Minecraft's exact `16×7×16 px` campfire block size and crossed-log structure.
+ * Benefits: Shared by active `campfire` and unlit `ruin_hearth` so both sit flush on a `1 × 1` tile.
+ *
+ * @param {boolean} [lit=true] - Whether glowing coals and embers burn inside.
+ * @returns {ReturnType<Vox['build']>} Built campfire mesh.
+ */
+function campfire(lit = true) {
+  const v = new Vox();
+  const log = lit ? barkPaint('oak', 2) : barkPaint('dead', 4);
+  const bed = mix([0x3c3a3e, 0x4b494e, 0x2b292d], 8);
+  // Ash / charcoal base inside the square log crib
+  v.box(-5, 0, -5, 4, 1, 4, bed);
+  // Bottom log pair running along X (full 16px length, 4px tall)
+  v.box(-8, 0, -7, 7, 3, -4, log).box(-8, 0, 3, 7, 3, 6, log);
+  // Top log pair running along Z (full 16px length, y = 3..6 -> total 7px tall)
+  v.box(-7, 3, -8, -4, 6, 7, log).box(3, 3, -8, 6, 6, 7, log);
+  // Pale cut log end-grain on all 4 protruding ends
+  if (lit) {
+    for (const z of [-6, -5, 4, 5]) v.box(-8, 1, z, -8, 2, z, TRUNK_RING).box(7, 1, z, 7, 2, z, TRUNK_RING);
+    for (const x of [-6, -5, 4, 5]) v.box(x, 4, -8, x, 5, -8, TRUNK_RING).box(x, 4, 7, x, 5, 7, TRUNK_RING);
+    v.box(-3, 2, -3, 2, 2, 2, mix([0xff6a1a, 0xff9a2e, 0xd93a1a], 12));
+    v.box(-2, 3, -2, 1, 4, 1, 0xffb83a).set(-1, 5, 0, 0xffe27a).set(0, 5, -1, 0xffe27a);
+  }
+  return v.build(MC_PX, { center: false });
+}
+
+/**
+ * Builds a Minecraft Pointed Dripstone stalagmite (`cave_spire`) on the `1/16` pixel grid.
+ *
+ * How: Stacks stepped square dripstone collars tapering from `12/16` at the base to a `2/16` tip
+ * (`24 px = 1.5` blocks short, `32 px = 2.0` blocks tall) in warm cave travertine/stone tones.
+ * Why: Aligns cavern spires to Minecraft's 16px dripstone geometry.
+ * Benefits: Clean geometric silhouette in caves with exact pixel alignment.
+ *
+ * @param {boolean} tall - Tall (`2.0` blocks) vs standard (`1.5` blocks) variant.
+ * @returns {ReturnType<Vox['build']>} Built dripstone spire mesh.
+ */
 function caveSpire(tall) {
   const v = new Vox();
-  const stone = (y) => mix([0x6b6f76, 0x5d6168, 0x777b82], y * 5 + 3);
-  const height = tall ? 12 : 7;
-  for (let y = 0; y < height; y++) {
-    const r = Math.max(0, Math.round(((height - y) / height) * (tall ? 3 : 2.4)));
-    v.box(-r, y, -r, r, y, r, stone(y));
-  }
-  v.set(0, height, 0, 0x9a9ea5);
-  v.box(3, 0, 1, 3, 2, 1, stone(1)).box(-3, 0, -2, -3, 1, -2, stone(2));
-  return v.build(0.125);
+  const stone = mix([0x7a6f67, 0x6c625b, 0x8a7f76], tall ? 13 : 7);
+  const tiers = tall
+    ? [[0, 7, 6], [8, 15, 5], [16, 21, 4], [22, 26, 3], [27, 29, 2], [30, 31, 1]]
+    : [[0, 5, 6], [6, 11, 4], [12, 17, 3], [18, 21, 2], [22, 23, 1]];
+  for (const [y0, y1, half] of tiers) v.box(-half, y0, -half, half - 1, y1, half - 1, stone);
+  return v.build(MC_PX, { center: false });
 }
 
-// The ring of stones and the burnt logs of a fire gone cold: ash and no ember.
-function coldHearth() {
-  const v = new Vox();
-  const stone = mix(GRAYS, 2);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    v.set(Math.round(Math.cos(a) * 3.2 - 0.5), 0, Math.round(Math.sin(a) * 3.2 - 0.5), stone);
-  }
-  v.box(-2, 0, -1, 1, 0, -1, 0x3b3733).box(-2, 0, 0, 1, 0, 0, 0x2b2825).box(-1, 1, -2, -1, 1, 1, 0x2b2825);
-  return v.build(0.125);
-}
+// Cold hearth shares Minecraft campfire crib geometry with charred logs and ash.
+const coldHearth = () => campfire(false);
 
+/**
+ * Builds a `1 × 1 × 1` Minecraft Crafting Table (`workbench`, `16 × 16 × 16 px` on `MC_PX = 1/16`).
+ *
+ * How: Full cubic oak block `[-8..7] × [0..15] × [-8..7]` featuring the iconic dark-framed 3×3
+ * crafting grid on top (`y = 15`), vertical plank walls, and hanging iron saw/hammer/plier details
+ * on the four sides.
+ * Why: Adopts Minecraft's full-block crafting table size and signature visual structure.
+ * Benefits: Exact `1.0 × 1.0 × 1.0` footprint matching `MC_DIMENSIONS.workbench` and flush with walls.
+ *
+ * @returns {ReturnType<Vox['build']>} Built crafting table mesh.
+ */
 function workbench() {
   const v = new Vox();
-  for (const [x, z] of [[0, 0], [3, 0], [0, 3], [3, 3]]) v.box(x, 0, z, x, 2, z, WOOD_DARK);
-  v.box(0, 3, 0, 3, 3, 3, mix([WOOD_LIGHT, 0xcf9459], 8)).set(1, 4, 1, 0x9a9fa6).set(2, 4, 1, WOOD_DARK).set(2, 4, 2, WOOD_DARK);
-  return v.build(0.2);
+  const plank = (x, y, z) => ((y & 3) === 0 ? WOOD_DARK : ((x + z + (y >> 2)) % 3 ? WOOD : WOOD_LIGHT));
+  v.box(-8, 0, -8, 7, 14, 7, plank);
+  // Dark corner framing and lower band
+  for (const x of [-8, 7]) for (const z of [-8, 7]) v.box(x, 0, z, x, 14, z, WOOD_DARK);
+  // Top crafting surface: dark outer rim + 3x3 Minecraft crafting grid
+  v.box(-8, 15, -8, 7, 15, 7, (x, y, z) => {
+    const border = x === -8 || x === 7 || z === -8 || z === 7;
+    const grid = x === -3 || x === 2 || z === -3 || z === 2;
+    return border || grid ? 0x5c3820 : (x + z) & 1 ? 0xd9a86c : 0xcf9b5e;
+  });
+  // Hanging tool silhouettes on front/back (+z/-z) and sides (+x/-x)
+  for (const z of [-8, 7]) {
+    v.box(-6, 10, z, -5, 13, z, 0x525760).box(-6, 6, z, -5, 9, z, 0x9aa2ad); // saw
+    v.box(3, 7, z, 4, 12, z, 0x5c3820).box(2, 11, z, 5, 13, z, 0x7c838d);    // hammer
+  }
+  for (const x of [-8, 7]) {
+    v.box(x, 8, -4, x, 13, -3, 0x8c949f).box(x, 7, 2, x, 12, 3, 0x6e7580);   // shears & wrench
+  }
+  return v.build(MC_PX, { center: false, bottom: true });
 }
 
-const bed = () =>
-  new Vox()
-    .box(0, 0, 0, 3, 0, 4, WOOD_DARK).box(0, 1, 0, 3, 1, 1, 0xf2efe6).box(0, 1, 2, 3, 1, 4, 0xd9534f)
-    .box(1, 2, 0, 2, 2, 0, 0xffffff).box(0, 1, 4, 3, 1, 4, 0xc24540)
-    .build(0.2);
+/**
+ * Builds a Minecraft Bed (`16/16 × 9/16 × 16/16` on `MC_PX = 1/16`).
+ *
+ * How: Places four `3×3×3` wooden corner legs (`y = 0..2`), an oak mattress frame (`y = 3..4`),
+ * a white pillow (`z = -8..-3`), a folded white sheet stripe (`z = -2`), and a classic red wool
+ * blanket (`z = -1..7`) reaching `y = 8` (`9 px = 0.5625` tall).
+ * Why: Matches Minecraft's exact `16×9×16 px` bed proportions on a single tile.
+ * Benefits: Exact `1.0 × 0.5625 × 1.0` bounds matching `MC_DIMENSIONS.bed`.
+ *
+ * @returns {ReturnType<Vox['build']>} Built bed mesh.
+ */
+function bed() {
+  const v = new Vox();
+  for (const [x0, z0] of [[-8, -8], [5, -8], [-8, 5], [5, 5]]) v.box(x0, 0, z0, x0 + 2, 2, z0 + 2, WOOD_DARK);
+  v.box(-8, 3, -8, 7, 4, 7, WOOD)
+    .box(-8, 5, -8, 7, 8, -3, (x, y, z) => ((x + z) % 4 === 0 ? 0xe6e2d8 : 0xf7f5ef))
+    .box(-8, 5, -2, 7, 8, -1, 0xebe7de)
+    .box(-8, 5, 0, 7, 8, 7, (x, y, z) => (y === 5 || z === 7 ? 0xb83530 : 0xd6453f));
+  return v.build(MC_PX, { center: false });
+}
 
-const chest = () =>
-  new Vox().box(0, 0, 0, 3, 2, 2, WOOD).box(0, 3, 0, 3, 3, 2, WOOD_DARK).box(1, 2, 2, 2, 2, 2, 0xf2c94c).build(0.2);
+/**
+ * Builds a Minecraft Chest (`14/16 × 14/16 × 14/16` on `MC_PX = 1/16`).
+ *
+ * How: Centers a `14×14×14` oak cube `[-7..6] × [0..13] × [-7..6]` with dark iron/wood corner framing,
+ * lid split seam at `y = 9`, and gold front latch centered at `x ∈ [-1..0], y ∈ [7..10], z = 6`.
+ * Why: Adopts Minecraft's exact `14/16` chest size (`0.875 × 0.875 × 0.875`).
+ * Benefits: Crisp Minecraft chest silhouette matching `MC_DIMENSIONS.chest`.
+ *
+ * @returns {ReturnType<Vox['build']>} Built chest mesh.
+ */
+function chest() {
+  const v = new Vox();
+  v.box(-7, 0, -7, 6, 13, 6, (x, y, z) => {
+    const rim = x === -7 || x === 6 || z === -7 || z === 6;
+    const edge = (x === -7 || x === 6) && (z === -7 || z === 6);
+    if (edge || y === 0 || y === 13 || y === 9) return 0x4f351e;
+    if (rim && (y === 1 || y === 12)) return 0x6a4728;
+    return (y % 3 === 0) ? 0x9b6b34 : 0xb37f42;
+  });
+  // Flush front latch with dark iron bezel so the chest remains exactly 14x14x14 px
+  v.box(-2, 6, 6, 1, 11, 6, 0x3b3d42).box(-1, 7, 6, 0, 10, 6, 0xf2c94c);
+  return v.build(MC_PX, { center: false, bottom: true });
+}
 
-const soil = (a, b) => new Vox().box(0, 0, 0, 3, 0, 3, (x) => (x % 2 ? a : b)).build(0.24, { ysize: 0.07, jitter: 0.03 });
+/**
+ * Builds a Minecraft Farmland surface slab (`16/16 × 1/16 × 16/16` with tilled furrow bands).
+ *
+ * How: Covers the full `16 × 16` tile (`[-8..7] × [0..0] × [-8..7]`) at `MC_PX = 1/16` with
+ * alternating dry or irrigated dark furrow stripes.
+ * Why: Eliminates gaps between adjacent farmland tiles like Minecraft's full-width tilled soil.
+ * Benefits: Exact `1.0 × 0.0625 × 1.0` tile coverage matching `MC_DIMENSIONS.soil`.
+ *
+ * @param {number} a - Primary furrow color.
+ * @param {number} b - Alternate furrow color.
+ * @returns {ReturnType<Vox['build']>} Built soil mesh.
+ */
+const soil = (a, b, pebble) => new Vox().box(-8, 0, -8, 7, 0, 7, (x, y, z) => {
+  const furrow = (x + 8) % 4 === 0;
+  if (furrow) return b;
+  const h = hash2(x * 7 + 13, z * 11 + 5, 91);
+  if (h < 0.14) return pebble;
+  return h > 0.65 ? tone(a, 1.1) : a;
+}).build(MC_PX, { center: false, jitter: 0.04 });
 
 function crop(stage) {
   const v = new Vox();
@@ -180,66 +574,99 @@ function deer() {
 // Every model the chunk builder can place, by key.
 export function buildModels() {
   const m = new Map();
-  // Each kind of tree comes in several shapes; "kind#n" are the alternates the chunk builder picks between.
-  for (const [id, leaves, seed, accent] of [
-    ['tree_oak', GREENS, 11, 0xd94f4f], ['tree_orange', [0xe8872e, 0xf09a3e, 0xd97523], 12, null],
-    ['tree_red', [0xd9432f, 0xe85a3a, 0xc23628], 13, null], ['tree_yellow', [0xe9c535, 0xf2d54e, 0xd9b02a], 14, null],
-    ['tree_pink', [0xf08cb4, 0xf7a6c6, 0xe274a2], 15, 0xfff0f5], ['tree_purple', [0x9a6fd6, 0xad85e2, 0x8558c4], 16, 0xf2e6ff],
+  // Each kind of tree comes in three integer-block Minecraft shapes (standard, tall, branching).
+  for (const [id, leaves, seed, accent, bark] of [
+    ['tree_oak', [0x58a844, 0x6ac053, 0x468e36], 11, 0xd94545, 'oak'],
+    ['tree_orange', [0xe87824, 0xf29d35, 0xd94e24, 0xc93b22], 12, 0xffbe42, 'oak'],
+    ['tree_red', [0xd94328, 0xe8642e, 0xb82e22, 0xf08c32], 13, 0xffb03a, 'oak'],
+    ['tree_yellow', [0xe8bf2c, 0xf5d648, 0xd49e22], 14, 0xffe875, 'birch'],
+    ['tree_pink', [0xf08cb4, 0xf7a6c6, 0xe274a2], 15, 0xfff0f5, 'cherry'],
+    ['tree_purple', [0x9a6fd6, 0xad85e2, 0x8558c4], 16, 0xf2e6ff, 'cherry'],
   ]) {
-    m.set(id, tree(leaves, seed, accent));
-    m.set(id + '#1', tree(leaves, seed, accent, 1));
-    m.set(id + '#2', tree(leaves, seed, accent, 2));
+    m.set(id, tree(leaves, seed, accent, 0, bark));
+    m.set(id + '#1', tree(leaves, seed, accent, 1, bark));
+    m.set(id + '#2', tree(leaves, seed, accent, 2, bark));
   }
   m.set('tree_pine', pine());
   m.set('tree_pine#1', pine(false, true));
   m.set('tree_snowpine', pine(true));
   m.set('tree_snowpine#1', pine(true, true));
-  // charred tree: a bare black trunk with a few stubs of branch
-  m.set('tree_dead', new Vox()
-    .box(-1, 0, -1, 0, 7, 0, 0x3a3236).box(1, 4, -1, 2, 4, -1, 0x2b2529).box(2, 5, -1, 2, 6, -1, 0x2b2529)
-    .box(-3, 5, 0, -2, 5, 0, 0x2b2529).box(-3, 6, 0, -3, 7, 0, 0x2b2529).box(-1, 8, 0, -1, 9, 0, 0x2b2529)
-    .build(TREE_SIZE));
+  // Charred tree: 1x1 charred Minecraft log column (5 blocks tall) with blocky horizontal branch stubs
+  {
+    const dead = new Vox(), charred = barkPaint('dead', 23);
+    for (let by = 0; by <= 4; by++) mcBlock(dead, 0, by, 0, charred);
+    mcBlock(dead, 1, 3, 0, charred);
+    mcBlock(dead, -1, 4, 0, charred);
+    m.set('tree_dead', dead.build(0.25, { center: false }));
+  }
   m.set('bush', bush(true));
   m.set('bush_bare', bush(false));
-  [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
+  [0xe8444f, 0xffffff, 0xa77be0, 0xf7c93d].forEach((c, i) => m.set('flower' + i, flower(c, i)));
   m.set('tallgrass', tallgrass());
   m.set('glowcap', glowcap());
   m.set('vine', vine());
-  m.set('stick', new Vox().box(-4, 0, 0, 3, 0, 0, WOOD_DARK).set(1, 0, 1, WOOD_DARK).set(2, 0, 2, WOOD_DARK).build(0.1));
-  m.set('pebble', new Vox().blob(0, 0.8, 0, 1.8, 1.3, 1.6, mix(GRAYS, 5), 0.3, 5).build(0.12));
-  m.set('boulder', rock(null));
-  m.set('rock_coal', rock(0x2b2b33));
-  m.set('rock_copper', rock(0xe0803a));
-  m.set('campfire', campfire());
+  m.set('stick', new Vox().box(-5, 0, -1, 4, 0, -1, WOOD_DARK).box(1, 0, 0, 3, 0, 1, WOOD).set(4, 0, 2, WOOD_DARK).build(MC_PX, { center: false }));
+  m.set('pebble', new Vox().box(-3, 0, -3, 2, 1, 2, mix(GRAYS, 5)).box(-2, 2, -2, 1, 2, 1, mix(GRAYS, 6)).build(MC_PX, { center: false }));
+  m.set('boulder', minecraftOreCube(null, { seed: 6, mossy: true }));
+  m.set('rock_coal', minecraftOreCube(0x25262e, { seed: 11 }));
+  m.set('rock_copper', minecraftOreCube(0xe07e3c, { accent2: 0x5ca38f, seed: 12 }));
+  m.set('campfire', campfire(true));
   m.set('ruin_hearth', coldHearth());
   m.set('cave_spire', caveSpire(true));
   m.set('cave_spire#1', caveSpire(false));
   m.set('workbench', workbench());
-  m.set('fence_post', new Vox().box(0, 0, 0, 1, 5, 1, 0x9a6a3c).build(0.125));
-  m.set('fence_arm', new Vox().box(1, 2, -1, 3, 2, 0, WOOD).box(1, 4, -1, 3, 4, 0, WOOD).build(0.125, { center: false }));
+  // Minecraft fence: 4/16 x 16/16 x 4/16 post + two 2/16 x 3/16 rails connecting cleanly to tile edges
+  m.set('fence_post', new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? 0x9a6a3c : 0x8a5a2c)).build(MC_PX, { center: false }));
+  m.set('fence_arm', new Vox().box(2, 6, -1, 7, 8, 0, WOOD).box(2, 12, -1, 7, 14, 0, WOOD).build(MC_PX, { center: false }));
   m.set('bed', bed());
   m.set('chest', chest());
-  m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07, bottom: true }));
-  m.set('stone_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => GRAYS[(x + y * 2 + z) % 3]).build(0.25, { jitter: 0.07 }));
-  // Both states use the tile center as pivot and share the same hinge and frame.
+  // Minecraft Plank Wall (8x12x8 at 0.125: horizontal board seams + staggered vertical joints)
+  m.set('wood_wall', new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+    if (y % 3 === 0) return 0x7c5228;
+    const joint = ((x + z + Math.floor(y / 3) * 3) % 6 === 0);
+    return joint ? 0x885b2e : (y >> 1) & 1 ? 0xb9834a : 0xa8743c;
+  }).build(0.125, { jitter: 0.05, bottom: true }));
+  // Minecraft Stone Brick Wall (8x12x8 at 0.125: staggered ashlar courses + mortar + weathered moss flecks)
+  m.set('stone_wall', new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+    if (y % 3 === 0 || ((x + z + Math.floor(y / 3) * 4) % 4 === 0)) return 0x6a6f77;
+    if (hash2(x * 7 + y, z * 5, 29) < 0.1) return 0x698055;
+    return GRAYS[Math.abs(x + y * 2 + z) % 3];
+  }).build(0.125, { jitter: 0.05, bottom: true }));
+  // Minecraft Spruce Plank Door: 3/16 leaf inside 16px frame, vertical grooves, cross-battens & iron ring handle
   const doorFrame = () => new Vox()
-    .box(-8, 0, -2, -8, 23, 1, WOOD_DARK).box(7, 0, -2, 7, 23, 1, WOOD_DARK)
-    .box(-7, 23, -2, 6, 23, 1, WOOD_DARK);
-  const plank = (x, y, z) => ((x + z) & 2 ? WOOD_LIGHT : WOOD);
-  const doorClosed = doorFrame().box(-7, 0, -1, 6, 22, 0, plank)
-    .set(4, 11, -2, 0xf2c94c).set(4, 11, 1, 0xf2c94c).build(1 / 16, { center: false });
-  const doorOpen = doorFrame().box(-7, 0, -1, -6, 22, 7, plank)
-    .set(-5, 11, 6, 0xf2c94c).build(1 / 16, { center: false });
+    .box(-8, 0, -2, -8, 23, 1, 0x4b311c).box(7, 0, -2, 7, 23, 1, 0x4b311c)
+    .box(-7, 23, -2, 6, 23, 1, 0x4b311c);
+  const sprucePlank = (x, y, z) => {
+    if (y === 0 || y === 10 || y === 11 || y === 22) return 0x563820; // heavy cross-battens
+    if ((x + 8) % 3 === 0) return 0x5e3e24;                           // vertical spruce board groove
+    return ((x + z) & 1) ? 0x825834 : 0x734d2c;
+  };
+  const doorClosed = doorFrame().box(-7, 0, -1, 6, 22, 0, sprucePlank)
+    .box(-7, 4, -2, -6, 5, 1, 0x3b3f47).box(-7, 18, -2, -6, 19, 1, 0x3b3f47) // iron strap hinges
+    .box(3, 10, -2, 4, 12, -2, 0x3b3f47).box(3, 10, 1, 4, 12, 1, 0x3b3f47)   // iron ring latch
+    .set(4, 11, -2, 0xd4a448).set(4, 11, 1, 0xd4a448)
+    .build(MC_PX, { center: false });
+  const doorOpen = doorFrame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
+    if (y === 0 || y === 10 || y === 11 || y === 22) return 0x563820;
+    if (z % 3 === 0) return 0x5e3e24;
+    return ((x + z) & 1) ? 0x825834 : 0x734d2c;
+  })
+    .box(-5, 10, 5, -5, 12, 6, 0x3b3f47).set(-5, 11, 6, 0xd4a448)
+    .build(MC_PX, { center: false });
   m.set('door_closed', doorClosed);
   m.set('door_open', doorOpen);
   m.set('door', doorClosed); // inventory icon and old callers
-  m.set('wood_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x) => (x % 2 ? 0xc9955a : 0xb9834a)).build(0.25, { ysize: 0.06, jitter: 0.04, bottom: true }));
-  m.set('stone_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x, y, z) => GRAYS[(x + z) % 3]).build(0.25, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  m.set('wood_floor', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? 0xa3713c : ((x + (z >> 1) * 3) % 6 === 0 ? 0x8a5b2c : 0xc69258))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  m.set('stone_floor', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => ((x % 4 === 0 || z % 4 === 0) ? 0x767b82 : GRAYS[(x + z) % 3])).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  for (const [id, { paint }] of Object.entries(BUILDING_BLOCKS)) {
+    if (id === 'plank_block' || id === 'brick_block' || id === 'dressed_stone' || id === 'rime_slab') continue;
+    m.set(id + '_surface', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? tone(paint, 0.86) : ((x + (z >> 1) * 3) % 6 === 0 ? tone(paint, 0.72) : tone(paint, 1.08)))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  }
   // a pack dropped with no bag worn (or before packs took the look of the bag): a plain canvas one.
   // With a bag on, the pack is that bag's own model ('lostbag@<bag>', see addDroppedPacks).
   m.set('lostbag', scaled(bag(0xc9a56a, 0), PACK_SCALE));
-  m.set('soil', soil(0x7a5233, 0x6b4529));
-  m.set('soil_wet', soil(0x4f3320, 0x432a19));
+  m.set('soil', soil(0x7a5233, 0x593a22, 0x8f887d));
+  m.set('soil_wet', soil(0x4a2e1b, 0x331e11, 0x635b52));
   for (let s = 0; s < 4; s++) m.set('crop' + s, crop(s));
   // ---- sea floor ----
   {
@@ -255,7 +682,7 @@ export function buildModels() {
     coral.box(0, 0, 0, 0, 4, 0, pink).box(-2, 2, 0, -1, 2, 0, pink).box(-2, 3, 0, -2, 6, 0, pink).box(1, 3, 0, 2, 3, 0, pink)
       .box(2, 4, 0, 2, 7, 0, pink).box(0, 2, 1, 0, 2, 2, pink).box(0, 3, 2, 0, 5, 2, pink).box(0, 5, 0, 0, 6, 0, pink);
     m.set('coral', coral.build(0.13));
-    m.set('rock_iron', rock(0x8a3f2c));
+    m.set('rock_iron', minecraftOreCube(0xc99c7c, { accent2: 0x8a523e, seed: 13 }));
     // snapper: a long dark fish facing +x with a pale jaw
     m.set('snapper', new Vox()
       .box(0, 1, 0, 8, 3, 2, mix([0x2f5f6a, 0x386e7a, 0x28525c], 44)).box(7, 1, 0, 9, 1, 2, 0xe6ecef)
@@ -289,17 +716,27 @@ export function buildModels() {
     .blob(0, 2, 0, 2.2, 2.4, 2.2, mix([0x4f7a3a, 0x5c8a44, 0x436a30], 63), 0.25, 63)
     .set(2, 3, -1, 0xffe27a).set(2, 3, 0, 0xffe27a).box(2, 1, -1, 2, 1, 0, 0xb8f25a)
     .build(0.16));
-  m.set('rock_crystal', new Vox()
-    .blob(0, 1, 0, 2.2, 1.5, 2.0, mix(GRAYS, 64), 0.3, 64)
-    .box(0, 2, 0, 0, 6, 0, 0x9fe8ff).box(-1, 2, -1, -1, 4, -1, 0x7fd4f2).box(1, 2, 1, 1, 5, 1, 0xc8f4ff)
-    .build(0.22));
-  // a torch set down by the player: a short stick with a burning head
-  m.set('torch_placed', new Vox().box(0, 0, 0, 0, 5, 0, 0x7a4b2c).box(-1, 6, -1, 1, 7, 1, 0xffb02e).set(0, 8, 0, 0xffe27a).build(0.07));
+  // Minecraft Budding Crystal Block (1x1x1 stone/calcite cube + faceted crystal cluster shards = 16x22x16 px)
+  {
+    const crystal = new Vox();
+    crystal.box(-4, 0, -4, 3, 7, 3, (x, y, z) => (hash2(x * 7 + y, z * 5, 64) < 0.22 ? 0x7fd4f2 : GRAYS[Math.abs(x + y + z) % 3]))
+      .box(-1, 8, -1, 0, 10, 0, 0x9fe8ff).box(-3, 8, -2, -2, 9, -1, 0x7fd4f2).box(1, 8, 1, 2, 9, 2, 0xc8f4ff);
+    m.set('rock_crystal', crystal.build(0.125, { center: false, bottom: true }));
+  }
+  // Minecraft Torch: exact 2/16 x 10/16 x 2/16 (0.125 x 0.625 x 0.125) on MC_PX = 1/16
+  m.set('torch_placed', new Vox()
+    .box(-1, 0, -1, 0, 7, 0, 0x7a4b2c)
+    .box(-1, 8, -1, 0, 8, 0, 0xff9a2e)
+    .box(-1, 9, -1, 0, 9, 0, 0xffe875)
+    .build(MC_PX, { center: false }));
+  // Minecraft Lantern: exact 6/16 x 9/16 x 6/16 (0.375 x 0.5625 x 0.375) on MC_PX = 1/16
   m.set('lantern', new Vox()
-    .box(0, 0, 0, 2, 0, 2, 0x6b7078).box(0, 4, 0, 2, 4, 2, 0x6b7078).box(1, 5, 1, 1, 5, 1, 0x6b7078)
-    .box(0, 1, 0, 0, 3, 0, 0x6b7078).box(2, 1, 0, 2, 3, 0, 0x6b7078).box(0, 1, 2, 0, 3, 2, 0x6b7078).box(2, 1, 2, 2, 3, 2, 0x6b7078)
-    .box(1, 1, 1, 1, 3, 1, 0xc8f4ff)
-    .build(0.16));
+    .box(-3, 0, -3, 2, 0, 2, 0x4b525c).box(-3, 6, -3, 2, 6, 2, 0x4b525c)
+    .box(-3, 1, -3, -3, 5, -3, 0x4b525c).box(2, 1, -3, 2, 5, -3, 0x4b525c)
+    .box(-3, 1, 2, -3, 5, 2, 0x4b525c).box(2, 1, 2, 2, 5, 2, 0x4b525c)
+    .box(-2, 1, -2, 1, 5, 1, 0xffd27a).box(-1, 2, -1, 0, 4, 0, 0xfff2b0)
+    .box(-2, 7, -2, 1, 7, 1, 0x5c6470).box(-1, 8, -1, 0, 8, 0, 0x6b7280)
+    .build(MC_PX, { center: false }));
   m.set('coral_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => [0xf0728a, 0xf78fa3, 0xf2a03d][(x * 3 + y * 5 + z * 7) % 3]).build(0.25, { jitter: 0.07 }));
   m.set('deer', deer());
   // gloomling: a dark blob facing +x with two bright eyes
@@ -447,7 +884,34 @@ export function buildItemModels(world) {
   const m = new Map();
   const use = (id, key = id) => m.set(id, world.get(key));
   for (const [id, { paint, slab }] of Object.entries(BUILDING_BLOCKS)) {
-    m.set(id, new Vox().box(0, 0, 0, 7, slab ? 3 : 7, 7, paint).build(0.125));
+    const topY = slab ? 3 : 7;
+    const texture = (x, y, z) => {
+      if (id.endsWith('_planks') || id.endsWith('_slab') && /(oak|spruce|birch|blossom|acacia)_slab/.test(id) || id === 'plank_block') {
+        return y % 2 === 0 ? tone(paint, 0.82) : (x + z) % 4 === 0 ? tone(paint, 1.12) : paint;
+      }
+      if (id.startsWith('cut_') || id.endsWith('_block') && id !== 'brick_block') {
+        const edge = x === 0 || x === 7 || z === 0 || z === 7 || y === 0 || y === topY;
+        const seam = id.startsWith('cut_') && (x === 3 || x === 4 || z === 3 || z === 4 || y === 3 || y === 4);
+        if (edge || seam) return tone(paint, 0.74);
+        return (x + y + z) % 5 === 0 ? tone(paint, 1.18) : paint;
+      }
+      if (id === 'cobblestone' || id === 'cobblestone_slab') {
+        const n = hash2(x * 7 + y, z * 5, 37);
+        return n < 0.25 ? tone(paint, 0.75) : n > 0.72 ? tone(paint, 1.16) : paint;
+      }
+      if (id === 'stone_bricks' || id === 'stone_brick_slab' || id === 'deepslate' || id === 'deepslate_slab') {
+        if (y % 2 === 0 || (x + z + (y >> 1) * 2) % 4 === 0) return tone(paint, 0.72);
+        return (x + y + z) % 3 === 0 ? tone(paint, 1.1) : paint;
+      }
+      if (id === 'sandstone' || id === 'sandstone_slab') {
+        if (y === 0 || y === topY) return tone(paint, 0.8);
+        return (x + z + y) % 4 === 0 ? tone(paint, 1.08) : paint;
+      }
+      if (id === 'brick_block' || id === 'brick_slab') return y % 2 === 0 || (x + z + (y >> 1) * 2) % 4 === 0 ? 0xcfc7bb : paint;
+      if (id === 'dressed_stone') return x === 0 || x === 7 || z === 0 || z === 7 || y === topY ? 0xbec3c3 : paint;
+      return (x + y + z) % 3 === 0 ? 0xe8f5f9 : paint;
+    };
+    m.set(id, new Vox().box(0, 0, 0, 7, topY, 7, texture).build(0.125, { bottom: true }));
   }
   for (const id of ['glass_block', 'glass_pane']) use(id);
   for (const id of [...Object.keys(HOUSE_BLOCKS), 'snow_floor']) use(id);
@@ -456,13 +920,28 @@ export function buildItemModels(world) {
   for (const { id } of SPIRES) use(id);
   for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table']) use(id);
   // straight from the world
-  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'stone_rail', 'coral_wall', 'door', 'wood_floor', 'stone_floor', 'paving',
+  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'stone_rail', 'coral_wall', 'door', 'wood_floor', 'stone_floor', 'paving', 'hay_bale',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
+  // 1x1x1 cubic Minecraft L-stair icons for inventory and crafting slots across all woods, stones, and metals
+  for (const [id, cols] of [
+    ['stairs', [0xa16a42, 0xd8a467, 0x624332]],
+    ['stone_stairs', [0x9a9fa6, 0xa8adb4, 0x767b82]],
+    ['brick_stairs', [0xb55942, 0xc4674e, 0x8e4230]],
+    ...Object.entries(HOUSE_BLOCKS).filter(([, spec]) => spec.stairs).map(([id, spec]) => [id, spec.colors]),
+  ]) {
+    m.set(id, stairModel(id, cols, 1));
+  }
+  m.set('dark_oak_log', new Vox().box(0, 0, 0, 7, 7, 7, (x, y, z) => {
+    if ((y === 0 || y === 7) && x >= 1 && x <= 6 && z >= 1 && z <= 6) {
+      return (x === 1 || x === 6 || z === 1 || z === 6) ? 0x6e4a2c : 0x9c7248;
+    }
+    return (x + z) % 2 === 0 ? 0x3b2615 : 0x2d1c0f;
+  }).build(0.125, { bottom: true }));
   // a vehicle in the hand is a small copy of the one in the world
   for (const id of ['boat', 'cutter', 'galleon', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter', 'rowboat', 'bicycle', 'wood_car']) use(id, id + '#item');
-  for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'pitch_ridge',
+  for (const id of ['slate_roof', 'tile_roof', 'battlement', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
-  for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
+  for (const id of ['roof', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
     'parcel', 'treasure_map', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
@@ -475,12 +954,19 @@ export function buildItemModels(world) {
   use('fiber', 'tallgrass');
   use('glowcap');
   use('wheat', 'crop3');
-  use('stone', 'pebble');
-  m.set('stone_slab', new Vox().box(0, 0, 0, 5, 2, 5, mix(GRAYS, 97)).build(0.1));
+  // Minecraft-style cubic stone and half-height stone slab item icons (8x8x8 and 8x4x8 at 0.125)
+  m.set('stone', new Vox().box(0, 0, 0, 7, 7, 7, mix(GRAYS, 95)).build(0.125, { bottom: true }));
+  m.set('stone_slab', new Vox().box(0, 0, 0, 7, 3, 7, (x, y, z) => (y === 3 ? 0xb2b7be : mix(GRAYS, 97)(x, y, z))).build(0.125, { bottom: true }));
   use('raw_fish', 'fish');
 
-  m.set('stick', new Vox().box(0, 0, 0, 0, 8, 0, HANDLE).set(1, 5, 0, HANDLE).set(1, 6, 0, 0x6cc257).build(0.1));
-  m.set('wood', new Vox().box(0, 0, 0, 6, 2, 2, mix([0x7a4b2c, 0x8a5a34], 74)).box(0, 0, 0, 0, 2, 2, 0xd9a066).box(6, 0, 0, 6, 2, 2, 0xd9a066).set(6, 1, 1, 0x8a5a34).build(0.1));
+  // Minecraft Wood Log item: miniature 8x8x8 Oak Log block with vertical bark sides & concentric top rings
+  m.set('stick', new Vox().box(0, 0, 0, 1, 9, 0, (x, y) => ((x + y) & 1 ? HANDLE : WOOD_DARK)).build(0.08));
+  m.set('wood', new Vox().box(0, 0, 0, 7, 7, 7, (x, y, z) => {
+    if ((y === 0 || y === 7) && x >= 1 && x <= 6 && z >= 1 && z <= 6) {
+      return (x === 1 || x === 6 || z === 1 || z === 6) ? 0xb58650 : 0xdcb47e;
+    }
+    return ((x + z) % 3 === 0) ? TRUNK_DARK : TRUNK;
+  }).build(0.09, { bottom: true }));
   m.set('seeds', new Vox().set(0, 0, 0, 0xd9a066).set(2, 0, 1, 0xcf9459).set(1, 0, 3, 0xd9a066).set(3, 0, 3, 0xb9834a).set(4, 0, 0, 0xcf9459).set(2, 1, 2, 0x7ac74f).build(0.1));
   m.set('coal', lump([0x2b2b33, 0x3a3a44, 0x1f1f26], 75));
   m.set('copper_ore', lump(GRAYS, 76, COPPER));
@@ -503,15 +989,18 @@ export function buildItemModels(world) {
   m.set('cooked_meat', haunch(0x9a5a2c, 0xf2efe6));
   m.set('cooked_fish', fishy([0xb9834a, 0xa8743c]));
 
-  // tools and weapons, one shape per kind in three metals
-  for (const [tier, c] of [['stone', STONE], ['copper', COPPER], ['iron', IRON], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
+  // tools and weapons, one shape per kind across all 8 Minecraft tiers (wood through starmetal)
+  for (const [tier, c] of [['wooden', 0xb7834e], ['stone', STONE], ['copper', COPPER], ['iron', IRON], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
     m.set(tier + '_axe', axe(c));
     m.set(tier + '_pickaxe', pickaxe(c));
     m.set(tier + '_sword', sword(c));
+    m.set(tier + '_shovel', shovel(c));
+    m.set(tier + '_hoe', hoe(c));
   }
   m.set('hoe', hoe(STONE));
   m.set('shovel', shovel(STONE));
-  m.set('dirt', lump([0x8f633f, 0x7a5233, 0x9a6f48], 96));
+  // Minecraft Grass/Dirt block icon (8x8x8 at 0.125: dirt body + green grass top cap)
+  m.set('dirt', new Vox().box(0, 0, 0, 7, 7, 7, (x, y, z) => (y >= 6 ? mix(GREENS, 96)(x, y, z) : mix([0x8f633f, 0x7a5233, 0x9a6f48], 96)(x, y, z))).build(0.125, { bottom: true }));
   m.set('torch', new Vox().box(0, 0, 0, 0, 5, 0, HANDLE).box(-1, 6, -1, 1, 7, 1, 0xff8a2a).box(0, 8, 0, 0, 9, 0, 0xffe27a).build(0.1));
   // a jerrycan: empty in bare iron, full in red with a yellow band; and a satchel of tools
   const canister = (body, band) => new Vox().box(0, 0, 0, 4, 5, 2, body).box(0, 0, 0, 4, 0, 2, tone(body, 0.72)).box(0, 3, 0, 4, 3, 2, band)

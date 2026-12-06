@@ -1,20 +1,40 @@
 // solid: collision radius. hp + tool: needs hits with that tool ('axe' | 'pickaxe' | null = anything).
 // pick: taken instantly by hand. drops: [item, min, max]. regrow: days until it returns.
 // item: placed object that is returned to the inventory when broken. pickR: cursor pick radius.
-const tree = (name, extra = []) => ({
-  name, solid: 0.32, hp: 4, tool: 'axe', drops: [['wood', 3, 4], ['stick', 0, 1], ...extra], regrow: 5, pickR: 1.1,
-});
-const rock = (name, drops) => ({ name, solid: 0.42, hp: 4, tool: 'pickaxe', drops, regrow: 6, pickR: 0.65 });
-const placed = (name, solid = 0.42) => ({ name, solid, hp: 2, tool: null, pickR: 0.55 });
-
 import { KEEPERS, carvingId, carvingName } from '../game/keepers.js';
 import { HOUSE_BLOCKS } from './house-pieces.js';
+import {
+  MC_FENCE_COLLISION_HEIGHT,
+  materialClassKey,
+  materialClassOf,
+  materialDimensionsOf,
+} from './materials.js';
 
-export const OBJECTS = {
+const tree = (name, extra = []) => ({
+  name, solid: 0.42, hp: 4, tool: 'axe', drops: [['wood', 3, 4], ['stick', 0, 1], ...extra], regrow: 5, pickR: 1.1,
+});
+const rock = (name, drops) => ({ name, solid: 0.44, hp: 4, tool: 'pickaxe', drops, regrow: 6, pickR: 0.7 });
+const placed = (name, solid = 0.42) => ({ name, solid, hp: 2, tool: null, pickR: 0.55 });
+
+const RAW_OBJECTS = {
   glass_block: { ...placed('Glass block'), block: true, item: 'glass_block' },
   glass_pane: { ...placed('Glass pane'), block: true, turns: true, item: 'glass_pane' },
-  ...Object.fromEntries(Object.entries(HOUSE_BLOCKS).map(([id, { name, stairs, turns }]) => [
-    id, { ...placed(name, 0), item: id, ...(stairs ? { stairs: true } : { block: true }), turns },
+  ...Object.fromEntries(Object.entries(HOUSE_BLOCKS).map(([id, { name, stairs, turns, nonBlocking, door, fence, gate, trapdoor, bars, lantern }]) => [
+    id, {
+      // Doors rely on isSquareBlocker(obj, od) when closed; keeping solid at 0 lets opened door variants stay passable.
+      ...placed(name, fence ? 0.38 : lantern ? 0.22 : 0),
+      item: id,
+      ...(stairs ? { stairs: true }
+        : door ? { door: true }
+        : fence ? { fence: true, top: MC_FENCE_COLLISION_HEIGHT, hp: 1 }
+        : gate ? { gate: true }
+        : nonBlocking ? {}
+        : { block: true }),
+      ...(trapdoor ? { trapdoor: true } : {}),
+      ...(bars ? { bars: true } : {}),
+      ...(lantern ? { lantern: true } : {}),
+      turns,
+    },
   ])),
   ward_totem: { ...placed('Hesper’s ward totem', 0.46), pickR: 0.9 },
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { ...placed(carvingName(k), 0.22), item: carvingId(k) }])),
@@ -67,7 +87,7 @@ export const OBJECTS = {
   windmill_sails: { ...placed('Windmill sails', 0), drops: [['sail', 1, 1]] },
   awning_red: { ...placed('Market stall', 0.4), item: 'table' },
   awning_green: { ...placed('Market stall', 0.4), item: 'table' },
-  hay_bale: { ...placed('Hay bale', 0.42), drops: [['wheat', 2, 4]] },
+  hay_bale: { ...placed('Hay bale', 0.46), item: 'hay_bale', drops: [['wheat', 2, 4]] },
   trough: { ...placed('Trough', 0.4), drops: [['wood', 1, 2]] },
   banner_wall: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   banner_wall_blue: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
@@ -128,7 +148,7 @@ export const OBJECTS = {
   tree_purple: tree('Wisteria tree'),
   tree_pine: tree('Pine tree'),
   tree_snowpine: tree('Snowy pine'),
-  tree_dead: { name: 'Charred tree', solid: 0.3, hp: 3, tool: 'axe', drops: [['wood', 1, 2], ['coal', 1, 1]], regrow: 8, pickR: 0.7 },
+  tree_dead: { name: 'Charred tree', solid: 0.4, hp: 3, tool: 'axe', drops: [['wood', 1, 2], ['coal', 1, 1]], regrow: 8, pickR: 0.8 },
   bush: { name: 'Berry bush', solid: 0.3, pick: true, hp: 2, tool: 'axe', drops: [['berries', 2, 3]], becomes: 'bush_bare', regrow: 2, pickR: 0.6 },
   bush_bare: { name: 'Bush (picked)', solid: 0.3, hp: 2, tool: 'axe', pickR: 0.6 },
   flower: { name: 'Flower', pick: true, drops: [['flower', 1, 1]], regrow: 3 },
@@ -143,7 +163,7 @@ export const OBJECTS = {
   rock_copper: rock('Copper rock', [['copper_ore', 2, 3], ['stone', 1, 1]]),
   // high mountains only; needs a copper pickaxe or better
   rock_crystal: { ...rock('Crystal rock', [['crystal', 1, 2], ['stone', 1, 1]]), minPower: 2 },
-  lantern: { ...placed('Crystal lantern', 0.3), item: 'lantern' },
+  lantern: { ...placed('Crystal lantern', 0.22), item: 'lantern' },
   wall_lantern: { ...placed('Wall lantern', 0.3), item: 'lantern' },
   coral_wall: { name: 'Coral wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'coral_wall' },
   // sea floor
@@ -169,10 +189,10 @@ export const OBJECTS = {
   campfire: { ...placed('Campfire'), item: 'campfire' },
   // the cold hearth of a ruined tower: stone and wood, and a light, bring the tower back (see Game.restoreRuin)
   ruin_hearth: { name: 'Cold hearth', solid: 0.42, pickR: 0.55 },
-  workbench: { ...placed('Workbench', 0.45), item: 'workbench' },
-  fence: { ...placed('Fence', 0.45), hp: 1, item: 'fence' },
+  workbench: { ...placed('Workbench', 0.46), item: 'workbench' },
+  fence: { ...placed('Fence', 0.38), top: MC_FENCE_COLLISION_HEIGHT, hp: 1, item: 'fence' },
   bed: { ...placed('Bed', 0.45), item: 'bed' },
-  chest: { ...placed('Chest'), item: 'chest' },
+  chest: { ...placed('Chest', 0.43), item: 'chest' },
   // block: fills the whole tile (square collision). A closed door blocks the tile until used.
   wood_wall: { name: 'Wood wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'wood_wall' },
   stone_wall: { name: 'Stone wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
@@ -184,6 +204,28 @@ export const OBJECTS = {
   lostbag: { name: 'Your dropped pack', hp: 1, tool: null, pickR: 0.55 },
   soil: { name: 'Soil' },
 };
+
+/**
+ * Enriches every world object entry with its canonical Minecraft material class, dynamics, and
+ * 16px block dimensions.
+ *
+ * How: Attaches `material` (class key), `dynamics` (frozen `MC_MATERIAL_CLASSES` entry), and
+ * `dimensions` (pixel-aligned bounding size) to every object definition in `RAW_OBJECTS`.
+ * Why: Allows building placement, skylight transmission, flammability, and render verification to
+ * inspect uniform Minecraft material properties directly on `OBJECTS[id]`.
+ * Benefits: Zero runtime overhead and 100% backwards compatibility with all existing object fields.
+ */
+export const OBJECTS = Object.fromEntries(
+  Object.entries(RAW_OBJECTS).map(([id, def]) => [
+    id,
+    {
+      ...def,
+      material: materialClassKey(id),
+      dynamics: materialClassOf(id),
+      dimensions: materialDimensionsOf(id),
+    },
+  ]),
+);
 
 // A hoard opened with no room in the inventory keeps what did not fit: the opened chest it became,
 // or the hoard itself when it has no opened form. It opens like a chest until emptied.
