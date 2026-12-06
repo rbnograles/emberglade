@@ -317,7 +317,13 @@ function applyGraphics() {
   graphicsHooks.effects?.(level.effects);
 }
 applyGraphics();
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+/**
+ * Sets the main renderer shadow map type to `THREE.PCFShadowMap`.
+ * How: Assigns `THREE.PCFShadowMap` to `renderer.shadowMap.type` at startup.
+ * Why: Three.js 0.187 removed `THREE.PCFSoftShadowMap` and falls back to `THREE.PCFShadowMap` with a warning.
+ * Benefits: Stops the console warning and keeps the same soft shadow output.
+ */
+renderer.shadowMap.type = THREE.PCFShadowMap;
 // ?perf on the dev server: frame times and draw calls in a corner, and window.__bench (see dev/perf-overlay.js)
 const probe = new PerfProbe();
 const perfOverlay = import.meta.env.DEV && params.has('perf')
