@@ -37,19 +37,23 @@ describe("Hesper's camp", () => {
     }
   });
 
-  it('lays out a tent, a fire and two seats on level, settled ground', () => {
+  it('lays out a furnished cabin, ward and fire on a level, circular clearing', () => {
     const gen = withCamp(1), c = gen.camp;
-    expect(gen.object(c.x, c.z)).toMatchObject({ t: 'campfire', placed: true, fixed: true });
-    expect(gen.object(c.x, c.z - 3)).toMatchObject({ t: 'camp_tent', fixed: true });
-    expect(gen.object(c.x - 2, c.z)).toMatchObject({ t: 'chair', fixed: true });
-    expect(gen.object(c.x + 2, c.z)).toMatchObject({ t: 'chair', fixed: true });
+    expect(gen.object(c.x, c.z)).toMatchObject({ t: 'ward_totem', fixed: true });
+    expect(gen.object(c.fire.x, c.fire.z)).toMatchObject({ t: 'campfire', fixed: true });
+    expect(c.cells.get('1,-4').obj).toMatchObject({ t: 'door', rotation: 1 });
+    expect(c.cells.get('-1,-6').obj.t).toBe('bed');
+    expect(gen.campAt(c.x + c.radius, c.z + c.radius)).toBeNull();
+    expect(gen.object(c.fire.x - 2, c.fire.z)).toMatchObject({ t: 'chair' });
+    expect(gen.object(c.fire.x + 2, c.fire.z)).toMatchObject({ t: 'chair' });
     expect(gen.object(c.x + 1, c.z + 2)).toBe(null); // nothing wild grows inside it
     for (let dz = -CAMP_RADIUS; dz <= CAMP_RADIUS; dz++) {
       for (let dx = -CAMP_RADIUS; dx <= CAMP_RADIUS; dx++) {
+        if (Math.hypot(dx, dz) > CAMP_RADIUS) continue;
         const t = gen.tile(c.x + dx, c.z + dz);
         expect(t.settled).toBe(true);
         expect(t.water).toBe(false);
-        expect(t.h).toBe(c.h);
+        expect(t.h).toBe(c.approach.get(`${dx},${dz}`) ?? c.h);
         expect(gen.campAt(c.x + dx, c.z + dz)).toBe(c);
       }
     }
@@ -144,7 +148,7 @@ describe('where a Story or Exploration world begins', () => {
     g.primary(c.x, c.z);
     g.primary(c.x, c.z);
     g.primary(c.x, c.z);
-    expect(g.world.get(c.x, c.z)?.t).toBe('campfire');
+    expect(g.world.get(c.x, c.z)?.t).toBe('ward_totem');
   });
 });
 
@@ -281,13 +285,20 @@ describe("Hesper's prologue", () => {
 });
 
 describe('Hesper at her camp', () => {
-  it('stands by her fire while the player is near, and is gone when they are far', () => {
+  it('walks her camp route, faces the player while talking, and leaves simulation range', () => {
     const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
     g.villagers.tick(0.1);
     const h = g.villagers.list.find((v) => v.id === HESPER_ID);
-    expect(h).toMatchObject({ name: 'Hesper', role: 'wanderer', place: 'camp', still: true });
+    expect(h).toMatchObject({ name: 'Hesper', role: 'wanderer', place: 'camp' });
     expect(Math.hypot(h.x - c.x - 0.5, h.z - c.z - 0.5)).toBeLessThan(2);
     expect(questMark(g, h)).toBe('!');
+    for (let i = 0; i < 8; i++) g.villagers.tick(0.1);
+    expect(h.moving).toBe(true);
+    const position = [h.x, h.z];
+    g.villagers.talking = h;
+    g.villagers.tick(0.1);
+    expect([h.x, h.z]).toEqual(position);
+    g.villagers.talking = null;
     Object.assign(g.player, { x: c.x + 500, z: c.z });
     g.villagers.tick(1.1);
     expect(g.villagers.list.some((v) => v.id === HESPER_ID)).toBe(false);
@@ -311,7 +322,7 @@ describe("protecting Hesper's camp", () => {
   it("spares its ground from tanks, and refuses blocks laid on it", () => {
     const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
     expect(g.sparedGround(c.x + 1, c.z + 1)).toBe(true);
-    expect(g.sparedGround(c.x - CAMP_RADIUS, c.z + CAMP_RADIUS)).toBe(true);
+    expect(g.sparedGround(c.x - CAMP_RADIUS, c.z)).toBe(true);
     g.inv.slots[0] = { id: 'dirt', n: 5 };
     g.selected = 0;
     const h = g.gen.tile(c.x + 1, c.z + 1).h;

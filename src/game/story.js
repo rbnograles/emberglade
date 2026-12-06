@@ -45,7 +45,7 @@ export const PROLOGUE = [
   {
     steps: [
       { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 25, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
-      { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 35, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
+      { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 35, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
       { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 35, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
     close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Tomorrow I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",

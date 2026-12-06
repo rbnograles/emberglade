@@ -988,7 +988,7 @@ describe('multi-storey building', () => {
     g.primary(C[0], C[1]);
     expect(g.inv.count('slate_roof')).toBe(1);
     g.primary(C[0], C[1]);
-    expect(g.inv.count('wood_floor')).toBe(1);
+    expect(g.inv.count('plank_block')).toBe(1);
     expect(g.world.getFloor(C[0], C[1], 1)).toBe(null);
     expect(g.world.getFloor(C[0], C[1])).toBe('wood_floor'); // the storey below is untouched
     g.primary(B[0], B[1]); // you cannot pull the floor out from under yourself
@@ -1050,7 +1050,7 @@ describe('multi-storey building', () => {
     expect(ground).toBe(g.ground(B[0] + 0.5, B[1] + 0.5));
   });
 
-  it('comes in wood, stone and brick, each with walls, floors, stairs and a roof', () => {
+  it('crafts walls and stairs in wood, stone and brick and reads legacy surface pieces', () => {
     for (const [wall, floor, stairs, roof] of [
       ['wood_wall', 'wood_floor', 'stairs', 'roof'], ['stone_wall', 'stone_floor', 'stone_stairs', 'slate_roof'], ['brick_wall', 'brick_floor', 'brick_stairs', 'tile_roof'],
     ]) {
@@ -1058,7 +1058,8 @@ describe('multi-storey building', () => {
       expect(ITEMS[floor].floor, floor).toBe(true);
       expect(OBJECTS[stairs].stairs, stairs).toBe(true);
       expect(ITEMS[roof].roof, roof).toBe(true);
-      for (const id of [wall, floor, stairs, roof]) expect(recipeFor(id), id).toBeTruthy();
+      for (const id of [wall, stairs]) expect(recipeFor(id), id).toBeTruthy();
+      for (const id of [floor, roof]) expect(recipeFor(id), id).toBeFalsy();
     }
   });
 });

@@ -218,7 +218,7 @@ describe('gathering into a full pack', () => {
     g.inv.slots[5] = null;
     g.primary(1, 0);
     expect(g.world.getFloor(1, 0, 0)).toBe(null);
-    expect(g.inv.count('wood_floor')).toBe(1);
+    expect(g.inv.count('plank_block')).toBe(1);
   });
 
   it('keeps upstairs floors, roofs and pieces in place while the pack is full', () => {
@@ -238,7 +238,7 @@ describe('gathering into a full pack', () => {
     expect(g.world.getFloor(1, 0, 1)).toBe(null);
     expect(g.world.getRoof(2, 0, 1)).toBe(null);
     expect(g.world.getAt(3, 0, 1)).toBe(null);
-    expect(['wood_floor', 'roof', 'window'].map((id) => g.inv.count(id))).toEqual([1, 1, 1]);
+    expect(['plank_block', 'roof', 'window'].map((id) => g.inv.count(id))).toEqual([1, 1, 1]);
   });
 
   it('leaves a ripe crop in the field until the harvest has room', () => {

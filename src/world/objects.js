@@ -8,8 +8,15 @@ const rock = (name, drops) => ({ name, solid: 0.42, hp: 4, tool: 'pickaxe', drop
 const placed = (name, solid = 0.42) => ({ name, solid, hp: 2, tool: null, pickR: 0.55 });
 
 import { KEEPERS, carvingId, carvingName } from '../game/keepers.js';
+import { HOUSE_BLOCKS } from './house-pieces.js';
 
 export const OBJECTS = {
+  glass_block: { ...placed('Glass block'), block: true, item: 'glass_block' },
+  glass_pane: { ...placed('Glass pane'), block: true, turns: true, item: 'glass_pane' },
+  ...Object.fromEntries(Object.entries(HOUSE_BLOCKS).map(([id, { name, stairs, turns }]) => [
+    id, { ...placed(name, 0), item: id, ...(stairs ? { stairs: true } : { block: true }), turns },
+  ])),
+  ward_totem: { ...placed('Hesper’s ward totem', 0.46), pickR: 0.9 },
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { ...placed(carvingName(k), 0.22), item: carvingId(k) }])),
   rock_rime: { ...rock('Rimeglass seam', [['rimeglass', 2, 3]]), minPower: 2 },
   rock_ember: { ...rock('Emberglass vein', [['emberglass', 2, 3]]), minPower: 2 },

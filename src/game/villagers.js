@@ -39,7 +39,7 @@ export const ROLES = {
   trader: {
     title: 'Trader',
     buys: [['pearl', 1, 6], ['crystal', 1, 5], ['flower', 6, 1], ['berries', 8, 2]],
-    sells: [['flask', 1, 6], ['roof', 8, 3], ['diving_mask', 1, 20], ['glider', 1, 25]],
+    sells: [['flask', 1, 6], ['stairs', 8, 3], ['diving_mask', 1, 20], ['glider', 1, 25]],
   },
   cook: {
     title: 'Cook',
@@ -75,8 +75,7 @@ ROLES.guard = GUARD;
 // and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
 ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
 ROLES.elder = { title: 'Elder', buys: [], sells: [] };
-// Hesper, who keeps the lone camp where the story begins (see story.js). She trades nothing, keeps to
-// her fire, and nothing out there troubles her.
+// Hesper tends the ward, hearth, and cabin at her camp.
 ROLES.wanderer = { title: 'Seal-watcher', buys: [], sells: [] };
 ROLES.exile_broker = { title: 'Exile Pardon Broker', buys: [], sells: [] };
 ROLES.exile_questgiver = { title: 'Arch-Confessor of Absolution', buys: [], sells: [] };
@@ -108,8 +107,10 @@ export const HESPER_ID = 'camp:hesper';
 export function hesperOf(camp) {
   const home = { x: camp.hesper.x, z: camp.hesper.z };
   return {
-    id: HESPER_ID, name: 'Hesper', role: 'wanderer', guard: false, still: true, calm: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
+    id: HESPER_ID, name: 'Hesper', role: 'wanderer', guard: false, calm: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
     village: "Hesper's camp", place: 'camp', home, x: home.x, z: home.z, dir: 0, moving: false, wait: 0,
+    circuit: [[3, 2, 'Tending the hearth'], [0, -4, 'Working in the cabin'], [-3, 0, 'Checking the ward'], [1, 1, 'Watching the clearing']]
+      .map(([dx, dz, doing]) => [camp.x + dx, camp.z + dz, doing]),
     look: { skin: 0xd9a47a, hair: 0xf2efe6, shirt: 0x2f3d6a, pants: 0x3a3040, style: 'long', accent: 0xe0b04a, extra: ['hood', 'mantle'] },
   };
 }
@@ -174,7 +175,7 @@ const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
 export const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
 
-/** Builds the peaceful, stationary teacher living at one hermitage. */
+/** Builds a peaceful teacher who walks between their grounds and home. */
 export function teacherOfHermitage(site, teacher) {
   const home = { x: site.x + 0.5, z: site.z + 3.5 };
   return {
@@ -183,7 +184,6 @@ export function teacherOfHermitage(site, teacher) {
     role: 'teacher',
     teacherOf: teacher.pathId,
     guard: false,
-    still: true,
     calm: true,
     sight: 0,
     cool: 0,
@@ -199,6 +199,8 @@ export function teacherOfHermitage(site, teacher) {
     dir: Math.PI,
     moving: false,
     wait: 0,
+    circuit: [[4, 2, 'Walking the training grounds'], [0, teacher.pathId === 'hunter' ? 0 : -7, 'Checking the house'], [-4, 0, 'Keeping watch'], [0, 3, 'Resting in the yard']]
+      .map(([dx, dz, doing]) => [site.x + dx, site.z + dz, doing]),
     lore: teacher.lore,
     look: { skin: 0xb97852, hair: 0xe8e0cf, shirt: 0x4b294f, pants: 0x29243a, style: 'long', accent: 0xd9b45f, extra: ['mantle'] },
   };
@@ -220,10 +222,10 @@ function armed(rank, might, jitter) {
 // the player first woke; the further a place is from it, the stronger its people (castleMight).
 export function villagersOf(st, seed, from = null) {
   if (st.kind === 'port') {
-    // a port has one inhabitant: its harbourmaster, who stays on the deck by the way down to the boats
+    // The harbourmaster stays near the gangway.
     const h = hash2(st.x, st.z, seed + 650), home = { x: st.x + st.spots[0][0] + 0.5, z: st.z + st.spots[0][1] + 0.5 };
     return [{
-      id: st.key + ':0', name: NAMES[(h * NAMES.length) | 0], role: 'harbourmaster', guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
+      id: st.key + ':0', name: NAMES[(h * NAMES.length) | 0], role: 'harbourmaster', guard: false, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
       village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
       look: { skin: SKIN[(h * 7 * SKIN.length) % SKIN.length | 0], hair: HAIR[(h * 11 * HAIR.length) % HAIR.length | 0], shirt: SHIRT.harbourmaster, pants: 0x3a3040, style: STYLES[(h * 13 * STYLES.length) % STYLES.length | 0] },
     }];
@@ -270,7 +272,7 @@ export function villagersOf(st, seed, from = null) {
   const keeper = (role, [dx, dz]) => {
     const i = people.length, home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
     people.push({
-      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
+      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
       look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
     });
   };
@@ -293,7 +295,7 @@ export function villagersOf(st, seed, from = null) {
   if (!SITES.has(st)) SITES.set(st, villageSites(st));
   const sites = SITES.get(st), town = { x: st.x, z: st.z, r: st.radius ?? 12 };
   people.forEach((v, k) => {
-    if (!v.guard && !v.still) Object.assign(v, { day: routineFor(v, sites, k), sites, town });
+    if (!v.guard && v.role !== 'elder') Object.assign(v, { day: routineFor(v, sites, k), sites, town });
   });
   for (let k = 0; k < PATROLS; k++) {
     const i = people.length, route = patrolRoute(st, sites, k), start = route[0] ?? { x: st.x, z: st.z };
@@ -883,6 +885,12 @@ export class Villagers {
   // What a villager sets about next, for this part of the day: [tile x, tile z, task], or null.
   nextTask(v, part) {
     const day = v.day, sites = v.sites, rnd = Math.random();
+    if (v.circuit) {
+      const leg = v.leg ?? 0;
+      const [x, z, doing] = v.circuit[leg % v.circuit.length];
+      v.leg = leg + 1;
+      return [x, z, { doing, stay: 3 + rnd * 4 }];
+    }
     const any = (list) => list[(Math.random() * list.length) | 0];
     const hearth = sites?.hearth?.[0] ?? v.town;
     // a spot on the square a few steps out from the hearth, turned toward it, each to their own side
@@ -977,7 +985,7 @@ export class Villagers {
   // night, with an errand now and then; or for the watch, round their patrol. Each leg is walked by a
   // way found round walls and fences (findPath), at most a couple of ways found each frame.
   live(v, dt) {
-    const part = v.patrol ? 'patrol' : dayPart(this.game.time);
+    const part = v.circuit ? 'circuit' : v.patrol ? 'patrol' : dayPart(this.game.time);
     this.shutBehind(v);
     if (v.part !== part) {
       // a new part of the day: whatever they were at, or on their way to, is dropped
@@ -1093,7 +1101,7 @@ export class Villagers {
       const here = g.gen.tile(Math.floor(v.x), Math.floor(v.z));
       // A villager going about the village also climbs its stairs: their feet rest on whatever floor is
       // under them (the ground, a staircase, a storey), as the player's do.
-      v.y = v.archer ? this.heightOf(v) : v.day ? this.footing(v)
+      v.y = v.archer ? this.heightOf(v) : (v.day || v.circuit) ? this.footing(v)
         : floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
@@ -1144,7 +1152,7 @@ export class Villagers {
         v.dir = Math.atan2(p.x - v.x, p.z - v.z);
         continue;
       }
-      if (v.day || v.patrol) {
+      if (v.day || v.patrol || v.circuit) {
         this.live(v, dt);
         continue;
       }

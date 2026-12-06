@@ -1,10 +1,23 @@
 import { hash2 } from '../core/noise.js';
 import { BLOCK, CUBE, BEDROCK, solids } from './columns.js';
 
+export const BUILDING_BLOCKS = {
+  plank_block: { name: 'Plank block', paint: 0xb7834e, hits: 3, tool: 'axe' },
+  brick_block: { name: 'Brick block', paint: 0xb66149, hits: 5, tool: 'pickaxe' },
+  dressed_stone: { name: 'Dressed stone slab', paint: 0xa7acac, hits: 3, tool: 'pickaxe', slab: true },
+  rime_slab: { name: 'Rime slab', paint: 0xd5e8ee, hits: 3, tool: 'pickaxe', slab: true },
+};
+
+export const LEGACY_FLOOR_BLOCKS = {
+  wood_floor: 'plank_block', stone_floor: 'stone', brick_floor: 'brick_block',
+  paving: 'dressed_stone', snow_floor: 'rime_slab',
+};
+
 // What the ground is made of. item: what one mined block gives. hits: blows with bare hands.
 // tool: the tool that makes short work of it. minDepth: an ore is first met this far down.
 // color: the flecks an ore shows in the stone.
 export const MATERIALS = {
+  ...Object.fromEntries(Object.entries(BUILDING_BLOCKS).map(([item, spec]) => [item, { ...spec, item }])),
   turf: { name: 'Turf', item: 'dirt', hits: 2, tool: 'shovel' },
   earth: { name: 'Earth', item: 'dirt', hits: 2, tool: 'shovel' },
   stone: { name: 'Stone', item: 'stone', hits: 6, tool: 'pickaxe' },
@@ -22,8 +35,12 @@ export const MATERIALS = {
   bedrock: { name: 'Bedrock', item: null, hits: Infinity, tool: null },
 };
 // the items that can be laid as blocks, and what they become
-export const PLACEABLE = { dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab' };
-export const blockHeight = (item) => item === 'stone_slab' ? BLOCK : CUBE;
+export const PLACEABLE = {
+  dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab',
+  ...Object.fromEntries(Object.keys(BUILDING_BLOCKS).map((id) => [id, id])),
+};
+export const blockHeight = (item) => item === 'stone_slab' || BUILDING_BLOCKS[item]?.slab ? BLOCK : CUBE;
+export const isBuildingBlock = (material) => material === 'stone' || material === 'stone_slab' || Object.hasOwn(BUILDING_BLOCKS, material);
 
 /**
  * How: Resolves a sampled height to its cube or crafted slab within a solid column.

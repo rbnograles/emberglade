@@ -83,10 +83,10 @@ export class Vox {
    * Why: Hidden faces are redundant and creases need depth even without cast shadows.
    * Benefits: Surface detail stays in the same color buffer as the sculpture.
    * @param {number} size World size of one voxel.
-   * @param {{ysize?: number, center?: boolean, jitter?: number, surface?: Function}} [options] Scale, origin and paint settings.
+   * @param {{ysize?: number, center?: boolean, jitter?: number, surface?: Function, bottom?: boolean}} [options] Scale, origin, paint and underside settings.
    * @returns {{pos: Float32Array, norm: Float32Array, col: Float32Array, idx: Uint32Array, nv: number}} Mesh buffers.
    */
-  build(size, { ysize = size, center = true, jitter = 0.05, surface } = {}) {
+  build(size, { ysize = size, center = true, jitter = 0.05, surface, bottom = false } = {}) {
     let ox = 0, oz = 0;
     if (center) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -109,7 +109,7 @@ export class Vox {
       for (let d = 0; d < 6; d++) {
         const [dx, dy, dz] = DIRS[d];
         if (has(x + dx, y + dy, z + dz)) continue;
-        if (d === 3 && y === 0) continue; // sits on the ground
+        if (!bottom && d === 3 && y === 0) continue; // ground props can omit the hidden underside
         const paint = surface ? rgb(surface(hex, x, y, z, d)) : c;
         const base = pos.length / 3;
         FACES[d].forEach(([fx, fy, fz], i) => {

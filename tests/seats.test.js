@@ -122,7 +122,7 @@ describe('building on the floor of a tunnel', () => {
     hold(g, null);
     g.primary(2, 0, null);
     expect(g.world.getFloor(2, 0, '@0')).toBe(null);
-    expect(count(g, 'wood_floor')).toBe(1);
+    expect(count(g, 'plank_block')).toBe(1);
     hold(g, 'roof');
     expect(g.canPlace(2, 0)).toBe(false);
     expect(g.placeProblem(2, 0)).toBe('Roofs go on built walls and floors, not on bare rock');
@@ -396,7 +396,7 @@ describe('mining the floor that things stand on', () => {
     expect(g.world.getFloor(2, 0, '@0')).toBe(null);
     expect(g.world.seatsAt(2, 0)).toEqual([]);
     expect(count(g, 'chest')).toBe(1);
-    expect(count(g, 'wood_floor')).toBe(1);
+    expect(count(g, 'plank_block')).toBe(1);
   });
 
   it('refuses while a chest on it holds things', () => {

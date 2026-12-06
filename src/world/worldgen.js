@@ -340,7 +340,7 @@ export class Worldgen {
     }
     // Hesper's camp: level, dry ground around her fire
     const camp = st || cal ? null : this.campAt(x, z);
-    if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+    if (camp) Object.assign(t, { h: camp.approach?.get(`${x - camp.x},${z - camp.z}`) ?? camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // City of Beginning: sunlit octagonal starter city visited on Hesper's quest
     const begin = st || camp || cal ? null : this.beginningCityAt(x, z);
     if (begin) Object.assign(t, { h: begin.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
@@ -476,7 +476,9 @@ export class Worldgen {
   // The camp, when this tile is part of its ground, or null.
   campAt(x, z) {
     const c = this.camp;
-    return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
+    if (!c) return null;
+    const dx = x - c.x, dz = z - c.z;
+    return Math.hypot(dx, dz) <= c.radius || c.approach?.has(`${dx},${dz}`) ? c : null;
   }
 
   /**

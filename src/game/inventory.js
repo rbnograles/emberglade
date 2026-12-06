@@ -1,4 +1,5 @@
 import { stackSize } from './items.js';
+import { LEGACY_FLOOR_BLOCKS } from '../world/blocks.js';
 
 export const CURRENCY = 'coin';
 
@@ -7,6 +8,9 @@ export const CURRENCY = 'coin';
 export class Inventory {
   constructor(size = 36, slots = null, coins = null) {
     this.slots = slots ?? Array(size).fill(null);
+    this.slots.forEach((slot) => {
+      if (slot && Object.hasOwn(LEGACY_FLOOR_BLOCKS, slot.id)) slot.id = LEGACY_FLOOR_BLOCKS[slot.id];
+    });
     this.limit = this.slots.length; // add() only fills slots below this (bags raise it; Infinity grows the list as needed)
     this.coins = coins;
     if (coins !== null) this.pocketCoins();
@@ -23,6 +27,7 @@ export class Inventory {
 
   // Adds up to n items; returns how many did not fit.
   add(id, n = 1) {
+    if (Object.hasOwn(LEGACY_FLOOR_BLOCKS, id)) id = LEGACY_FLOOR_BLOCKS[id];
     if (id === CURRENCY && this.coins !== null) {
       this.coins += Math.max(0, n);
       return 0;

@@ -63,7 +63,8 @@ describe('ports and cargo runs', { timeout: 120000 }, () => {
     expect(g.gen.portsNear(a.x, a.z, 20)).toContain(a);
     const people = villagersOf(a, g.seed);
     expect(people).toHaveLength(1);
-    expect(people[0]).toMatchObject({ role: 'harbourmaster', still: true, guard: false, place: a.key });
+    expect(people[0]).toMatchObject({ role: 'harbourmaster', guard: false, place: a.key });
+    expect(people[0].still).toBeFalsy();
     expect(ROLES.harbourmaster.title).toBe('Harbourmaster');
     // he comes into the world when the player is near, and not before
     Object.assign(g.player, { x: a.x + 0.5, z: a.z + 0.5, y: 0 });

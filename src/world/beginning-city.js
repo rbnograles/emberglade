@@ -351,7 +351,7 @@ export function planBeginningCity(gen, camp = null, clear = () => true) {
  * @param {Object} spec - NPC descriptor.
  * @returns {Object} Villager NPC record compatible with `Villagers` and `villagerTip`.
  */
-function beginningNpc(city, { id, name, role, dx, dz, dir = 0, still = true, guard = false, lv = 20, look }) {
+function beginningNpc(city, { id, name, role, dx, dz, dir = 0, still = false, guard = false, lv = 20, look }) {
   const home = { x: city.x + dx + 0.5, z: city.z + dz + 0.5 };
   const m = mightAt(lv);
   const maxHp = Math.max(24, Math.round(20 * m.hp * (guard ? 1.5 : 1.1)));

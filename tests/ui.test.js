@@ -1230,7 +1230,7 @@ describe('outfit crafting and equipment presentation', () => {
       expect(recipe, id).toBeTruthy();
       expect(categoryOf(recipe), id).toBe('stations');
     }
-    for (const id of ['wood_wall', 'stone_wall', 'wood_floor', 'roof', 'door', 'stairs', 'fence']) {
+    for (const id of ['wood_wall', 'stone_wall', 'plank_block', 'brick_block', 'glass_block', 'glass_pane', 'door', 'stairs', 'fence']) {
       const recipe = RECIPES.find((r) => r.out === id);
       expect(recipe, id).toBeTruthy();
       expect(categoryOf(recipe), id).toBe('build');

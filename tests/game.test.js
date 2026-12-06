@@ -1276,7 +1276,8 @@ describe('game rules', () => {
     expect(g.world.getFloor(-1, 0)).toBe('wood_floor');
     g.primary(-1, 0); // ...then the floor
     expect(g.world.getFloor(-1, 0)).toBe(null);
-    expect(g.inv.count('wood_floor')).toBe(2);
+    expect(g.inv.count('wood_floor')).toBe(1);
+    expect(g.inv.count('plank_block')).toBe(1);
     g.primary(1, 0);
     g.primary(1, 0);
     expect(g.inv.count('wood_wall')).toBe(2);

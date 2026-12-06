@@ -127,7 +127,7 @@ export const categoryOf = (r) => {
   if (def.armor) return 'armor';
   if (def.outfit) return 'clothing';
   if (STATIONS.has(r.out)) return 'stations';
-  if (def.place || def.floor || def.roof) return 'build';
+  if (def.place || def.buildingBlock || def.floor || def.roof) return 'build';
   if (def.weapon || def.ranged || def.arrow || def.magic) return 'weapons';
   if (def.tool || def.flask || def.vehicle || def.glide || def.light) return 'tools';
   if (def.food) return 'food';

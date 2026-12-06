@@ -1,6 +1,7 @@
 import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { Vox } from './voxel.js';
 import { TWELVE_ORDER, MYTHICS } from '../game/mythics.js';
+import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
 const brick = (x, y, z) => [0xa75a44, 0xb86e50, 0xc17a5a][Math.abs(x + (y >> 1) + z) % 3];
@@ -20,7 +21,42 @@ function legs(v, width, depth, height) {
 }
 
 export function homesteadModels(m) {
-  const add = (id, vox, size = 0.125) => m.set(id, vox.build(size));
+  const add = (id, vox, size = 0.125, bottom = false) => m.set(id, vox.build(size, { bottom }));
+  const glassEdge = 0x89b4be, glassFace = 0xc0ebf3;
+  const cubeFrame = new Vox();
+  for (const x of [0, 7]) for (const z of [0, 7]) cubeFrame.box(x, 0, z, x, 11, z, glassEdge);
+  for (const y of [0, 11]) for (const side of [0, 7]) {
+    cubeFrame.box(0, y, side, 7, y, side, glassEdge).box(side, y, 0, side, y, 7, glassEdge);
+  }
+  add('glass_block', cubeFrame);
+  add('glass_block_clear', new Vox().box(0, 0, 0, 7, 11, 7, glassFace));
+  const paneFrame = new Vox().box(0, 0, 0, 7, 0, 0, glassEdge).box(0, 11, 0, 7, 11, 0, glassEdge)
+    .box(0, 1, 0, 0, 10, 0, glassEdge).box(7, 1, 0, 7, 10, 0, glassEdge);
+  add('glass_pane', paneFrame);
+  add('glass_pane_clear', new Vox().box(0, 0, 0, 7, 11, 0, glassFace));
+  for (const [id, { colors, stairs }] of Object.entries(HOUSE_BLOCKS)) {
+    if (id === 'arch_bracket') {
+      add(id, new Vox().box(0, 0, 0, 7, 11, 7, colors[0])
+        .box(8, 7, 0, 8, 11, 7, colors[1]).box(9, 9, 0, 10, 11, 7, colors[2]));
+      continue;
+    }
+    const v = new Vox();
+    for (let x = 0; x < 8; x++) {
+      const top = stairs && x < 4 ? 5 : 11;
+      v.box(x, 0, 0, x, top, 7, (a, y, z) => {
+        if (id === 'sod_block') return y >= 9 ? colors[(x + z) % 2] : colors[2];
+        if (id.startsWith('verdigris_')) return colors[(Math.floor(y / 3) + Math.floor((x + z) / 4)) % 3];
+        return colors[(x * 13 + y * 7 + z * 17 + (x ^ z ^ y)) % 3];
+      });
+    }
+    add(id, v, 0.125, true);
+  }
+  add('snow_floor', new Vox().box(0, 0, 0, 7, 1, 7, (x, y, z) => (x + z) % 3 ? 0xf1f6f9 : 0xc9dce6), 0.125, true);
+  add('ward_totem', new Vox()
+    .box(0, 0, 0, 7, 1, 7, 0x667b78).box(1, 2, 1, 6, 3, 6, 0x809c94)
+    .box(2, 4, 2, 5, 15, 5, 0x506363).box(1, 8, 2, 6, 9, 5, 0x997446)
+    .box(1, 15, 1, 6, 16, 6, 0xb69654)
+    .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, 23, 4, 0xb3fff0));
   // A ridged roof and a flight of stairs in each of the three building materials. The stairs rise
   // toward +x and are a whole storey tall (twelve voxels), in eight treads.
   const families = [
@@ -36,7 +72,7 @@ export function homesteadModels(m) {
       stairs.box(x, 0, 0, x, Math.round((x + 1) * 1.5) - 1, 7, treads[x % 2]);
     }
     add(roofId, roof);
-    add(stairsId, stairs);
+    add(stairsId, stairs, 0.125, true);
   }
   // castle steps: half a storey in four deep treads, cut twice as fine as the rest so each tread is even
   const steps = new Vox();
@@ -143,7 +179,7 @@ export function homesteadModels(m) {
     }
     add('pitch_ridge', v.box(0, 3 * RISE + 2, 3, 7, 3 * RISE + 3, 4, 0x2f3846));
   }
-  add('brick_wall', new Vox().box(0, 0, 0, 3, 5, 3, brick), 0.25);
+  add('brick_wall', new Vox().box(0, 0, 0, 3, 5, 3, brick), 0.25, true);
   // timber framing: oak posts at the corners and beams at the foot, the middle and the top stand
   // proud, and the plaster between them sits an eighth of a tile back, so a row of them reads as a
   // half-timbered front with depth, not a painted one. Fine across, coarse in height, to stay light.
@@ -178,7 +214,7 @@ export function homesteadModels(m) {
   // whitewashed plaster over a sandstone footing
   add('stucco_wall', new Vox().box(0, 1, 0, 3, 5, 3, (x, y, z) => [0xefe6d4, 0xe8dcc4, 0xf3ecde][Math.abs(x * 3 + y * 5 + z) % 3])
     .box(0, 0, 0, 3, 0, 3, 0xd2b98e), 0.25);
-  add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
+  add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick), 0.125, true);
   // pale dressed slabs, two to a tile, for quays, bridges and wall walks
   add('paving', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (x === 3 || z === 3 ? 0x9a978f : [0xd6d1c4, 0xcbc6b8, 0xdedad0][((x >> 2) + (z >> 2) * 2) % 3])));
   // fieldstone: rounded cobbles, some mossy, in a wall a little lower than a full storey

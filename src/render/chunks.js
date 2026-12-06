@@ -78,7 +78,7 @@ export class Chunks {
     this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.objectMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // Window panes: dark glass by day, lit warm from inside once the stars are out (see setGlow).
-    this.glassMat = new THREE.MeshLambertMaterial({ color: 0x334355, emissive: 0xffb25a, emissiveIntensity: 0 });
+    this.glassMat = new THREE.MeshLambertMaterial({ color: 0xaedef0, emissive: 0xffd6a6, emissiveIntensity: 0, transparent: true, opacity: 0.36, depthWrite: false, vertexColors: true });
     // the layers of the cliffs: four colours each for limestone, earth and sandstone, in that order
     this.rockTints = { value: [ROCK_COLORS.stacks, ROCK_COLORS.table, ROCK_COLORS.canyon].flat().map((hex) => new THREE.Color(...rgb(hex))) };
     // Seconds, for everything that moves by itself: wind in the leaves, waves, the glow of lava.
@@ -387,12 +387,14 @@ export class Chunks {
     // the panes of every window, drawn apart so they can glow at night: [ground, storey 1, ...]
     const panes = upper.map(() => []);
     const pane = (obj, x, y, z, level) => {
-      if ((obj.t === 'window' || obj.t === 'window_red') && M.has('window_glass')) panes[level ?? 0].push({ m: M.get('window_glass'), x, y, z, rot: turnOf(obj) });
+      const id = obj.t === 'window' || obj.t === 'window_red' ? 'window_glass' : obj.t + '_clear';
+      if (M.has(id)) panes[level ?? 0].push({ m: M.get(id), x, y, z, rot: turnOf(obj) });
     };
     c.fires = [];
     c.chests = [];
     c.sails = []; // windmill sails, drawn turning by render/windmills.js
     const M = this.models;
+    const surface = (id) => M.get(id + '_surface') ?? M.get(id);
     // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
     const objAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.obj : this.world.get(x, z));
     const floorAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.floor : this.world.getFloor(x, z));
@@ -435,6 +437,7 @@ export class Chunks {
       } else if (obj.t === 'fence') out.push({ m: M.get('fence_post'), x: px, y, z: pz });
       else if (M.has(obj.t)) {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
+        pane(obj, px, y, pz, level);
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
         if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
         if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
@@ -487,7 +490,11 @@ export class Chunks {
           const cell = this.world.cell(x, z, l);
           if (!cell) continue;
           const base = this.gen.tile(x, z).h + l * STOREY;
-          if (cell.floor && M.has(cell.floor)) upper[l].push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5, sides: sidesOf(x, z, l, true) });
+          if (cell.floor && surface(cell.floor)) {
+            // Where a deck carries a roof block, its underside must not share the block's plane.
+            const y = cell.obj && M.has(cell.floor + '_surface') ? base - 0.01 : base;
+            upper[l].push({ m: surface(cell.floor), x: x + 0.5, y, z: z + 0.5, sides: sidesOf(x, z, l, true) });
+          }
           if (cell.obj) piece(cell.obj, x, z, base, upper[l], l);
           if (cell.roof && M.has(roofItem(cell.roof))) {
             upperRoofs[l].push(roofPiece(cell.roof, base + 1.55));
@@ -498,7 +505,7 @@ export class Chunks {
         for (const s of this.world.seatsAt(x, z)) {
           const cell = this.world.cell(x, z, s), o = cell?.obj, base = seatY(s);
           if (!cell) continue;
-          if (cell.floor && M.has(cell.floor)) list.push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
+          if (cell.floor && surface(cell.floor)) list.push({ m: surface(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
           if (!o || o.t === 'empty') continue;
           if (!o.placed && o.t !== 'soil' && !OBJECTS[o.t]?.item) natural(o, x, z, base);
           else if (o.t === 'soil') {
@@ -511,7 +518,7 @@ export class Chunks {
         const tile = this.gen.tile(x, z);
         const y = tile.water ? tile.bed : tile.h, px = x + 0.5, pz = z + 0.5;
         const add = (key, extra = {}) => list.push({ m: M.get(key), x: px, y, z: pz, ...extra });
-        if (floor) add(floor, tile.water ? {} : { sides: sidesOf(x, z, 0, true) });
+        if (floor && surface(floor)) list.push({ m: surface(floor), x: px, y, z: pz, sides: tile.water ? undefined : sidesOf(x, z, 0, true) });
         if (!obj) continue;
         if (obj.t === 'soil') {
           add(obj.wet ? 'soil_wet' : 'soil');
@@ -570,6 +577,7 @@ export class Chunks {
         c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upperGlass[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.glassMat);
+        c.upperGlass[l].userData.storey = l;
         for (const m of [c.upper[l], c.upperRoof[l], c.upperGlass[l]]) m.raycast = gridRaycast;
         c.upper[l].receiveShadow = true;
         c.upper[l].castShadow = c.upperRoof[l].castShadow = c.shadowed ?? true; // as the rest of its chunk (see update)
@@ -587,7 +595,7 @@ export class Chunks {
 
   // How far night has come, 0 by day to 1 under the stars: the window panes glow with it.
   setGlow(k) {
-    this.glassMat.emissiveIntensity = k * 1.4;
+    this.glassMat.emissiveIntensity = k * 0.5;
   }
 
   // Meshes of the 3x3 chunks around a position, for cursor picking and camera clearance.
@@ -600,9 +608,9 @@ export class Chunks {
       for (let dx = -1; dx <= 1; dx++) {
         const c = this.map.get(ccx + dx + ',' + (ccz + dz));
         if (c) {
-          out.push(c.terrain, c.objects);
+          out.push(c.terrain, c.objects, c.glass);
           // built storeys can be pointed at too, unless they are hidden for being overhead
-          for (let l = 1; l <= TOP_LEVEL; l++) if (c.upper[l] && this.storeyGroups[l].visible) out.push(c.upper[l]);
+          for (let l = 1; l <= TOP_LEVEL; l++) if (c.upper[l] && this.storeyGroups[l].visible) out.push(c.upper[l], c.upperGlass[l]);
           if (withRoofs) {
             if (this.roofGroups[0].visible) out.push(c.roof);
             for (let l = 1; l <= TOP_LEVEL; l++) if (c.upperRoof[l] && this.roofGroups[l].visible) out.push(c.upperRoof[l]);

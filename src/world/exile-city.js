@@ -752,7 +752,7 @@ const VELARIS_ROLE_SCALE = Object.freeze({
  * @param {Object} spec - NPC specification including `lv` (default `350`).
  * @returns {Object} Villager NPC record.
  */
-function velarisNpc(city, { id, name, role, dx, dz, dir = 0, still = true, look, lore = '', lv = VELARIS_AVERAGE_LEVEL }) {
+function velarisNpc(city, { id, name, role, dx, dz, dir = 0, still = false, look, lore = '', lv = VELARIS_AVERAGE_LEVEL }) {
   const home = { x: city.x + dx + 0.5, z: city.z + dz + 0.5 };
   const m = mightAt(lv);
   const scale = VELARIS_ROLE_SCALE[role] ?? VELARIS_ROLE_SCALE.exile_citizen;

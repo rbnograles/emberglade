@@ -5,8 +5,17 @@ import { OUTFIT_LIST } from './outfits.js';
 import { ARMOUR_ITEMS } from './armour.js';
 import { WEAPON_ITEMS } from './weapons.js';
 import { KATANA_ITEMS } from './katanas.js';
+import { HOUSE_BLOCKS } from '../world/house-pieces.js';
+import { BUILDING_BLOCKS } from '../world/blocks.js';
 
 export const ITEMS = {
+  ...Object.fromEntries(Object.entries(BUILDING_BLOCKS).map(([id, { name }]) => [
+    id, { name, lay: true, buildingBlock: true, hint: 'RMB: place against a block face' },
+  ])),
+  glass_block: { name: 'Glass block', place: 'glass_block', hint: 'RMB: place clear glass' },
+  glass_pane: { name: 'Glass pane', place: 'glass_pane', hint: 'RMB: place. T: rotate' },
+  ...Object.fromEntries(Object.entries(HOUSE_BLOCKS).map(([id, { name }]) => [id, { name, place: id }])),
+  snow_floor: { name: 'Rime slab', floor: true },
   ...ARMOUR_ITEMS, // arm and leg pieces for every family, and the guild's rank sets
   ...WEAPON_ITEMS, // expanded melee, ranged, magic, and story/quest-unlocked weapons
   ...KATANA_ITEMS, // the three lightning katanas (katanas.js)

@@ -99,6 +99,7 @@ export function placeActionVerb(game, target = null) {
   if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine', 'rowboat'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
+  if (def.buildingBlock) return 'Place block';
   if (def.place) return 'Place';
   if (def.lay) return 'Lay';
   if (def.light) return 'Set torch';

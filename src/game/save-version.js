@@ -7,12 +7,15 @@
 // a field is renamed or removed, or saves can now hold content an older build does not know.
 // Builds older than the save then refuse it instead of crashing on it, and never write over it.
 // Adding a field that older builds can simply ignore needs no bump.
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 // MIGRATIONS[v] turns a version-v save into a version-(v + 1) save and returns it. It is handed a
 // freshly parsed copy, so it may change that object in place. Keep every step forever: deleting
 // one strands every save still at that version.
-export const MIGRATIONS = {};
+export const MIGRATIONS = {
+  // The map layout stays valid. Inventory normalizes old material IDs as containers are loaded.
+  1: (save) => save,
+};
 
 // A save's version. Saves from before versioning have none: they are version 1, the shape the
 // Game constructor already accepts.

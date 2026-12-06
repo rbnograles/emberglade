@@ -1,4 +1,6 @@
 import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
+import { HOUSE_BLOCKS } from '../world/house-pieces.js';
+import { BUILDING_BLOCKS, LEGACY_FLOOR_BLOCKS } from '../world/blocks.js';
 import { homesteadModels } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addBowModels } from './bowmodels.js';
@@ -217,7 +219,7 @@ export function buildModels() {
   m.set('fence_arm', new Vox().box(1, 2, -1, 3, 2, 0, WOOD).box(1, 4, -1, 3, 4, 0, WOOD).build(0.125, { center: false }));
   m.set('bed', bed());
   m.set('chest', chest());
-  m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07 }));
+  m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07, bottom: true }));
   m.set('stone_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => GRAYS[(x + y * 2 + z) % 3]).build(0.25, { jitter: 0.07 }));
   // door: two posts and a lintel across the tile (along x), with closed and swung-open panels
   const doorClosed = new Vox()
@@ -231,8 +233,8 @@ export function buildModels() {
   m.set('door_closed', doorClosed);
   m.set('door_open', doorOpen);
   m.set('door', doorClosed); // inventory icon and old callers
-  m.set('wood_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x) => (x % 2 ? 0xc9955a : 0xb9834a)).build(0.25, { ysize: 0.06, jitter: 0.04 }));
-  m.set('stone_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x, y, z) => GRAYS[(x + z) % 3]).build(0.25, { ysize: 0.06, jitter: 0.04 }));
+  m.set('wood_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x) => (x % 2 ? 0xc9955a : 0xb9834a)).build(0.25, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  m.set('stone_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x, y, z) => GRAYS[(x + z) % 3]).build(0.25, { ysize: 0.06, jitter: 0.04, bottom: true }));
   // a pack dropped with no bag worn (or before packs took the look of the bag): a plain canvas one.
   // With a bag on, the pack is that bag's own model ('lostbag@<bag>', see addDroppedPacks).
   m.set('lostbag', scaled(bag(0xc9a56a, 0), PACK_SCALE));
@@ -306,6 +308,7 @@ export function buildModels() {
     .set(2, 2, -2, 0xfff27a).set(2, 2, 1, 0xfff27a).set(2, 3, -2, 0xfff27a).set(2, 3, 1, 0xfff27a)
     .build(0.16));
   homesteadModels(m);
+  for (const [old, block] of Object.entries(LEGACY_FLOOR_BLOCKS)) m.set(block + '_surface', m.get(old));
   for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
   addFieldModels(m);
   addVehicleModels(m); // the vehicles at every step of their build, their parts, and treasure chests
@@ -443,6 +446,11 @@ const haunch = (meat, bone) => new Vox().blob(0, 2, 0, 2.6, 2.2, 1.8, mix([meat]
 export function buildItemModels(world) {
   const m = new Map();
   const use = (id, key = id) => m.set(id, world.get(key));
+  for (const [id, { paint, slab }] of Object.entries(BUILDING_BLOCKS)) {
+    m.set(id, new Vox().box(0, 0, 0, 7, slab ? 3 : 7, 7, paint).build(0.125));
+  }
+  for (const id of ['glass_block', 'glass_pane']) use(id);
+  for (const id of [...Object.keys(HOUSE_BLOCKS), 'snow_floor']) use(id);
   for (const k of KEEPERS) use(carvingId(k));
   for (const { id } of ROOF_COURSES) use(id);
   for (const { id } of SPIRES) use(id);

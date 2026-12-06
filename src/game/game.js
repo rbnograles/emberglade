@@ -42,7 +42,7 @@ import { WORLD_SEED } from '../world/worldtypes.js';
 import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK } from '../world/columns.js';
-import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
+import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut, isBuildingBlock } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
@@ -58,7 +58,7 @@ import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
-import { campFor, campAtSpot, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { campFor, campAtSpot, campWardContains, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { planBeginningCity, beginningCityAtSpot } from '../world/beginning-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
@@ -4167,7 +4167,7 @@ export class Game {
     const biome = this.gen.tile(px, pz).biome;
     const freezing = biome === 'winter' || biome === 'snow';
     if (!this.isNight && !freezing) return (this.status = 'ok');
-    this.shelter = this.world.getFloor(px, pz, this.playerLevel) ? 'roof' : this.underRock ? 'rock' : null;
+    this.shelter = this.onBuildingSurface(px, pz) ? 'roof' : this.underRock ? 'rock' : null;
     if (this.shelter) return (this.status = 'sheltered');
     for (let z = pz - 5; z <= pz + 5; z++) {
       for (let x = px - 5; x <= px + 5; x++) if (this.anyStorey(x, z, (o) => o?.t === 'campfire', this.player.y)) return (this.status = 'warm');
@@ -4187,7 +4187,7 @@ export class Game {
     const depth = kind === 'frost' ? t.frost : t.heat;
     let need = Math.min(3, 1 + Math.floor(depth * 3));
     // a fire or a floor underfoot beats the cold; only a submarine's hull beats the heat
-    if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.underRock || this.nearCampfire(p.x, p.z, 5, false, p.y))) need = 0;
+    if (kind === 'frost' && (this.onBuildingSurface(px, pz) || this.underRock || this.nearCampfire(p.x, p.z, 5, false, p.y))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
     const shieldKey = kind === 'frost' ? 'frostShield' : 'heatShield';
@@ -4200,6 +4200,20 @@ export class Game {
     const p = this.player;
     // a roof within a couple of tiles over the head: a tall arch or a cliff far above is open sky
     return !this.vehicle && ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y) - p.y <= SHELTER_REACH;
+  }
+
+  /**
+   * How: Checks a blueprint surface or the building block immediately below the player.
+   * Why: Planks and masonry still insulate a shelter after switching to block placement.
+   * Benefits: Ground-level rooms and suspended walkways follow the same shelter rule.
+   * @param {number} x Tile X.
+   * @param {number} z Tile Z.
+   * @returns {boolean} Whether the tile underfoot is a built surface.
+   */
+  onBuildingSurface(x, z) {
+    if (this.world.getFloor(x, z, this.playerLevel)) return true;
+    const y = this.player.y;
+    return this.gen.tile(x, z).put?.some(([, top, material]) => Math.abs(y - top) < 0.12 && isBuildingBlock(material)) ?? false;
   }
 
   get hungerRate() {
@@ -4648,6 +4662,7 @@ export class Game {
     this.dropTorches(x, z, y, top, true);
     this.world.changed(x, z, true);
     this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
+    if (isBuildingBlock(material)) this.record('place:floor');
     this.emit('inv');
     return true;
   }
@@ -5599,6 +5614,7 @@ export class Game {
   // y: the height of the floor it would stand on; left out, the surface of the tile.
   enemyCanStand(x, z, r = 0.3, y = null) {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
+    if (this.campWardAt(x, z, y ?? t.h)) return false;
     if (t.lava) return false; // nothing walks into lava
     if (this.gen.litNear(tx, tz)) return false; // nor into the light of a lighthouse or a restored tower
     // nor into the Sunken Colosseum: its fights are the bouts (the dev combat arena opens it, see dev/arena.js)
@@ -6036,7 +6052,7 @@ export class Game {
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
       // one at home never sets foot outside its territory, chasing or wandering
-      const keep = home ? (x, z) => Math.hypot(x - home.x, z - home.z) <= arenaR : () => true;
+      const keep = (x, z) => (!home || Math.hypot(x - home.x, z - home.z) <= arenaR) && !this.campWardAt(x, z, e.y);
       const canStand = (x, z) => keep(x, z) && (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
       // a great creature on land is a giant: it goes straight at what it wants, over trees and rocks,
       // and knocks down whatever blocks it (giants.js); the rest find their way round
@@ -6616,6 +6632,20 @@ export class Game {
   }
 
   /**
+   * Tests a point against Hesper's nighttime ward.
+   * How: Uses the game clock and the camp's common boundary.
+   * Why: Daytime travel and nighttime protection follow the same clock as the visual effect.
+   * Benefits: Ground creatures cannot walk in, and the ward can also protect against ranged strikes.
+   * @param {number} x - World X.
+   * @param {number} z - World Z.
+   * @param {number} y - World height.
+   * @returns {boolean}
+   */
+  campWardAt(x, z, y) {
+    return this.isNight && campWardContains(this.gen.camp, x, z, y);
+  }
+
+  /**
    * Enforces the Neutral Zone weapon-peace law whenever the player attempts a combat action.
    *
    * How: Returns `true` and notifies the player with a Neutral Zone toast when `this.inNeutralZone`
@@ -6648,7 +6678,7 @@ export class Game {
   // already been reckoned, as for a hard landing).
   hurt(amount, from = null, shielded = true) {
     if (this.soarDropping || this.soarDropImmunity > 0) return;
-    if (from && this.inNeutralZone) return; // Neutral Sanctuary Peace Ward blocks all combat damage
+    if (from && (this.inNeutralZone || this.campWardAt(this.player.x, this.player.z, this.player.y))) return;
     if (from) this.engage(); // something struck at the player: a fall, lava or the weather has no `from`
     // struck by a creature (or its spit) inside a village or castle: its people come to help
     const attacker = this.enemies.includes(from) ? from : from?.by;

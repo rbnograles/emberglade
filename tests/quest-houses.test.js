@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { ITEMS } from '../src/game/items.js';
+import { OBJECTS } from '../src/world/objects.js';
+import { Plan } from '../src/world/structures.js';
+import { buildQuestHouse, QUEST_HOUSE_STYLE } from '../src/world/quest-houses.js';
+import { campAtSpot, campWardContains, CAMP_WARD_HEIGHT } from '../src/world/camp.js';
+import { Game } from '../src/game/game.js';
+import { PLACEABLE } from '../src/world/blocks.js';
+import { buildModels } from '../src/render/models.js';
+
+describe('quest buildings', () => {
+  it('assembles each home from placeable pieces and supported roof stairs', () => {
+    for (const design of new Set(['camp', ...Object.values(QUEST_HOUSE_STYLE)])) {
+      const plan = new Plan();
+      buildQuestHouse(plan, design, 0);
+      const pieces = new Set();
+      for (const cell of plan.cells.values()) {
+        const levels = [cell, ...Array.from({ length: 16 }, (_, i) => cell.up?.[i + 1])];
+        for (const [i, level] of levels.entries()) {
+          if (!level) continue;
+          expect(level.roof, design).toBeNull();
+          if (level.floor) expect(PLACEABLE[level.floor], level.floor).toBeTruthy();
+          if (!level.obj) continue;
+          const t = level.obj.t;
+          pieces.add(t);
+          expect(ITEMS[t]?.place, t).toBe(t);
+          if (i) expect(level.floor || (levels[i - 1]?.obj && !OBJECTS[levels[i - 1].obj.t].stairs), `${design} ${i} ${t}`).toBeTruthy();
+          if (OBJECTS[t].stairs) expect(levels[i + 1]?.obj || levels[i + 1]?.floor, `${design} ${i} ${t}`).toBeFalsy();
+        }
+      }
+      for (const id of ['door', 'bed', 'lamp', 'table', 'arch_bracket', 'glass_pane']) expect(pieces.has(id), design).toBe(true);
+    }
+  });
+
+  it('protects the round camp volume at night and clears it at dawn', () => {
+    const camp = campAtSpot({ natural: () => ({ h: 0 }) }, 50, 60);
+    const g = { gen: { camp }, isNight: false };
+    const inside = [54.5, 60.5, 1], outside = [59.5, 65.5, 1];
+    const ward = Game.prototype.campWardAt.bind(g);
+    expect(ward(...inside)).toBe(false);
+    g.isNight = true;
+    expect(ward(...inside)).toBe(true);
+    expect(ward(...outside)).toBe(false);
+    expect(campWardContains(camp, 50.5, 60.5, CAMP_WARD_HEIGHT + 1)).toBe(false);
+  });
+
+  it('closes the underside of ceiling and roof blocks', () => {
+    const models = buildModels();
+    for (const id of ['plank_block_surface', 'stone_surface', 'brick_block_surface', 'wood_wall', 'stairs', 'stone_stairs', 'blossom_stairs', 'frost_stairs', 'verdigris_stairs']) {
+      const model = models.get(id);
+      expect(model.norm.some((normal, i) => i % 3 === 1 && normal === -1 && model.pos[i] === 0), id).toBe(true);
+    }
+  });
+
+  it('lets the player use the camp path, enter the raised treehouse and climb every hermitage loft', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' });
+    const site = g.gen.hermitages.find(({ pathId }) => pathId === 'hunter');
+    const p = g.player;
+    const walk = (dx, dz, steps) => {
+      for (let i = 0; i < steps; i++) {
+        g.move(dx, dz);
+        g.physics(0.025, false);
+      }
+    };
+    const camp = g.gen.camp;
+    Object.assign(p, { x: camp.x + 0.5, z: camp.z + 5.5, y: camp.h, vy: 0 });
+    walk(0.08, 0, 50);
+    walk(0, -0.075, 120);
+    expect(p.x).toBeCloseTo(camp.x + 4.5);
+    expect(p.z).toBeCloseTo(camp.z - 3.5);
+    expect(g.interact(camp.x + 1, camp.z - 4)).toBe(true);
+    walk(-0.075, 0, 53);
+    expect(p.x).toBeLessThan(camp.x + 1);
+
+    Object.assign(p, { x: site.x + 0.5, z: site.z + 0.5, y: site.h, vy: 0 });
+    walk(0, -0.075, 77);
+    expect(p.y - site.h).toBeCloseTo(3);
+    expect(g.interact(site.x, site.z - 6)).toBe(true);
+    walk(0, -0.075, 20);
+    expect(p.z).toBeLessThan(site.z - 6);
+    expect(p.y - site.h).toBeCloseTo(3);
+
+    for (const home of g.gen.hermitages) {
+      const floor = home.h + (home === site ? 3 : 0);
+      Object.assign(p, { x: home.x - 0.5, z: home.z - 5.75, y: floor, vy: 0 });
+      walk(0, -0.075, 23);
+      expect(p.y - floor, home.pathId).toBeCloseTo(1.5);
+      walk(0.075, 0, 25);
+      expect(p.y - floor, home.pathId).toBeCloseTo(3);
+    }
+  });
+});

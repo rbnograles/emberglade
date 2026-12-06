@@ -7,6 +7,7 @@ import { OUTFIT_LIST } from './outfits.js';
 import { RANK_ARMOR_RECIPES, EX_SUIT_RECIPES } from './armour.js';
 import { WEAPON_RECIPES } from './weapons.js';
 import { KATANA_RECIPES } from './katanas.js';
+import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 
 export const GRID = 3;
 /**
@@ -34,6 +35,10 @@ const ROOF_EXTRA = {
 };
 
 export const RECIPES = [
+  ...Object.entries(HOUSE_BLOCKS).map(([out, { materials }]) => ({ out, n: 4, shapeless: materials, station: 'workbench' })),
+  { out: 'rime_slab', n: 4, shapeless: ['rimeglass', 'stone'], station: 'workbench' },
+  { out: 'glass_block', n: 4, shapeless: ['crystal', 'stone', 'coal'], station: 'workbench' },
+  { out: 'glass_pane', n: 6, shapeless: ['glass_block', 'glass_block'], station: 'workbench' },
   ...OUTFIT_LIST.map((outfit) => ({
     out: outfit.id,
     n: 1,
@@ -49,7 +54,7 @@ export const RECIPES = [
   ...KATANA_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
-    shapeless: (({ floor, extra = [] }) => [...Array(tier + 1).fill(floor), 'fiber', ...extra, ...ROOF_EXTRA[shape]])(ROOF_MATERIALS.find((m) => m.key === material)),
+    shapeless: (({ block, extra = [] }) => [...Array(tier + 1).fill(block), 'fiber', ...extra, ...ROOF_EXTRA[shape]])(ROOF_MATERIALS.find((m) => m.key === material)),
   })),
   { out: 'stone_arch', n: 4, station: 'workbench', pattern: ['###', '#.#', '#.#'] },
   { out: 'stone_pier', n: 4, station: 'workbench', pattern: ['#', '#', '#'] },
@@ -125,11 +130,10 @@ export const RECIPES = [
   { out: 'log_wall', n: 4, pattern: ['WWW', '|||'], station: 'workbench' },
   { out: 'fieldstone_wall', n: 4, shapeless: ['stone', 'stone', 'stone', 'fiber', 'fiber'], station: 'workbench' },
   { out: 'stone_rail', n: 4, pattern: ['###', '#.#'], station: 'workbench' },
-  { out: 'paving', n: 4, pattern: ['##', '##'], station: 'workbench' },
+  { out: 'dressed_stone', n: 4, pattern: ['##', '##'], station: 'workbench' },
   { out: 'stucco_wall', n: 4, pattern: ['#F#', '###'], station: 'workbench' },
   { out: 'battlement', n: 4, pattern: ['#.#', '###'], station: 'workbench' },
-  { out: 'wood_floor', n: 4, pattern: ['WWW'], station: 'workbench' },
-  { out: 'stone_floor', n: 4, pattern: ['###'], station: 'workbench' },
+  { out: 'plank_block', n: 4, pattern: ['WWW'], station: 'workbench' },
   { out: 'door', n: 1, pattern: ['WW', 'WW', 'WW'], station: 'workbench' },
   { out: 'woven_bag', n: 1, pattern: ['F.F', 'FFF'], station: 'workbench' },
   { out: 'trail_pack', n: 1, pattern: ['F|F', 'FHF', 'FFF'], station: 'workbench' },
@@ -220,7 +224,7 @@ export const RECIPES = [
   { out: 'brick_stairs', n: 1, shapeless: ['stone', 'stone', 'coal', 'stick'], station: 'workbench' },
   { out: 'window', n: 1, shapeless: ['stick', 'stick', 'stick', 'wood'], station: 'workbench' },
   { out: 'brick_wall', n: 4, shapeless: ['stone', 'stone', 'coal', 'stone', 'stone'], station: 'workbench' },
-  { out: 'brick_floor', n: 4, shapeless: ['stone', 'coal', 'stone'], station: 'workbench' },
+  { out: 'brick_block', n: 4, shapeless: ['stone', 'coal', 'stone'], station: 'workbench' },
   { out: 'table', n: 1, shapeless: ['wood', 'wood', 'stick', 'stick'], station: 'workbench' },
   { out: 'chair', n: 1, shapeless: ['wood', 'stick', 'stick'], station: 'workbench' },
   { out: 'shelf', n: 1, shapeless: ['wood', 'wood', 'wood', 'stick', 'stick'], station: 'workbench' },
@@ -228,9 +232,6 @@ export const RECIPES = [
   { out: 'lamp', n: 1, shapeless: ['torch', 'copper_bar', 'stick'], station: 'workbench' },
   { out: 'planter', n: 1, shapeless: ['wood', 'flower', 'flower'], station: 'workbench' },
   { out: 'gate', n: 1, shapeless: ['fence', 'stick'], station: 'workbench' },
-  { out: 'roof', n: 4, shapeless: ['wood', 'fiber', 'fiber'], station: 'workbench' },
-  { out: 'slate_roof', n: 4, shapeless: ['stone', 'stone', 'fiber'], station: 'workbench' },
-  { out: 'tile_roof', n: 4, shapeless: ['stone', 'coal', 'fiber'], station: 'workbench' },
   { out: 'irrigator', n: 1, shapeless: ['watering_can', 'stone', 'stone', 'copper_bar'], station: 'workbench' },
   // Vehicles are not made at the bench in one go. The bench makes a frame and the parts; the frame is
   // set down in the world and the parts are fitted to it one after another (VEHICLES in game.js).

@@ -157,7 +157,8 @@ describe('what the ground is made of', () => {
 
   it('yields real items, and lets earth and stone be laid', () => {
     for (const m of Object.values(MATERIALS)) if (m.item) expect(ITEMS[m.item], m.name).toBeTruthy();
-    expect(PLACEABLE).toEqual({ dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab' });
+    expect(PLACEABLE).toMatchObject({ dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab', plank_block: 'plank_block', brick_block: 'brick_block' });
+    for (const material of Object.values(PLACEABLE)) expect(MATERIALS[material]).toBeTruthy();
   });
 
   it('breaks faster with the right tool, and no tool is ever useless', () => {
@@ -595,7 +596,7 @@ describe('mining the ground', () => {
     expect(g.world.get(1, 0)).toBe(null);
     expect(g.world.getFloor(1, 0, 1)).toBe(null);
     expect(count(g, 'wood_wall')).toBe(1);
-    expect(count(g, 'wood_floor')).toBe(1);
+    expect(count(g, 'plank_block')).toBe(1);
   });
 
   it('will not drop a full chest', () => {

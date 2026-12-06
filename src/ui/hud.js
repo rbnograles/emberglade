@@ -47,7 +47,7 @@ export function objectToolVerb(tool, obj) {
 }
 
 const KINDS = [['weapon', 'Weapon'], ['tool', 'Tool'], ['food', 'Food'], ['flask', 'Drink'], ['armor', 'Worn'], ['vehicle', 'Vehicle'], ['plant', 'Seeds'],
-  ['roof', 'Building'], ['floor', 'Building'], ['place', 'Building']];
+  ['roof', 'Building'], ['floor', 'Building'], ['buildingBlock', 'Building'], ['place', 'Building']];
 const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 
 // The item card the themed tooltip draws (see tooltip.js).
@@ -101,6 +101,7 @@ export function secondaryVerb(def) {
   if (def.flask) return 'Drink';
   if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine', 'rowboat'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
+  if (def.buildingBlock) return 'Place block';
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
   if (def.lay) return 'Lay';
@@ -781,7 +782,7 @@ export class Hud {
     $('day').textContent = `${g.isNight ? '☾' : '☀'} DAY ${g.day} · ${clock}`;
     const ride = g.vehicle;
     const STATUS = {
-      cold: 'Cold: you get hungry faster. Find a campfire, a floor, or armor',
+      cold: 'Cold: you get hungry faster. Find a campfire, shelter, or warm armor',
       warm: 'Warm by the fire',
       sheltered: g.shelter === 'rock' ? 'Sheltered under rock' : 'Sheltered indoors',
       swim: g.setPassive.mermaid ? 'Poseidon swims: hold Shift to surf, Alt to dive' : 'Swimming: your energy drains. Hold Alt to dive',

@@ -1,4 +1,5 @@
-import { Plan, roofOver } from './structures.js';
+import { Plan } from './structures.js';
+import { buildQuestHouse, QUEST_HOUSE_STYLE } from './quest-houses.js';
 import { cellX, cellZ, regionCells, RGRID_X, RGRID_Z } from './region-map.js';
 import { hash2 } from '../core/noise.js';
 
@@ -51,9 +52,9 @@ function clearOfSites(gen, x, z) {
   return true;
 }
 
-function makePlan() {
+function makePlan(pathId) {
   const plan = new Plan();
-  for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) plan.floor(x, z, 'stone_floor');
+  for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) plan.floor(x, z, 'stone');
   for (let i = -12; i <= 12; i++) {
     plan.obj(i, -12, placed('fence'));
     if (Math.abs(i) > 2) plan.obj(i, 12, placed('fence'));
@@ -63,19 +64,13 @@ function makePlan() {
   plan.obj(-3, 12, placed('standing_stone'));
   plan.obj(3, 12, placed('standing_stone'));
 
-  for (let z = -10; z <= -3; z++) for (let x = -7; x <= 7; x++) {
-    const edge = x === -7 || x === 7 || z === -10 || z === -3;
-    const door = z === -3 && Math.abs(x) <= 1;
-    plan.put(x, z, 0, edge && !door ? placed('timber_wall') : door && x === 0 ? placed('door', { open: true, rotation: 0 }) : null, 'wood_floor');
-  }
-  roofOver(plan, -7, 7, -10, -3, 1, 'shingle', 'x');
-  plan.obj(-5, -8, placed('shelf'));
-  plan.obj(5, -8, placed('standing_stone'));
-  plan.obj(0, -7, placed('table'));
+  buildQuestHouse(plan, QUEST_HOUSE_STYLE[pathId] ?? 'autumn', -7);
 
   for (let k = 0; k < 12; k++) {
     const angle = (k / 12) * Math.PI * 2;
-    plan.obj(Math.round(Math.cos(angle) * 6), Math.round(Math.sin(angle) * 6 + 3), placed('standing_stone'));
+    const x = Math.round(Math.cos(angle) * 6), z = Math.round(Math.sin(angle) * 6 + 3);
+    if (x === 0 && z < 0) continue; // keep the approach to the house and its stairs open
+    if (!plan.level(x, z, 0).obj) plan.obj(x, z, placed('standing_stone'));
   }
   for (const [x, z] of [[-9, 7], [-6, 8], [6, 8], [9, 7]]) plan.obj(x, z, placed('standing_stone'));
   return plan;
@@ -104,7 +99,7 @@ export function hermitageAtSpot(gen, spot, teacher) {
     pathId: teacher.pathId,
     teacherId: teacher.id,
     island: true,
-    cells: makePlan().cells,
+    cells: makePlan(teacher.pathId).cells,
   };
 }
 

@@ -1,21 +1,38 @@
 import { hash2 } from '../core/noise.js';
 import { LCELL } from './landmarks.js';
 import { RCELL } from './region-map.js';
+import { Plan } from './structures.js';
+import { buildQuestHouse } from './quest-houses.js';
 
-// Hesper's camp: one to a world, a lone tent and fire out in the wild where the story begins. Planned
-// from the seed when the world is made (or first loaded, for a world from before this) like a landmark
-// (cells of { obj, floor, roof, up } keyed "dx,dz" from the campfire), then kept in the save so it never
-// moves. The game plans it once, so that it can also keep clear of the great creatures.
+// The saved camp anchor is now the center of the ward. The fire has its own coordinates.
 export const STARTER_BIOMES = new Set(['meadow']);
 export const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine']);
-export const CAMP_RADIUS = 3; // its ground: seven by seven tiles around the fire
+export const CAMP_RADIUS = 9;
+export const CAMP_WARD_HEIGHT = 13;
 export const CAMP_CLEAR_OF_SETTLEMENTS = 140; // clear of 3× villages & castles
 export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;
-export const HESPER_SPOT = [1, 1]; // where Hesper stands, from the fire
+export const HESPER_SPOT = [1, 1]; // first stop on Hesper's circuit, from the totem
 const TRIES = 300; // per ease level
 
-const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
+const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
+
+/**
+ * Checks the same hemisphere drawn by the camp renderer in world coordinates.
+ * How: Normalizes distance by the ground radius and dome height.
+ * Why: Creature collision and protection use the visible ward boundary.
+ * Benefits: The ward covers the field and the roof without affecting travelers above it.
+ * @param {object|null} camp - Generated camp descriptor.
+ * @param {number} x - World X.
+ * @param {number} z - World Z.
+ * @param {number} [y] - World height, or omit to test the ground footprint.
+ * @returns {boolean} Whether the point is inside the ward.
+ */
+export function campWardContains(camp, x, z, y = camp?.h) {
+  if (!camp || y < camp.h - 0.1) return false;
+  const r = camp.radius;
+  return Math.hypot((x - camp.x - 0.5) / r, (z - camp.z - 0.5) / r, (y - camp.h) / CAMP_WARD_HEIGHT) <= 1;
+}
 
 /**
  * Checks whether `(x, z)` is friendly starting ground inside the **Level 1–35 Starter Country**
@@ -69,7 +86,7 @@ export function friendlyGround(gen, x, z, ease = 0, clear = () => true, near = (
 }
 
 // Dry ground level with the middle for `r` tiles around: its height to half a block, or null.
-function level(gen, x, z, r = CAMP_RADIUS + 1) {
+function level(gen, x, z, r = 4) {
   const here = gen.natural(x, z);
   if (here.water || here.lava || here.ice || here.land || here.frost > 0 || here.heat > 0) return null;
   for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r], [0, r], [-r, 0], [r, 0]]) {
@@ -91,18 +108,41 @@ export function landmarkNear(gen, x, z, r) {
   return false;
 }
 
-// The camp around a campfire at (x, z): a tent three tiles north of the fire, open to the south with
-// Hesper's bedroll inside, and a log seat either side of the fire.
+// Rebuild the house, ring, and furnishings at the saved anchor.
 function makeCamp(gen, x, z) {
   const h = level(gen, x, z) ?? Math.max(0, Math.round(gen.natural(x, z).h * 2) / 2);
-  const cells = new Map();
-  const put = (dx, dz, obj) => cells.set(dx + ',' + dz, { obj, floor: null, roof: null, up: null });
-  put(0, 0, fixed('campfire'));
-  put(0, -3, fixed('camp_tent'));
-  put(-2, 0, fixed('chair', { rotation: 0 }));
-  put(2, 0, fixed('chair', { rotation: 2 }));
+  const plan = new Plan();
+  const approach = new Map();
+  for (let dz = -CAMP_RADIUS; dz <= CAMP_RADIUS; dz++) for (let dx = -CAMP_RADIUS; dx <= CAMP_RADIUS; dx++) {
+    const r = Math.hypot(dx, dz);
+    if (r > CAMP_RADIUS) continue;
+    const entry = Math.abs(dx) <= 1 && dz >= 5;
+    const cabinPath = (dz === 5 && dx >= 0 && dx <= 4) || (dx === 4 && dz >= -4 && dz < 5);
+    if (r >= CAMP_RADIUS - 1 || r <= 1.5 || entry || cabinPath) plan.floor(dx, dz, 'dressed_stone');
+  }
+  buildQuestHouse(plan, 'camp', -4, true);
+  const south = gen.natural(x, z + CAMP_RADIUS + 3);
+  if (!south.water && !south.ice && !south.lava && south.h < h - 0.65) {
+    const landing = h - 0.75;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let i = 0; i <= 2; i++) {
+        const dz = CAMP_RADIUS + i;
+        approach.set(dx + ',' + dz, i < 2 ? landing : (landing + south.h) / 2);
+        plan.floor(dx, dz, 'dressed_stone');
+      }
+      plan.obj(dx, CAMP_RADIUS, placed('stone_steps', { rotation: 3 }));
+    }
+  }
+  plan.obj(0, 0, placed('ward_totem', { fixed: true }));
+  plan.obj(0, 3, placed('campfire', { fixed: true }));
+  for (const side of [-1, 1]) {
+    plan.obj(side * 2, 3, placed('chair', { rotation: side < 0 ? 0 : 2 }));
+    plan.obj(side * 3, 7, placed('lantern'));
+    for (const dz of [-3, -1, 1]) plan.obj(side * 6, dz, placed('planter', { rotation: side < 0 ? 2 : 0 }));
+  }
   return {
-    kind: 'camp', name: "Hesper's camp", x, z, h, radius: CAMP_RADIUS, cells,
+    kind: 'camp', name: "Hesper's camp", x, z, h, radius: CAMP_RADIUS, cells: plan.cells, approach,
+    fire: { x, z: z + 3 },
     hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },
   };
 }

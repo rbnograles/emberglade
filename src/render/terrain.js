@@ -38,6 +38,7 @@ const ARENA_RING = {
 // takes the colour of the tile's own ground.
 function blockColour(material) {
   if (material === 'earth' || material === 'turf') return EARTH;
+  if (MATERIALS[material].paint !== undefined) return rgb(MATERIALS[material].paint);
   const ore = MATERIALS[material].color;
   if (ore === undefined) return ROCKFACE;
   // ore: the stone it sits in, flecked half and half with its own colour
