@@ -12,6 +12,7 @@ import { Quests, bearing } from './quests.js';
 import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
+import { HiddenBeasts } from './hidden-beasts.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from './giants.js';
@@ -567,6 +568,7 @@ export class Game {
     this.guide = new Guide(this); // the job the player has asked to be shown the way on (not saved)
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
+    this.hiddenBeasts = new HiddenBeasts(this, save?.hiddenBeasts); // unmarked per-region Divine & Secret beasts (2–3 per region)
     // Hesper's camp: where the save kept it, else planned from the seed (clear of the great creatures)
     const spot = save?.camp;
     this.gen.setCamp(Number.isInteger(spot?.x) && Number.isInteger(spot?.z)
@@ -1044,7 +1046,7 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, starterOres: this.starterOres?.length ? this.starterOres : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), xpCarry: this.xpCarry, actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
+      territories: this.territories.toJSON(), hiddenBeasts: this.hiddenBeasts.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
       fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
       settlementLayoutVersion: SETTLEMENT_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
@@ -5832,6 +5834,7 @@ export class Game {
     this.world.newDay(this.day);
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
+    this.hiddenBeasts.newDay();
     this.twelve.newDay();
     this.disasters.newDay(reason); // after the territories: a creature going home from a disaster keeps its wounds a day
     this.raids.newDay(reason);
@@ -6171,7 +6174,8 @@ export class Game {
     if (e.keeper && e.hp <= 0) this.hearts.set(e.keeper, 'down'); // the keeper of a heart is down for good
     this.enemies.splice(i, 1);
     // a great creature gone: slain (back after its days), or gone home with its wounds
-    if (e.home) this.territories.gone(e);
+    if (e.home?.startsWith('hidden:')) this.hiddenBeasts.gone(e);
+    else if (e.home) this.territories.gone(e);
     if (e.disaster) this.disasters.gone(e);
     this.emit('enemygone', { x: e.x, z: e.z, kind: e.kind, slain: e.hp <= 0 }); // slain: it fell, not wandered off
   }
@@ -9060,6 +9064,7 @@ export class Game {
     this.dungeons.tick(dt);
     this.guide.tick(dt);
     this.territories.tick(dt);
+    this.hiddenBeasts.tick(dt);
     this.zones.tick(dt);
     this.disasters.tick(dt);
     this.raids.tick(dt);

@@ -163,8 +163,13 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
     const detail = restored
       ? `${k.name}'s hearth is restored.`
       : discovered
-        ? `${k.site}. Keeper boss ground.`
-        : 'A Keeper guards this boss ground. Approach to reveal it.';
+        ? `${k.site}. Bring matching tier tools and climate gear to challenge this Keeper.`
+        : 'A Keeper guards this boss ground. Approach on foot to reveal it.';
+    const facts = [
+      { label: 'Status', value: restored ? 'Restored ✓' : discovered ? 'Discovered' : 'Unexplored' },
+      { label: 'Type', value: 'Keeper Hearth' },
+      { label: 'Tier', value: k.tier ? k.tier.toUpperCase() : 'Boss' },
+    ];
     list.push({
       unknown: true,
       wx: site.x,
@@ -173,6 +178,7 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
       label,
       category: 'Boss Ground',
       detail,
+      facts,
       revealLabel: true,
       priority: false,
     });
@@ -190,8 +196,12 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
       : m.state === 'dormant'
         ? 'Dormant Seal stone. Finish the prologue to wake its guardian.'
         : revealed
-          ? 'Guardian of the Twelve Seals.'
-          : 'A Seal guardian waits in this region. Approach to reveal it.';
+          ? 'Guardian of the Twelve Seals. Defeat it to unseal the stone.'
+          : 'A Seal guardian waits in this region. Approach on foot to reveal it.';
+    const facts = [
+      { label: 'Status', value: taken ? 'Seal Taken ✓' : m.state === 'dormant' ? 'Dormant' : revealed ? 'Active' : 'Unexplored' },
+      { label: 'Type', value: 'Twelve Seal' },
+    ];
     list.push({
       unknown: true,
       wx: m.x,
@@ -200,6 +210,7 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
       label,
       category: 'Boss Ground',
       detail,
+      facts,
       revealLabel: true,
       priority: false,
     });
@@ -213,8 +224,13 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
     const color = seen ? (back ? '#8a8a8a' : '#c0392b') : '#a83b4a';
     const label = seen ? (back ? `${name} (returns day ${back})` : name) : 'Unknown Boss Ground';
     const detail = seen
-      ? (back ? `Boss defeated. Returns on day ${back}.` : 'Discovered boss arena. Approach to fight.')
-      : 'Unexplored boss ground in this region. Approach to uncover the boss.';
+      ? (back ? `Boss defeated. Returns on day ${back}.` : 'Discovered boss arena. Enter the pit to fight for rare drops.')
+      : 'Unexplored boss arena in this region. Approach on foot to reveal the boss.';
+    const facts = [
+      { label: 'Status', value: seen ? (back ? `Returns Day ${back}` : 'Active') : 'Unexplored' },
+      { label: 'Tier', value: seen ? (t.tier ? t.tier[0].toUpperCase() + t.tier.slice(1) : 'Legendary') : 'Legendary+' },
+      { label: 'Arena', value: t.sea ? 'Deep Sea' : 'Boss Pit' },
+    ];
     list.push({
       unknown: true,
       wx: t.x,
@@ -223,6 +239,7 @@ export function bossGroundMarks(game, { showFog = true, boxes = null, deadline =
       label,
       category: 'Boss Ground',
       detail,
+      facts,
       revealLabel: true,
       priority: false,
     });
@@ -322,6 +339,11 @@ export function formatMarkerInspection(hit, player, gen = null) {
     detail: m.detail || '',
     color: m.color,
   }));
+  const coords = `${Math.round(primary.wx)}, ${Math.round(primary.wz)}`;
+  const facts = [
+    ...(Array.isArray(primary.facts) ? primary.facts : []),
+    { label: 'Coords', value: coords },
+  ];
   return {
     title,
     category: primary.category || (primary.unknown ? 'Boss Ground' : 'Location'),
@@ -330,6 +352,8 @@ export function formatMarkerInspection(hit, player, gen = null) {
     detail: primary.detail || '',
     distanceText,
     regionText,
+    coords,
+    facts,
     wx: primary.wx,
     wz: primary.wz,
     customPinIndex: Number.isInteger(primary.customPinIndex) ? primary.customPinIndex : null,

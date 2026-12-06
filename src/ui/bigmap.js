@@ -971,6 +971,8 @@ export class BigMap {
     this.mcTitle.className = 'mc-title';
     this.mcMeta = document.createElement('div');
     this.mcMeta.className = 'mc-meta';
+    this.mcFacts = document.createElement('div');
+    this.mcFacts.className = 'mc-facts';
     this.mcDetail = document.createElement('p');
     this.mcDetail.className = 'mc-detail';
     this.mcList = document.createElement('ul');
@@ -1017,7 +1019,7 @@ export class BigMap {
     });
     this.mcActions.append(this.mcZoom, this.mcRemove);
     for (const type of ['pointerdown', 'pointerup', 'wheel', 'dblclick']) card.addEventListener(type, (e) => e.stopPropagation());
-    card.append(head, this.mcTitle, this.mcMeta, this.mcDetail, this.mcList, this.mcActions);
+    card.append(head, this.mcTitle, this.mcMeta, this.mcFacts, this.mcDetail, this.mcList, this.mcActions);
     return card;
   }
 
@@ -1073,6 +1075,22 @@ export class BigMap {
     this.mcCat.textContent = info.category;
     this.mcTitle.textContent = info.title;
     this.mcMeta.textContent = [info.regionText, info.distanceText].filter(Boolean).join(' · ');
+    this.mcFacts.replaceChildren();
+    if (info.facts?.length) {
+      this.mcFacts.hidden = false;
+      for (const f of info.facts) {
+        const chip = document.createElement('span');
+        chip.className = 'mc-fact';
+        const lbl = document.createElement('small');
+        lbl.textContent = f.label;
+        const val = document.createElement('b');
+        val.textContent = f.value;
+        chip.append(lbl, val);
+        this.mcFacts.append(chip);
+      }
+    } else {
+      this.mcFacts.hidden = true;
+    }
     this.mcDetail.textContent = info.detail;
     this.mcDetail.hidden = !info.detail;
     this.mcList.replaceChildren();
@@ -2074,14 +2092,22 @@ export class BigMap {
       for (const m of g.dungeons.marks(this.cx, this.cz, dReach)) {
         if (!canShowDungeonMark(g, m, this.showFog)) continue;
         if (m.kind === 'regional' && (Math.abs(m.x - this.cx) > rx + 40 || Math.abs(m.z - this.cz) > rz + 40)) continue;
+        const dg = g.dungeons.byKey(m.key);
+        const best = g.dungeons.bestFloor?.[m.key] ?? 0;
+        const clears = g.dungeons.clears?.[m.key] ?? 0;
         const detail = m.kind === 'calamity'
-          ? 'High-level Calamity Dungeon. Enter on foot to descend.'
+          ? 'High-level Calamity Dungeon. Enter on foot to descend cave floors and fight floor bosses.'
           : m.kind === 'uncharted'
-            ? 'Uncharted dungeon. Report it to the Adventurers\' Guild for a bonus.'
-            : 'Walkable 3D dungeon. Enter on foot to delve and mine rare ores.';
+            ? 'Uncharted dungeon. Report it to the Adventurers\' Guild for a discovery bonus.'
+            : 'Walkable 3D cave dungeon. Descend floors to mine silver/gold ore and claim exclusive weapons.';
+        const facts = [
+          ...(dg ? [{ label: 'Floors', value: `${dg.totalFloors}F` }, { label: 'Entry', value: `Lv ${dg.minLevel ?? 1}+` }] : []),
+          { label: 'Progress', value: clears > 0 ? `Cleared ×${clears}` : best > 0 ? `Floor ${best}` : 'Not entered' },
+        ];
         this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority, {
           category: m.kind === 'calamity' ? 'Calamity Dungeon' : 'Dungeon',
           detail,
+          facts,
           revealLabel: true,
         });
       }
@@ -2091,9 +2117,14 @@ export class BigMap {
       const rx = this.width / (2 * this.scale), rz = this.height / (2 * this.scale);
       for (const m of g.worldStory.mapMarks(this.scale, this.cx, this.cz, rx, rz)) {
         if (!canShowWorldStoryMark(g, m, this.showFog)) continue;
+        const isFort = m.kind === 'fortress';
+        const liberated = isFort && g.worldStory.liberated.has(m.key);
         this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority, {
-          category: m.kind === 'fortress' ? 'Fortress' : 'Story Quest',
-          detail: m.kind === 'fortress' ? 'Enemy fortress. Defeat the garrison to liberate it.' : 'World story objective.',
+          category: isFort ? 'Raid Fortress' : 'Story Quest',
+          detail: isFort
+            ? (liberated ? 'Fortress liberated. Garrison cleared.' : 'Enemy fortress. Defeat the garrison and Warlord Captain to claim the banner.')
+            : 'Active World Chronicles objective.',
+          facts: isFort ? [{ label: 'Status', value: liberated ? 'Liberated ✓' : 'Hostile' }] : [{ label: 'Status', value: m.tracked ? 'Tracked' : 'Open' }],
           revealLabel: true,
         });
       }
@@ -2172,9 +2203,21 @@ export class BigMap {
       for (const lm of marks) {
         if (!isSpotExplored(g, lm.x, lm.z, this.showFog)) continue;
         const restored = g.gen.restored.has(lm.key);
+        const lmInfo = {
+          wreck: ['Shipwreck', 'Beached shipwreck along the coast. Search the hull for salvage and chests.'],
+          lighthouse: ['Lighthouse', 'Coastal stone beacon with a safe keeper\'s bed and treasure chest at the top.'],
+          ruin: [restored ? 'Restored House' : 'Ruined House', restored ? 'Restored shelter with a lit hearth and safe rest.' : 'Ruined stone house. Repair it to build a safe hearth and clear nearby fog.'],
+          cottage: ['Cottage', 'Lone woodland cottage offering shelter and supplies.'],
+          pier: ['Pier', 'Wooden sea dock. Good spot to launch a boat or fish.'],
+          port: ['Harbour Port', 'Coastal dock with a slipway for boats and ships.'],
+        }[lm.kind] ?? ['Landmark', 'Discovered world landmark.'];
         this.marker(lm.x, lm.z, '#5fd0c4', restored ? lm.name.replace(/ Ruin$/, ' House') : lm.name, false, false, {
           category: 'Landmark',
-          detail: restored ? 'Restored landmark.' : 'Discovered world landmark.',
+          detail: lmInfo[1],
+          facts: [
+            { label: 'Type', value: lmInfo[0] },
+            { label: 'Status', value: restored ? 'Restored ✓' : 'Discovered' },
+          ],
           revealLabel: true,
         });
       }

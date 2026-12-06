@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game, EXPLORE_CELL } from '../src/game/game.js';
 import { MAX_BOSSES_PER_REGION, MAX_SEA_BOSSES_PER_REGION, MIN_BOSS_SPREAD } from '../src/game/territories.js';
+import { MAX_HIDDEN_BEASTS_PER_REGION, HIDDEN_BEAST_SPREAD } from '../src/game/hidden-beasts.js';
 import { MAX_RAIDS_PER_REGION } from '../src/world/fortresses.js';
 import { MAX_DUNGEONS_PER_REGION } from '../src/world/dungeons.js';
 import {
@@ -190,5 +191,38 @@ describe('gradual map marker discovery', () => {
     for (const [rid, count] of fortByRid) {
       expect(count, `region ${rid} fortresses`).toBeLessThanOrEqual(MAX_RAIDS_PER_REGION);
     }
+  });
+
+  it('scatters 2-3 unmarked Divine and Secret beasts per land region (allowing high-level beasts in low-tier regions)', () => {
+    const g = new Game(null, { seed: 7, mode: 'story' });
+    const startRid = g.gen.regionAt(g.player.x, g.player.z).rid;
+    const spots = g.hiddenBeasts.regionSpots(startRid);
+    expect(spots.length).toBeGreaterThanOrEqual(1);
+    expect(spots.length).toBeLessThanOrEqual(MAX_HIDDEN_BEASTS_PER_REGION);
+
+    for (let i = 0; i < spots.length; i++) {
+      expect(['divine', 'secret']).toContain(spots[i].tier);
+      for (let j = i + 1; j < spots.length; j++) {
+        expect(Math.hypot(spots[i].x - spots[j].x, spots[i].z - spots[j].z)).toBeGreaterThanOrEqual(HIDDEN_BEAST_SPREAD);
+      }
+    }
+
+    // Hidden Divine/Secret beasts are NEVER marked on BigMap boss grounds
+    const bossMarks = bossGroundMarks(g, { showFog: true }).list;
+    for (const s of spots) {
+      expect(bossMarks.some((m) => Math.hypot(m.wx - s.x, m.wz - s.z) < 2)).toBe(false);
+    }
+
+    // Approaching a hidden beast wakes it at its natural level
+    const target = spots[0];
+    g.player.x = target.x + 10;
+    g.player.z = target.z;
+    g.player.y = g.ground(g.player.x, g.player.z);
+    g.hiddenBeasts.wait = 0;
+    g.hiddenBeasts.tick(1);
+    const spawned = g.enemies.find((e) => e.home === `hidden:${target.key}`);
+    expect(spawned).toBeDefined();
+    expect(spawned.kind).toBe(target.kind);
+    expect(spawned.level).toBe(target.level);
   });
 });
