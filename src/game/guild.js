@@ -242,6 +242,9 @@ export class Guild {
     this.merit = 0;
     this.mythicMerit = 0;
     g.gainXp(q.xp);
+    if (rankIndex(next) >= rankIndex('D') && g.progress?.unlockFearAura?.()) {
+      g.toast('Fear Aura unlocked! Lesser creatures now fear your presence.');
+    }
     if (next === TOP_RANK) {
       for (const art of EX_ARTS) g.progress.toBar(art.id); // the EX arts that are cast go on free keys
       g.healPlayer(g.maxHealth, 'EX-rank promotion'); // Sovereign has just doubled both; trials may suppress healing
@@ -425,6 +428,9 @@ export class Guild {
     else if (rankPos >= rankIndex('D')) g.give('rune_vellum', 1);
     if (isMythic) g.give('mythic_relic', 1);
     g.gainXp(q.xp);
+    if (rankIndex(next) >= rankIndex('D') && g.progress?.unlockFearAura?.()) {
+      g.toast('Fear Aura unlocked! Lesser creatures now fear your presence.');
+    }
     const notes = [];
     if (merit) notes.push(`+${merit} toward rank ${this.next ?? this.rank}`);
     if (mythic) notes.push(`+1 Mythical quest (${this.mythicMerit}/${RANK[this.next].mythicQuests})`);

@@ -22,6 +22,7 @@
  */
 import { LORE, COMMON_TIERS, TIER_NAMES } from './mythics.js';
 import { QUEST_UNLOCK_RULES, isQuestUnlocked } from './unlocks.js';
+import { prdChance } from './enhance.js';
 
 export { QUEST_UNLOCK_RULES };
 
@@ -421,9 +422,10 @@ export const isWeaponItem = (def) => !!(def && (def.weapon || def.ranged || def.
  * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
  * @param {Iterable<string>|null} [ownedIds=null] - Weapon ids already owned or discovered.
  * @param {() => number} [rng=Math.random] - Uniform random number generator in `[0, 1)`.
+ * @param {number} [failCount=0] - Consecutive failed weapon rolls for PRD pity scaling.
  * @returns {string|null} Dropped weapon item ID, or `null` if no weapon dropped.
  */
-export function rollCreatureWeaponDrop(kind, ownedIds = null, rng = Math.random) {
+export function rollCreatureWeaponDrop(kind, ownedIds = null, rng = Math.random, failCount = 0) {
   const table = CREATURE_WEAPON_DROPS[kind];
   if (!table?.length) return null;
   const owned = ownedIds ? new Set(ownedIds) : null;
@@ -432,7 +434,8 @@ export function rollCreatureWeaponDrop(kind, ownedIds = null, rng = Math.random)
     ? [...table.filter(([id]) => !owned.has(id)), ...table.filter(([id]) => owned.has(id))]
     : table;
   for (const [id, chance] of ordered) {
-    if (chance >= 1 || rng() < chance) return id;
+    const effective = prdChance(chance, failCount, 0.05, 3);
+    if (effective >= 1 || rng() < effective) return id;
   }
   return null;
 }

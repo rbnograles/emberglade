@@ -94,7 +94,8 @@ Core RPG panels and lore notes open step by step so Level 1 stays focused on bas
 | --- | --- | --- |
 | **Level 1** | Field Guide, basic survival, Hesper's Prologue, 33 Guided Goals | None yet |
 | **Level 3** (or Prologue done) | **Your Chronicle (`J`)** | `lore` (6 starter notes), `world`, `creatures`, `items` |
-| **Level 5** | **Skill Tree (`K`)**, active skills, Fear Aura (100 tiles) | `skills` |
+| **Level 5** | **Skill Tree (`K`)**, active skills | `skills` |
+| **Guild Rank D** (or quest unlock) | **Fear Aura** (100 tiles) | — |
 | **Level 7** (or bounty/kill/Prologue done) | **Mercenaries & Bounties** bar and Guild notes | — |
 | **Level 8** (or mount/vehicle found) | Mount and vehicle tracking | `vehicles` |
 | **Prologue done** (or **Level 15**) | **World Chronicles**, **Creature Breakouts**, **The Twelve** | `worldstory`, `seals` |

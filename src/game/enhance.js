@@ -154,3 +154,43 @@ export const LOOT = {
   frostprowler: [['rimeglass', 1, 1], ['hide', 1, 1, 0.6], ['frost_heart', 1, 1, 0.45]],
   kilncrab: [['emberglass', 1, 1], ['coal', 1, 2, 0.6], ['ember_heart', 1, 1, 0.45]],
 };
+
+/**
+ * Applies asymptotic diminishing returns to raw loot/magic-find bonuses.
+ *
+ * How: Computes `(halfPoint * raw) / (halfPoint + raw)` for `raw > 0`.
+ * Why: Prevents stacked loot modifiers (`mod('loot')`) from reaching 100% double-drop saturation.
+ * Benefits:
+ * - Industry-standard diminishing-return curve that keeps drop rates balanced at endgame.
+ *
+ * @param {number} rawBonus - Raw additive loot modifier (e.g. `0.5` for `+50%`).
+ * @param {number} [halfPoint=1.0] - Value at which effective bonus reaches 50% of `halfPoint`.
+ * @returns {number} Bounded effective bonus in `[0, halfPoint)`.
+ */
+export function effectiveLootBonus(rawBonus, halfPoint = 1.0) {
+  if (!(rawBonus > 0) || !(halfPoint > 0)) return 0;
+  return (halfPoint * rawBonus) / (halfPoint + rawBonus);
+}
+
+/**
+ * Computes a Pseudo-Random Distribution (PRD) + hard-pity adjusted drop probability.
+ *
+ * How: Returns `Math.min(1, baseChance + step * Math.max(0, failCount - threshold))` when
+ * `baseChance < 1`.
+ * Why: Eliminates frustrating dry streaks on rare armor and weapon drops without raising the
+ * initial base drop rate.
+ * Benefits:
+ * - Pure, deterministic formula directly testable in Vitest.
+ *
+ * @param {number} baseChance - Base drop probability in `(0, 1]`.
+ * @param {number} [failCount=0] - Consecutive failed rolls since the last drop.
+ * @param {number} [step=0.05] - Probability added per failed roll past `threshold`.
+ * @param {number} [threshold=3] - Number of misses before pity scaling activates.
+ * @returns {number} Adjusted probability in `[0, 1]`.
+ */
+export function prdChance(baseChance, failCount = 0, step = 0.05, threshold = 3) {
+  if (baseChance >= 1) return 1;
+  if (!(baseChance > 0)) return 0;
+  const extra = step * Math.max(0, failCount - threshold);
+  return Math.min(1, baseChance + extra);
+}

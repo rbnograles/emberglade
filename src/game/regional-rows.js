@@ -11,7 +11,7 @@ export const REGIONAL_ROWS = [
   // ---- Common: the everyday monsters of every country ----
   ['burrowmite', 'Burrow mite', 'common', 'meadow', 6, 24, 2.6, 1.5, 0.95, 'heavy', 'swift', 0xb08a5a, '', [['hide', 1, 1], ['fiber', 1, 3], ['coin', 1, 3]],
     'Small and quick, and it comes up from underfoot', 'A digger the size of a dog that pops out of the turf to nip at ankles, then pops back in.'],
-  ['petalhopper', 'Petal hopper', 'common', 'blossom', 45, 26, 2.8, 1.6, 1.0, 'frost', 'venom', 0xe89ac0, '', [['flower', 1, 3], ['hide', 1, 1], ['coin', 2, 4]],
+  ['petalhopper', 'Petal hopper', 'common', 'blossom', 45, 26, 2.8, 1.6, 1.0, 'frost', 'venom', 0xe89ac0, '', [['fiber', 2, 3], ['hide', 1, 1], ['coin', 2, 4]],
     'Leaps farther than you would think', 'A pink frog as big as a lamb that sits among the fallen petals and looks exactly like them, until it jumps.'],
   ['mulchgrub', 'Mulch grub', 'common', 'autumn', 106, 30, 1.8, 1.7, 1.1, 'ember', 'heavy', 0x8a6a3a, '', [['seeds', 1, 3], ['fiber', 1, 2], ['coin', 2, 4]],
     'Soft, but there is a lot of it', 'A fat grub that eats its way through the fallen leaves, and through anything lying on them.'],
@@ -27,7 +27,7 @@ export const REGIONAL_ROWS = [
     'Quick and slippery in the drifts', 'A long white weasel that tunnels under the snow. You see the snow move before you see it.'],
 
   // ---- Uncommon: met most days, if you are looking ----
-  ['cloverstag', 'Clover stag', 'uncommon', 'meadow', 13, 32, 2.8, 2.0, 1.35, 'venom', 'swift', 0x6f9a4a, '', [['hide', 1, 2], ['raw_meat', 1, 2], ['flower', 1, 2], ['coin', 3, 6]],
+  ['cloverstag', 'Clover stag', 'uncommon', 'meadow', 13, 32, 2.8, 2.0, 1.35, 'venom', 'swift', 0x6f9a4a, '', [['hide', 1, 2], ['raw_meat', 2, 3], ['coin', 3, 6]],
     'Charges with a crown of clover', 'A green-coated stag whose antlers have leaves on them in spring. It does not share its meadow.'],
   ['hollowowl', 'Hollow owl', 'uncommon', 'autumn', 118, 30, 2.6, 2.1, 1.3, 'heavy', 'gloom', 0x9a6a3a, 'ranged fly', [['feather', 2, 4], ['coin', 3, 6]],
     'Flies, and throws its feathers like darts', 'An owl the colour of dead leaves that nests in the hollow oaks. Its eyes catch the light of a lantern a long way off.'],
@@ -63,7 +63,7 @@ export const REGIONAL_ROWS = [
     'Spits molten rock', 'The cinder newt\'s great-grandmother, as long as a boat, who swims in the lava and spits it at whoever disturbs her.'],
 
   // ---- Unique: one of a kind, and the country knows it ----
-  ['thorndryad', 'Thorn dryad', 'unique', 'blossom', 77, 54, 2.4, 3.1, 2.0, 'ember', 'venom', 0x4a8a4a, 'ranged', [['wood', 4, 6], ['flower', 3, 5], ['crystal', 1, 2], ['coin', 10, 16]],
+  ['thorndryad', 'Thorn dryad', 'unique', 'blossom', 77, 54, 2.4, 3.1, 2.0, 'ember', 'venom', 0x4a8a4a, 'ranged', [['wood', 4, 6], ['silk_thread', 1, 2], ['crystal', 1, 2], ['rune_vellum', 1, 1, 0.4], ['coin', 10, 16]],
     'Throws thorns, and roots grab at your feet', 'A woman of green wood with roses in her hair. She tends the grove, and you are a weed.'],
   ['hollowelk', 'Hollow elk', 'unique', 'autumn', 141, 58, 2.9, 3.2, 2.2, 'ember', 'gloom', 0x3a2a24, '', [['hide', 2, 3], ['bone', 2, 3], ['pumpkin', 1, 2], ['coin', 12, 18]],
     'A charging elk with a lantern in its ribs', 'An elk with a hollow chest and a candle burning where its heart should be. It goes where the light tells it.'],
@@ -83,7 +83,7 @@ export const REGIONAL_ROWS = [
   // ---- Divine: holy creatures that walk only by day, and seldom ----
   ['dawnhart', 'Dawnhart', 'divine', 'meadow', 30, 70, 3.1, 3.6, 2.2, 'gloom', 'ember', 0xf4efe2, 'ranged', [['crystal', 2, 3], ['hide', 2, 3], ['gold_ore', 1, 2], ['coin', 18, 26]],
     'Swift, and its antlers throw holy fire', 'A white stag with antlers of gold, seen only in the first hour of the day. Shepherds say the sun rises because it asks.'],
-  ['petalseraph', 'Petal seraph', 'divine', 'blossom', 86, 68, 3.0, 3.6, 2.2, 'gloom', 'venom', 0xfff0f6, 'ranged fly', [['feather', 4, 6], ['flower', 6, 9], ['gold_ore', 1, 2], ['coin', 18, 26]],
+  ['petalseraph', 'Petal seraph', 'divine', 'blossom', 86, 68, 3.0, 3.6, 2.2, 'gloom', 'venom', 0xfff0f6, 'ranged fly', [['feather', 4, 6], ['gale_feather', 2, 3], ['gold_ore', 1, 2], ['rune_vellum', 1, 2], ['coin', 18, 26]],
     'Flies, and showers stinging petals', 'A great white bird with six wings of blossom, that sings over the grove at noon. The trees bloom wherever it lands.'],
   ['ambersentinel', 'Amber sentinel', 'divine', 'autumn', 150, 76, 2.0, 3.8, 2.4, 'gloom', 'heavy', 0xe0a040, '', [['gold_ore', 2, 3], ['crystal', 2, 3], ['wood', 4, 6], ['coin', 20, 28]],
     'A body of amber that turns most blades', 'A giant of clear gold amber with a whole oak leaf caught in its chest. It keeps the woods for someone who never came back.'],

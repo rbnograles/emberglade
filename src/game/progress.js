@@ -39,8 +39,8 @@ export const STAT_CAP = 300; // the most any one stat holds before Limit break
  * - Makes early combat and hunting meaningfully rewarding compared to raw stick gathering.
  */
 const XP = [
-  ['keeper:restore', 180], ['keeper:found', 40], ['hoard', 45], ['goal', 6], ['kill', 12], ['dig', 1], ['sleep', 8], ['hunt', 6],
-  ['craft:', 2], ['enhance', 12], ['trade', 2], ['plant', 2], ['place:', 2], ['collect:', 1], ['water', 1],
+  ['keeper:restore', 120], ['keeper:found', 25], ['hoard', 25], ['goal', 4], ['kill', 12], ['dig', 0], ['sleep', 4], ['hunt', 4],
+  ['craft:', 0], ['enhance', 8], ['trade', 0], ['plant', 0], ['place:', 0], ['collect:', 0], ['water', 0],
 ];
 export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?? 0;
 
@@ -58,7 +58,7 @@ export const GREAT_KILL_XP = 3;
 export const flatXpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
 
 // Target same-level regular kills per level, rising smoothly from early game through level 1000.
-export const KILLS_AT_1 = 2.2, KILLS_AT_100 = 14, KILLS_AT_TOP = 36;
+export const KILLS_AT_1 = 4.5, KILLS_AT_100 = 16, KILLS_AT_TOP = 36;
 
 /**
  * Computes the target number of same-level regular mob kills required for a level-up.
@@ -96,7 +96,7 @@ export const killsPerLevel = (level) => {
  * @returns {number} XP needed to reach the next level.
  */
 export const xpToNext = (level) => {
-  if (level <= 1) return 30;
+  if (level <= 1) return 45;
   const step = level < 10 ? 5 : 10;
   const byKills = Math.round((LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)) / step) * step;
   return Math.max(flatXpToNext(level), byKills);
@@ -138,6 +138,11 @@ export class Progress {
     // permanent bonus stat & skill points earned from Progression Questlines
     this.questStatPoints = Math.max(0, Math.floor(saved.questStatPoints ?? 0));
     this.questSkillPoints = Math.max(0, Math.floor(saved.questSkillPoints ?? 0));
+    this.fearAuraUnlocked = !!saved.fearAuraUnlocked;
+    this.pity = {
+      weapon: Math.max(0, Math.floor(saved.pity?.weapon ?? 0)),
+      armor: saved.pity?.armor && typeof saved.pity.armor === 'object' ? { ...saved.pity.armor } : {},
+    };
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
     // the skill bar: the actives on its nine keys (a save from before has six, and the rest start empty)
     this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
@@ -150,8 +155,25 @@ export class Progress {
     return {
       level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks),
       bonus: this.bonus, questStatPoints: this.questStatPoints, questSkillPoints: this.questSkillPoints,
+      fearAuraUnlocked: this.fearAuraUnlocked, pity: this.pity,
       questArts: [...this.questArts], unlockedInvocations: [...this.unlockedInvocations], hakiMastery: this.hakiMastery, bar: this.bar,
     };
+  }
+
+  /**
+   * Unlocks the passive Fear Aura after completing its qualifying combat quest.
+   *
+   * How: Sets `this.fearAuraUnlocked = true` idempotently and returns `true` only on the first unlock.
+   * Why: Prevents low-level monsters from vanishing on Day 2 before the player earns presence deterrence.
+   * Benefits:
+   * - Persists cleanly via `toJSON()` across local and cloud saves.
+   *
+   * @returns {boolean} True if Fear Aura was newly unlocked.
+   */
+  unlockFearAura() {
+    if (this.fearAuraUnlocked) return false;
+    this.fearAuraUnlocked = true;
+    return true;
   }
 
   // ---- the tree ----

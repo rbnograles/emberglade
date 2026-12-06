@@ -29,7 +29,7 @@ const ROWS = [
     'Keeps away and throws fox-fire', 'A fox of nine tails and many more years. It would rather trick you than bite you.'],
   ['peryton', 'Peryton', 'blossom', 48, 3, 3, 1.2, 'venom', 'swift', 0x7fb8a8, '', [['feather', 3, 5], ['hide', 2, 2], ['coin', 6, 10]],
     'Charges antlers-first, and hits hard', 'A stag with the wings of a great bird. It casts the shadow of a man, and nobody knows why.'],
-  ['bloomwyrm', 'Bloom wyrm', 'blossom', 56, 2.2, 3.5, 1.15, 'ember', 'venom', 0xe274a2, 'ranged', [['flower', 4, 8], ['venom_sac', 1, 2], ['coin', 8, 12]],
+  ['bloomwyrm', 'Bloom wyrm', 'blossom', 56, 2.2, 3.5, 1.15, 'ember', 'venom', 0xe274a2, 'ranged', [['silk_thread', 2, 4], ['venom_sac', 2, 3], ['coin', 8, 12]],
     'Spits pollen that stings like nettles', 'A small dragon that sleeps among the petals and has taken their colour.'],
   // ---- Pine Forest ----
   ['troll', 'Troll', 'pine', 80, 1.5, 4.5, 1.55, 'ember', 'heavy', 0x5f7a5a, '', [['stone', 4, 8], ['bone', 2, 4], ['coin', 10, 14]],
@@ -349,10 +349,14 @@ function enrichEssenceDrops(table, specs) {
     if (FROST.has(id)) add('frost_heart', 1, spec?.twelve ? 3 : 2, spec?.twelve ? 1 : 0.75);
     if (WIND.has(id)) add('gale_feather', 1, spec?.twelve || spec?.tier === 'abomination' ? 3 : 2, spec?.twelve ? 1 : 0.7);
     if (SILK.has(id)) add('silk_thread', 1, spec?.tier === 'legendary' ? 3 : 2, 0.8);
-    if (spec?.tier === 'unique' || spec?.tier === 'legendary') add('rune_vellum', 1, 1, spec.tier === 'legendary' ? 0.55 : 0.35);
+    if (spec?.tier === 'unique' || spec?.tier === 'legendary') add('rune_vellum', 1, spec.tier === 'legendary' ? 2 : 1, spec.tier === 'legendary' ? 0.75 : 0.45);
     if (spec?.twelve || spec?.tier === 'abomination' || spec?.tier === 'absolute') {
-      add('astral_thread', spec.tier === 'absolute' ? 3 : 1, spec.tier === 'absolute' ? 5 : 2, 1);
-      add('rune_vellum', 1, 2, 0.85);
+      add('astral_thread', spec.tier === 'absolute' ? 4 : 2, spec.tier === 'absolute' ? 6 : 3, 1);
+      add('rune_vellum', 2, spec.tier === 'absolute' ? 3 : 2, 1);
+      add('mythic_relic', spec.tier === 'absolute' ? 2 : 1, spec.tier === 'absolute' ? 2 : 1, 1);
+      if (spec.tier === 'absolute') add('starmetal_bar', 2, 3, 1);
+      else if (spec.tier === 'abomination') add('starmetal_ore', 1, 3, 0.85);
+      else if (['kraken', 'jotun', 'mammoth', 'cerberus', 'dragon'].includes(id)) add('starmetal_ore', 1, 2, 0.6);
     }
   }
 }
@@ -409,7 +413,7 @@ const DENIZEN_ROWS = [
   // ---- Unique: roaming region denizens (scaled to their region's entry/mid band) ----
   ['thornback', 'Thornback boar', 'meadow', 20, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
     'Charges, and its back is a hedge of thorns', 'A boar grown as big as a haycart, with brambles rooted in its bristles. The meadow paths bend round its wallows.'],
-  ['moonmoth', 'Moonmoth', 'blossom', 50, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
+  ['moonmoth', 'Moonmoth', 'blossom', 50, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['silk_thread', 2, 4], ['crystal', 1, 2], ['rune_vellum', 1, 1, 0.5], ['coin', 12, 18]],
     'Flutters out of reach and showers stinging dust', 'A moth with wings like two lanterns, that comes out to the blossom whatever the hour. The dust off its wings burns.'],
   ['strawwight', 'Strawwight', 'autumn', 105, 60, 2.4, 3.5, 2.2, 'ember', 'venom', 0xd9b46a, '', [['wheat', 4, 8], ['pumpkin', 1, 2], ['fiber', 4, 6], ['coin', 14, 20]],
     'Never tires, never bleeds, and swings a pitchfork', 'A scarecrow that grew tired of standing. It walks the edge of the woods looking for a field to guard.'],
@@ -424,7 +428,7 @@ const DENIZEN_ROWS = [
   // ---- Legendary: territory denizens (capped below their region's Twelve guardian) ----
   ['stormmare', 'Stormmare', 'meadow', 32, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
     'Outruns a horse and throws lightning', 'A winged mare the colour of a thunderhead, with a single horn that crackles. The grass lies flat where she has run.'],
-  ['qilin', 'Qilin', 'blossom', 88, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
+  ['qilin', 'Qilin', 'blossom', 88, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['gold_ore', 2, 3], ['astral_thread', 1, 1, 0.4], ['coin', 30, 40]],
     'Scaled, swift, and it throws spirit-fire', 'A scaled stag with a golden mane that walks without bending the grass. It is said to come only in a good age. It does not seem pleased about it.'],
   ['harvestwraith', 'Harvest wraith', 'autumn', 150, 55, 2.6, 4, 3.1, 'ember', 'gloom', 0x6a4a2a, 'ranged', [['pumpkin', 2, 4], ['gloom_shard', 3, 5], ['gold_ore', 2, 3], ['coin', 32, 44]],
     'Throws burning seeds from a distance', 'A robed thing with a lantern for a head, that comes when the leaves lie thickest. Whatever it gathers is not wheat.'],

@@ -129,6 +129,7 @@ export function cowedBy(kind, playerLevel, opts = {}) {
   const spec = ENEMY_KINDS[kind];
   if (!spec || isGreat(spec.tier)) return false;
   if (opts.repelRare && isRareOrBelow(spec.tier)) return true;
+  if (opts.fearUnlocked === false) return false;
   if (playerLevel < FEAR_AWAKEN) return false;
   const lv = opts.enemyLevel ?? kindLevel(kind);
   if (isRareOrBelow(spec.tier) && playerLevel >= 20 && lv >= playerLevel - NEAR_LEVEL_BAND) return false;
@@ -281,8 +282,22 @@ export class FearAura {
   /** @returns {number} The player's current level. */
   get level() { return this.game.progress?.level ?? 1; }
 
-  /** @returns {boolean} Whether the aura is awake at the player's level or via a Rare-repel perk. */
-  get awake() { return this.level >= FEAR_AWAKEN || this.repelsRare(); }
+  /**
+   * Whether the player has unlocked passive Fear Aura via a qualifying quest.
+   *
+   * How: Checks `game.progress.fearAuraUnlocked` (or `dev` / `arenaMode` overrides).
+   * Why: Keeps early-game combat active until the player earns Fear Aura through a quest.
+   * Benefits:
+   * - Prevents weak monsters from fleeing or failing to spawn on Day 1–2.
+   *
+   * @returns {boolean} True when passive Fear Aura is unlocked.
+   */
+  get questUnlocked() {
+    return !!(this.game?.progress?.fearAuraUnlocked || this.game?.dev || this.game?.arenaMode);
+  }
+
+  /** @returns {boolean} Whether the aura is awake at the player's level (when quest-unlocked) or via a Rare-repel perk. */
+  get awake() { return (this.questUnlocked && this.level >= FEAR_AWAKEN) || this.repelsRare(); }
 
   /**
    * Lists active Rare-and-below monster repel sources across equipped Titles, complete Armor Sets,
@@ -346,7 +361,7 @@ export class FearAura {
     const lv = this.level;
     const sources = this.repelSources();
     const repel = sources.length > 0;
-    if (lv < FEAR_AWAKEN && !repel) {
+    if (!(this.questUnlocked && lv >= FEAR_AWAKEN) && !repel) {
       return { active: false, tier: 'none', color: 0x000000, accent: 0x000000, intensity: 0, repelsRare: false, sources };
     }
     if (lv >= 300 || (repel && lv >= 150)) {
@@ -390,7 +405,7 @@ export class FearAura {
   isCowed(e) {
     if (!e || e.hp <= 0 || !this.awake || !this.game.rules?.enemies) return false;
     if (exemptFromFear(e) || e.defiant || !this.within(e.x, e.z)) return false;
-    return cowedBy(e.kind, this.level, { enemyLevel: enemyLevel(e), repelRare: this.repelsRare() });
+    return cowedBy(e.kind, this.level, { enemyLevel: enemyLevel(e), repelRare: this.repelsRare(), fearUnlocked: this.questUnlocked });
   }
 
   /**
@@ -407,7 +422,8 @@ export class FearAura {
    * @returns {{ ok: boolean, defiant: boolean }} Whether to spawn, and whether it comes defiant.
    */
   allowSpawn(kind, x, z, level = null) {
-    const opts = { enemyLevel: level ?? kindLevel(kind), repelRare: this.repelsRare() };
+    if (!this.awake) return { ok: true, defiant: false };
+    const opts = { enemyLevel: level ?? kindLevel(kind), repelRare: this.repelsRare(), fearUnlocked: this.questUnlocked };
     if (!this.within(x, z) || !cowedBy(kind, this.level, opts)) return { ok: true, defiant: false };
     if (mayDefy(kind) && this.roll() < defyChance(kind, this.level)) return { ok: true, defiant: true };
     return { ok: false, defiant: false };
@@ -457,7 +473,7 @@ export class FearAura {
     const repelRare = this.repelsRare();
     for (const e of this.game.enemies) {
       if (e.hp <= 0 || exemptFromFear(e) || !this.within(e.x, e.z)) continue;
-      if (!e.defiant && !cowedBy(e.kind, lv, { enemyLevel: enemyLevel(e), repelRare })) continue;
+      if (!e.defiant && !cowedBy(e.kind, lv, { enemyLevel: enemyLevel(e), repelRare, fearUnlocked: this.questUnlocked })) continue;
       if (!e.defiant && !e.defyRolled && mayDefy(e.kind)) {
         e.defyRolled = true;
         if (this.roll() < defyChance(e.kind, lv)) this.defy(e);
@@ -492,7 +508,7 @@ export class FearAura {
    * @param {number} before - The level before.
    */
   levelled(level, before) {
-    if (before < FEAR_AWAKEN && level >= FEAR_AWAKEN) {
+    if (this.questUnlocked && before < FEAR_AWAKEN && level >= FEAR_AWAKEN) {
       this.game.herald?.(`Your presence has grown. Lesser creatures now fear you within ${FEAR_RADIUS} tiles.`);
     }
   }
