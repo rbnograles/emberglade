@@ -83,7 +83,7 @@ export const REGIONAL_ROWS = [
   // ---- Divine: holy creatures that walk only by day, and seldom ----
   ['dawnhart', 'Dawnhart', 'divine', 'meadow', 30, 70, 3.1, 3.6, 2.2, 'gloom', 'ember', 0xf4efe2, 'ranged', [['crystal', 2, 3], ['hide', 2, 3], ['gold_ore', 1, 2], ['coin', 18, 26]],
     'Swift, and its antlers throw holy fire', 'A white stag with antlers of gold, seen only in the first hour of the day. Shepherds say the sun rises because it asks.'],
-  ['petalseraph', 'Petal seraph', 'divine', 'blossom', 86, 68, 3.0, 3.6, 2.2, 'gloom', 'venom', 0xfff0f6, 'ranged fly', [['feather', 4, 6], ['gale_feather', 2, 3], ['gold_ore', 1, 2], ['rune_vellum', 1, 2], ['coin', 18, 26]],
+  ['petalseraph', 'Petal seraph', 'divine', 'blossom', 86, 68, 3.0, 3.6, 2.2, 'gloom', 'venom', 0xfff0f6, 'ranged fly', [['feather', 4, 6], ['gale_feather', 2, 3], ['gold_ore', 1, 2], ['coin', 18, 26]],
     'Flies, and showers stinging petals', 'A great white bird with six wings of blossom, that sings over the grove at noon. The trees bloom wherever it lands.'],
   ['ambersentinel', 'Amber sentinel', 'divine', 'autumn', 150, 76, 2.0, 3.8, 2.4, 'gloom', 'heavy', 0xe0a040, '', [['gold_ore', 2, 3], ['crystal', 2, 3], ['wood', 4, 6], ['coin', 20, 28]],
     'A body of amber that turns most blades', 'A giant of clear gold amber with a whole oak leaf caught in its chest. It keeps the woods for someone who never came back.'],

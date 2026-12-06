@@ -164,6 +164,7 @@ export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash
       const here = g.gen.tile(tx, tz);
       const base = here.h;
       if (base < y + reach && base + 3 > y - reach) {
+        if (g.campWardAt(tx + 0.5, tz + 0.5, base)) continue;
         if (g.crush(tx, tz)) broken = true;
       }
     }

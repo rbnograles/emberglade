@@ -343,11 +343,14 @@ function enrichEssenceDrops(table, specs) {
       if (!drops.some(([d]) => d === item)) drops.push([item, min, max, chance]);
     };
     if (SEA.has(id) || spec?.sea) add('tide_pearl', 1, spec?.twelve ? 3 : 2, spec?.twelve ? 1 : 0.75);
-    if (FIRE.has(id)) add('ember_heart', 1, spec?.twelve || spec?.tier === 'abomination' ? 3 : 2, spec?.twelve ? 1 : 0.75);
+    const greatEssence = spec?.twelve || spec?.tier === 'abomination';
+    if (FIRE.has(id)) add('ember_heart', 1, greatEssence ? 3 : 2, greatEssence ? 1 : 0.75);
     if (FROST.has(id)) add('frost_heart', 1, spec?.twelve ? 3 : 2, spec?.twelve ? 1 : 0.75);
-    if (WIND.has(id)) add('gale_feather', 1, spec?.twelve || spec?.tier === 'abomination' ? 3 : 2, spec?.twelve ? 1 : 0.7);
+    if (WIND.has(id)) add('gale_feather', 1, greatEssence ? 3 : 2, greatEssence ? 1 : 0.75);
     if (SILK.has(id)) add('silk_thread', 1, spec?.tier === 'legendary' ? 3 : 2, 0.8);
     if (spec?.tier === 'unique' || spec?.tier === 'legendary') add('rune_vellum', 1, spec.tier === 'legendary' ? 2 : 1, spec.tier === 'legendary' ? 0.75 : 0.45);
+    if (spec?.tier === 'divine' || spec?.tier === 'secret') add('rune_vellum', 1, 2, spec.tier === 'secret' ? 1 : 0.6);
+    if (spec?.tier === 'secret') add('astral_thread', 1, 1, 0.5);
     if (spec?.twelve || spec?.tier === 'abomination' || spec?.tier === 'absolute') {
       add('astral_thread', spec.tier === 'absolute' ? 4 : 2, spec.tier === 'absolute' ? 6 : 3, 1);
       add('rune_vellum', 2, spec.tier === 'absolute' ? 3 : 2, 1);
@@ -496,10 +499,6 @@ export const REGIONALS = Object.fromEntries(REGIONAL_ROWS.map(([id, , tier, biom
 }]));
 export const REGIONAL_LOOT = Object.fromEntries(REGIONAL_ROWS.map((r) => [r[0], r[13]]));
 enrichEssenceDrops(REGIONAL_LOOT, REGIONALS);
-for (const [id, , tier] of REGIONAL_ROWS) {
-  if (tier === 'divine' || tier === 'secret') REGIONAL_LOOT[id].push(['rune_vellum', 1, 2, tier === 'secret' ? 1 : 0.6]);
-  if (tier === 'secret') REGIONAL_LOOT[id].push(['astral_thread', 1, 1, 0.5]);
-}
 // biome -> its regional creatures, lowest level first
 export const REGIONALS_OF = {};
 for (const [id, , , biome] of [...REGIONAL_ROWS].sort((a, b) => a[4] - b[4])) (REGIONALS_OF[biome] ??= []).push(id);

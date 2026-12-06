@@ -6,6 +6,9 @@ import { CAMP_WARD_HEIGHT } from '../world/camp.js';
 // at the range it is first seen from, and fade by hand: full to FADE_FROM tiles away, gone by FADE_TO.
 const FADE_FROM = 200, FADE_TO = 290;
 const PUFFS = 30, RISE = 44, DRIFT = 7, CYCLE = 40; // tiles tall, tiles of lean at the top, seconds for a puff to climb
+const WARD_COLOR = 0x55eaff;
+const BEAM_SECONDS = 2.5, BEAM_HEIGHT = 60;
+const TOTEM_TOP = 3;
 
 function puffTexture() {
   const c = document.createElement('canvas');
@@ -39,7 +42,7 @@ export class CampSmoke {
       new THREE.SphereGeometry(1, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-        uniforms: { time: { value: 0 } },
+        uniforms: { time: { value: 0 }, color: { value: new THREE.Color(WARD_COLOR) } },
         vertexShader: `
           varying vec3 vNormal, vView;
           varying float vHeight;
@@ -52,13 +55,15 @@ export class CampSmoke {
           }`,
         fragmentShader: `
           uniform float time;
+          uniform vec3 color;
           varying vec3 vNormal, vView;
           varying float vHeight;
           void main() {
             float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 4.0);
             float wave = pow(0.5 + 0.5 * cos(20.0 * vHeight - time * 1.5), 14.0);
             float base = exp(-vHeight * 16.0);
-            gl_FragColor = vec4(0.32, 0.87, 0.80, 0.045 + 0.19 * rim + 0.04 * wave + 0.14 * base);
+            gl_FragColor = vec4(color, 0.045 + 0.19 * rim + 0.04 * wave + 0.14 * base);
+            #include <colorspace_fragment>
           }`,
       }),
     );
@@ -66,20 +71,50 @@ export class CampSmoke {
     this.shell = shell;
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.991, 1.009, 80).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x78f1ce, transparent: true, opacity: 0.66, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: WARD_COLOR, transparent: true, opacity: 0.66, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
     );
     ring.position.y = 0.09;
     this.ward.add(ring);
-    const glow = new THREE.PointLight(0x66e4c7, 16, 7);
+    const glow = new THREE.PointLight(WARD_COLOR, 16, 7);
     glow.position.y = 2.7;
     this.ward.add(glow);
     scene.add(this.ward);
+
+    this.beam = new THREE.Group();
+    this.beam.visible = false;
+    for (const radius of [0.07, 0.2]) {
+      const geometry = new THREE.CylinderGeometry(radius * 0.6, radius, BEAM_HEIGHT, 8, 1, true);
+      geometry.translate(0, BEAM_HEIGHT / 2, 0);
+      const material = new THREE.MeshBasicMaterial({
+        color: WARD_COLOR, transparent: true, depthWrite: false, fog: false,
+        blending: THREE.AdditiveBlending, toneMapped: false,
+      });
+      this.beam.add(new THREE.Mesh(geometry, material));
+    }
+    this.beamLight = new THREE.PointLight(WARD_COLOR, 0, 8);
+    this.beam.add(this.beamLight);
+    scene.add(this.beam);
     this.clock = 0;
+    this.beamUntil = 0;
+    game.on((type, data) => {
+      if (type !== 'wardbeam') return;
+      this.beam.position.set(data.x, data.y + TOTEM_TOP, data.z);
+      this.beamUntil = this.clock + BEAM_SECONDS;
+    });
   }
 
   update(dt) {
     const g = this.game, camp = g.gen.camp;
     this.clock += dt;
+    const beamRemaining = this.beamUntil - this.clock;
+    this.beam.visible = beamRemaining > 0;
+    this.beamLight.visible = this.beam.visible;
+    if (this.beam.visible) {
+      const fade = Math.min(1, beamRemaining / 0.65);
+      this.beam.children[0].material.opacity = 0.9 * fade;
+      this.beam.children[1].material.opacity = 0.24 * fade;
+      this.beamLight.intensity = 26 * fade;
+    }
     this.ward.visible = !!camp && g.isNight && Math.hypot(g.player.x - camp.x, g.player.z - camp.z) < 100;
     if (this.ward.visible) {
       this.ward.position.set(camp.x + 0.5, camp.h, camp.z + 0.5);

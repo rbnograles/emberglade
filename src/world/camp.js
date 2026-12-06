@@ -35,6 +35,33 @@ export function campWardContains(camp, x, z, y = camp?.h) {
   return Math.hypot((x - camp.x - 0.5) / r, (z - camp.z - 0.5) / r, (y - camp.h) / CAMP_WARD_HEIGHT) <= 1;
 }
 
+// Find the nearest point of the flight segment in the dome's normalized coordinates.
+export function campWardCrosses(camp, x, y, z, nx, ny, nz, padding = 0) {
+  if (!camp) return false;
+  const base = camp.h - 0.1 - padding;
+  if (Math.max(y, ny) < base) return false;
+  const start = y < base ? (base - y) / (ny - y) : 0;
+  const end = ny < base ? (base - y) / (ny - y) : 1;
+  const px = (x - camp.x - 0.5) / camp.radius;
+  const py = (y - camp.h) / CAMP_WARD_HEIGHT;
+  const pz = (z - camp.z - 0.5) / camp.radius;
+  const dx = (nx - x) / camp.radius;
+  const dy = (ny - y) / CAMP_WARD_HEIGHT;
+  const dz = (nz - z) / camp.radius;
+  const lengthSq = dx * dx + dy * dy + dz * dz;
+  const closest = lengthSq ? -(px * dx + py * dy + pz * dz) / lengthSq : 0;
+  const t = Math.max(start, Math.min(end, closest));
+  const limit = 1 + padding / Math.min(camp.radius, CAMP_WARD_HEIGHT);
+  return Math.hypot(px + dx * t, py + dy * t, pz + dz * t) <= limit;
+}
+
+// Use the widest section of the dome that overlaps the creature's height.
+export function campWardBodyLimit(camp, y, body) {
+  if (!camp || y + body.h < camp.h || y > camp.h + CAMP_WARD_HEIGHT) return 0;
+  const height = Math.max(0, y - camp.h) / CAMP_WARD_HEIGHT;
+  return camp.radius * Math.sqrt(1 - height * height) + body.r;
+}
+
 /**
  * Checks whether `(x, z)` is friendly starting ground inside the **Level 1–35 Starter Country**
  * (`meadow`), with trees, fresh water, and sea nearby while staying far clear of harsh regions.

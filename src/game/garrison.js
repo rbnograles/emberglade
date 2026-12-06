@@ -34,8 +34,15 @@ export function mightAt(level) {
 
 export const soldierHealth = (rank, level) => Math.round(BASE_HP * mightAt(level).hp * (RANKS[rank]?.hp ?? 1));
 export const soldierHit = (rank, level) => Math.round(BASE_HIT * mightAt(level).hit * (RANKS[rank]?.hit ?? 1) * 10) / 10;
-// What bringing one down is worth: about a creature of that level, and twice that for the king.
-export const soldierXp = (rank, level) => Math.round(8 + level * level * 0.12 * (rank === 'king' ? 2 : 1));
+/**
+ * How: Rounds the soldier payout, then doubles it for a king.
+ * Why: Defeating a king is worth more XP than defeating a same-level soldier.
+ * Benefits: The multiplier applies to the full payout.
+ * @param {string} rank - Garrison rank.
+ * @param {number} level - Garrison member level.
+ * @returns {number} Base XP for the defeat.
+ */
+export const soldierXp = (rank, level) => Math.round(8 + level * level * 0.12) * (rank === 'king' ? 2 : 1);
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 // How strong a settlement's people are, 0 to 1: the further from where the player first woke (from),

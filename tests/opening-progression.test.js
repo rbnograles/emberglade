@@ -113,6 +113,21 @@ describe('progressive feature, Forge, and Creature Breakout gating', () => {
 });
 
 describe('early-level, goal, and Hesper story XP balance', () => {
+  it('keeps fractional XP on reload and starts legacy saves with no carry', () => {
+    const g = new Game(null, { seed: 3, difficulty: 'brutal' });
+    g.gainXp(3); // 3.75 XP
+    const save = JSON.parse(JSON.stringify(g.serialize()));
+
+    const loaded = new Game(save);
+    loaded.gainXp(1);
+    expect(loaded.progress.xp).toBe(5);
+
+    delete save.xpCarry;
+    const legacy = new Game(save);
+    legacy.gainXp(1);
+    expect(legacy.progress.xp).toBe(4);
+  });
+
   it('awards XP for Goals 1–3 without reaching Level 2 and rewards night combat', () => {
     expect(KILL_XP.common).toBeGreaterThanOrEqual(12);
     expect(xpFor('kill')).toBeGreaterThan(xpFor('goal'));

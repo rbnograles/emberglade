@@ -368,14 +368,18 @@ export class Hud {
     const guideToggle = $('guide-story-toggle');
     if (guideBox) {
       for (const ev of ['mousedown', 'pointerdown']) guideBox.addEventListener(ev, (e) => e.stopPropagation());
+      guideToggle?.addEventListener('keydown', (e) => {
+        if (e.key === ' ') e.stopPropagation();
+      });
       const toggleGuide = (e) => {
         e?.stopPropagation();
         this.guideCollapsed = !this.guideCollapsed;
         guideBox.classList.toggle('collapsed', this.guideCollapsed);
+        $('guide-story-details').hidden = this.guideCollapsed;
         if (guideToggle) {
           guideToggle.setAttribute('aria-expanded', String(!this.guideCollapsed));
           guideToggle.setAttribute('aria-label', this.guideCollapsed ? 'Show guide' : 'Hide guide');
-          guideToggle.textContent = this.guideCollapsed ? '+' : '–';
+          guideToggle.textContent = this.guideCollapsed ? '+' : '−';
         }
       };
       guideToggle?.addEventListener('click', toggleGuide);
@@ -893,7 +897,7 @@ export class Hud {
    * gentle golden highlight pulse to the relevant HUD/touch button for the current step.
    *
    * How: Queries `getGuideStep(this.game, { seenChronicle })`, updates badge/title/storyLine/action
-   * text only when the step or input mode changes, and toggles `.guide-pulse` on the step's target
+   * text only when the step, input mode, or displayed keys change, and toggles `.guide-pulse` on the step's target
    * DOM selector when visible.
    * Why: Gives new players clear, step-by-step narrative guidance naming the exact button/key to
    * press next as they progress through Hesper's camp, crafting, survival, and early unlocks.
@@ -908,7 +912,12 @@ export class Hud {
     if (!box) return;
     const step = getGuideStep(this.game, { seenChronicle: this.seenChronicle });
     const useTouch = !!(TOUCH || this.touchActive);
-    const key = step ? `${step.id}|${useTouch ? 1 : 0}` : '';
+    const action = useTouch ? step?.actionTouch : step?.actionDesktop;
+    const hasControls = Array.isArray(action);
+    const keyLabel = (control) => !useTouch && Object.hasOwn(settings.keys, control)
+      ? keyName(settings.keys[control]) : control;
+    const controlsKey = hasControls ? action.map(([, control]) => keyLabel(control)).join('|') : '';
+    const key = step ? `${step.id}|${useTouch}|${controlsKey}` : '';
     if (this.guideKey !== key) {
       this.guideKey = key;
       if (this.lastHighlightEl) {
@@ -920,7 +929,28 @@ export class Hud {
         $('guide-story-badge').textContent = step.badge;
         $('guide-story-title').textContent = step.title;
         $('guide-story-line').textContent = step.storyLine;
-        $('guide-story-action').textContent = useTouch ? step.actionTouch : step.actionDesktop;
+        const requirements = $('guide-story-requirements');
+        requirements.textContent = step.requirements ?? '';
+        requirements.hidden = !step.requirements;
+        const actionBox = $('guide-story-action');
+        if (hasControls) {
+          const list = document.createElement('ul');
+          list.className = 'guide-story-controls';
+          list.setAttribute('aria-label', 'Controls');
+          for (const [label, control] of action) {
+            const row = document.createElement('li');
+            const task = document.createElement('span');
+            task.textContent = label;
+            const input = document.createElement(useTouch ? 'span' : 'kbd');
+            input.className = 'guide-story-control';
+            input.textContent = keyLabel(control);
+            row.append(task, input);
+            list.append(row);
+          }
+          actionBox.replaceChildren(list);
+        } else {
+          actionBox.textContent = action;
+        }
       }
     }
     if (step?.highlight) {

@@ -24,6 +24,14 @@ import { tipFor } from '../src/ui/hud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
 
 describe('expanded weapon choices, drops, quest gating, and craft menu registration', () => {
+  it('counts weapon roll misses only for creatures with a weapon drop table', () => {
+    const g = new Game({ seed: 1 });
+    expect(g.awardCreatureWeaponDrop({ kind: 'petalseraph' }, () => 0.99)).toBeNull();
+    expect(g.progress.pity.weapon).toBe(0);
+    expect(g.awardCreatureWeaponDrop({ kind: 'gloomling' }, () => 0.99)).toBeNull();
+    expect(g.progress.pity.weapon).toBe(1);
+  });
+
   it('registers all 30 new weapons in ITEMS, RECIPES, and 3D voxel item models', () => {
     const newIds = Object.keys(WEAPON_ITEMS);
     expect(newIds.length).toBe(30);
