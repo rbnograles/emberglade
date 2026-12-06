@@ -278,7 +278,7 @@ export class Raids {
     const day = Math.max(this.next, g.day + RAID_WARN_DAYS);
     this.coming = { day, ...plan };
     const when = day <= g.day ? 'tonight' : day - g.day === 1 ? 'tomorrow night' : `in ${day - g.day} days`;
-    g.herald(`Creature raid warning! Hostiles are gathering near ${plan.targetName} and will attack ${when}.`);
+    g.herald(`Creatures will raid ${plan.targetName} ${when}.`);
     g.emit('raid', { state: 'warn', raid: this.coming, breaks: this.breaks, max: MAX_RAID_BREAKS });
     return this.coming;
   }

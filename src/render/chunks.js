@@ -47,11 +47,14 @@ const FILLS_TILE = new Set([
   'stone_wall', 'cobblestone_wall', 'stone_brick_wall', 'deepslate_wall', 'sandstone_wall',
   'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'dark_oak_log',
   'stucco_wall', 'fieldstone_wall', 'chimney_cap', 'coral_wall', 'battlement',
+  'cracked_brick_wall', 'ruin_wall', 'ruin_stub',
 ]);
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
-const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : obj.t === 'fieldstone_wall' ? 1 : STOREY);
+// A broken piece covers only up to its jagged top course, so no hidden face shows through a lost brick.
+const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : obj.t === 'fieldstone_wall' ? 1
+  : obj.t === 'ruin_stub' ? 0.5 : obj.t === 'ruin_wall' ? STOREY - 0.5 : STOREY);
 const FLOOR_COVER = 0.07;
 // the lantern on a hoist beam hangs most of a tile out from its wall, the way the piece faces
 const hoistLight = (obj, px, pz) => {

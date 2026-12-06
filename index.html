@@ -112,7 +112,10 @@
         <canvas id="minimap" data-tip="Click: open the world map. Right click: place or remove a marker"></canvas>
       </div>
       <div id="toasts"></div>
-      <div id="herald" role="status" aria-live="assertive"></div>
+      <div id="herald" role="status" aria-live="assertive" aria-atomic="true">
+        <span id="herald-icon" aria-hidden="true">!</span>
+        <span id="herald-text"></span>
+      </div>
       <div id="bottom">
         <button id="hungry" type="button" class="hidden"></button>
         <div id="held-name"></div>

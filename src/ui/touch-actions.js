@@ -79,7 +79,9 @@ export function autoNeedAction(game) {
  * How: Checks `ITEMS[game.held?.id]`. Excludes food and flasks (handled by the main button) and
  * plain weapons/tools/materials, returning the exact action verb (`Place`, `Plant`, `Wear`,
  * `Launch`, `Set down`, `Park`, `Water`, `Refill`, `Pour`, `Fill`, `Lay floor`, `Roof over`,
- * `Set torch`, `Lay`) only when the held item can actually perform that secondary action.
+ * `Set torch`, `Lay`, `Mark`) only when the held item can actually perform that secondary action.
+ * A treasure map has no other button: without `Mark` a touch player cannot mark its treasure. The
+ * map is not set down in the world, so it says Mark, not Place. The word fits the round button.
  * Why: Previously the `Place` button stayed visible even while holding a sword or empty hand,
  * cluttering the touch pad with an inert button.
  * Benefits:
@@ -93,6 +95,7 @@ export function autoNeedAction(game) {
 export function placeActionVerb(game, target = null) {
   const def = game?.held ? ITEMS[game.held.id] : null;
   if (!def || def.food || def.flask) return null;
+  if (def.map) return 'Mark';
   if (def.tool === 'can') return target && game.gen?.tile?.(target.x, target.z)?.water ? 'Refill' : 'Water';
   if (def.tool === 'bucket') return def.full ? 'Pour' : 'Fill';
   if (def.armor || def.outfit) return 'Wear';
@@ -116,6 +119,7 @@ const ACTION_ICONS = {
   pick: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
   place: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
   wear: '<path d="M8 4l4 2 4-2 4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3z"/>',
+  map: '<path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5zM9 4v13.5M15 6.5V20"/>',
   use: '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v4m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6v-3a1.5 1.5 0 0 1 3 0"/>',
   jump: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   run: '<path d="M5 7l5 5-5 5M13 7l5 5-5 5"/>',
@@ -175,6 +179,7 @@ export function actionIconSvg(verb) {
   else if (/jump|up|rise|climb/.test(v)) key = 'jump';
   else if (/run|sprint/.test(v)) key = 'run';
   else if (/dive|sink/.test(v)) key = 'dive';
+  else if (v === 'mark' || /\bmap\b/.test(v)) key = 'map'; // a treasure map's Mark
   else if (/use|open|talk|trade|board|leave|get off|get out|sleep|rest|craft|read/.test(v)) key = 'use';
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${ACTION_ICONS[key]}</svg>`;
 }

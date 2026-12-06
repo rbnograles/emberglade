@@ -5,8 +5,17 @@ import { Plan } from '../src/world/structures.js';
 import { buildQuestHouse, QUEST_HOUSE_STYLE } from '../src/world/quest-houses.js';
 import { campAtSpot, campWardContains, CAMP_RADIUS, CAMP_WARD_HEIGHT } from '../src/world/camp.js';
 import { Game } from '../src/game/game.js';
-import { PLACEABLE } from '../src/world/blocks.js';
+import { blockHeight, materialAt, PLACEABLE } from '../src/world/blocks.js';
+import { CUBE, solidAt } from '../src/world/columns.js';
+import { Worldgen } from '../src/world/worldgen.js';
 import { buildModels } from '../src/render/models.js';
+
+function walk(game, dx, dz, steps) {
+  for (let i = 0; i < steps; i++) {
+    game.move(dx, dz);
+    game.physics(0.025, false);
+  }
+}
 
 describe('quest buildings', () => {
   it('assembles each home from placeable pieces and supported roof stairs', () => {
@@ -30,6 +39,33 @@ describe('quest buildings', () => {
       }
       for (const id of ['door', 'bed', 'lamp', 'table', 'arch_bracket', 'glass_pane']) expect(pieces.has(id), design).toBe(true);
     }
+  });
+
+  it('generates Hesper’s house as cube columns at the saved camp anchor', () => {
+    const gen = new Worldgen(1, 'continents');
+    gen.natural = () => ({ h: 4.5, biome: 'meadow' });
+    const camp = campAtSpot(gen, 50, 60);
+    gen.setCamp(camp);
+    const tile = (dx, dz) => gen.tile(camp.x + dx, camp.z + dz);
+    const at = (dx, y, dz) => materialAt(gen.seed, tile(dx, dz), camp.x + dx, camp.h + y, camp.z + dz);
+    expect(at(-3, 0, -7)).toBe('stone_bricks');
+    expect(at(0, 5, -7)).toBe('dark_oak_planks');
+    expect(solidAt(tile(1, -7), camp.h + 4, camp.h + 6)).toBe(false);
+    expect(at(0, 11, -4)).toBe('deepslate');
+    expect(at(-4, 11, -4)).toBe('cobblestone');
+    expect(at(-2, 11, -7)).toBe('stone_bricks');
+    expect(at(0, 3, -11)).toBe('deepslate');
+    const pieces = [...camp.houseColumns.values()].flatMap(({ put }) => put);
+    expect(pieces.every(([lo, hi, id]) => hi - lo === CUBE && blockHeight(id) === CUBE && PLACEABLE[id])).toBe(true);
+    expect(solidAt(tile(2, -4), camp.h + 0.01, camp.h + 1.5)).toBe(false);
+    expect(tile(0, -4).slabs).toContainEqual([camp.h + 3, camp.h + 4]);
+    expect(gen.object(camp.x + 1, camp.z - 4)?.t).toBe('door');
+
+    const roof = tile(0, -4);
+    const top = camp.h + 12;
+    const edited = { h: roof.h, slabs: [[camp.h + 3, camp.h + 4], [top - 2, top - 1]], put: roof.put.slice(0, -1) };
+    gen.setGround(camp.x, camp.z - 4, edited);
+    expect(tile(0, -4).slabs.at(-1)[1]).toBe(top - 1);
   });
 
   it('protects the round camp volume at night and clears it at dawn', () => {
@@ -84,40 +120,44 @@ describe('quest buildings', () => {
     expect(pos.every((v, i) => i % 3 === 1 || Math.abs(v) <= 0.5)).toBe(true);
   });
 
-  it('lets the player use the camp path, enter the raised treehouse and climb every hermitage loft', () => {
+  it('lets the player follow the camp path and climb to Hesper’s loft', () => {
     const g = new Game(null, { seed: 1, mode: 'story' });
-    const site = g.gen.hermitages.find(({ pathId }) => pathId === 'hunter');
     const p = g.player;
-    const walk = (dx, dz, steps) => {
-      for (let i = 0; i < steps; i++) {
-        g.move(dx, dz);
-        g.physics(0.025, false);
-      }
-    };
     const camp = g.gen.camp;
     Object.assign(p, { x: camp.x + 0.5, z: camp.z + 5.5, y: camp.h, vy: 0 });
-    walk(0.08, 0, 50);
-    walk(0, -0.075, 120);
+    walk(g, 0.08, 0, 50);
+    walk(g, 0, -0.075, 120);
     expect(p.x).toBeCloseTo(camp.x + 4.5);
     expect(p.z).toBeCloseTo(camp.z - 3.5);
     expect(g.interact(camp.x + 1, camp.z - 4)).toBe(true);
-    walk(-0.075, 0, 53);
+    walk(g, -0.075, 0, 53);
     expect(p.x).toBeLessThan(camp.x + 1);
 
+    Object.assign(p, { x: camp.x + 1.5, z: camp.z - 4.5, y: camp.h, vy: 0 });
+    walk(g, -0.04, 0, 50);
+    expect(p.y - camp.h).toBeCloseTo(2);
+    walk(g, 0, 0.04, 50);
+    expect(p.y - camp.h).toBeCloseTo(4);
+  });
+
+  it('lets the player enter the raised treehouse and climb every hermitage loft', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' });
+    const site = g.gen.hermitages.find(({ pathId }) => pathId === 'hunter');
+    const p = g.player;
     Object.assign(p, { x: site.x + 0.5, z: site.z + 0.5, y: site.h, vy: 0 });
-    walk(0, -0.075, 77);
+    walk(g, 0, -0.075, 77);
     expect(p.y - site.h).toBeCloseTo(3);
     expect(g.interact(site.x, site.z - 6)).toBe(true);
-    walk(0, -0.075, 20);
+    walk(g, 0, -0.075, 20);
     expect(p.z).toBeLessThan(site.z - 6);
     expect(p.y - site.h).toBeCloseTo(3);
 
     for (const home of g.gen.hermitages) {
       const floor = home.h + (home === site ? 3 : 0);
       Object.assign(p, { x: home.x - 0.5, z: home.z - 5.75, y: floor, vy: 0 });
-      walk(0, -0.075, 23);
+      walk(g, 0, -0.075, 23);
       expect(p.y - floor, home.pathId).toBeCloseTo(1.5);
-      walk(0.075, 0, 25);
+      walk(g, 0.075, 0, 25);
       expect(p.y - floor, home.pathId).toBeCloseTo(3);
     }
   });

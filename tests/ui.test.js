@@ -1326,6 +1326,12 @@ describe('outfit crafting and equipment presentation', () => {
     expect(tipFor({ id: 'copper_helmet', n: 1 }).kind).toBe('Worn on the head');
   });
 
+  it('names the right-click of a treasure map in the PC hint line', async () => {
+    const { secondaryVerb } = await import('../src/ui/hud.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    expect(secondaryVerb(ITEMS.treasure_map)).toBe('Mark treasure');
+  });
+
   it('gives the physical Outfit its own slot outside the armor slots', async () => {
     const { wornView } = await import('../src/ui/gear-view.js');
     const { ARMOR_SLOTS, ARMOR_SHOWN } = await import('../src/game/items.js');

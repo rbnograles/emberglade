@@ -2,7 +2,7 @@ import { hash2 } from '../core/noise.js';
 import { LCELL } from './landmarks.js';
 import { RCELL } from './region-map.js';
 import { Plan } from './structures.js';
-import { buildQuestHouse } from './quest-houses.js';
+import { buildHesperHouse } from './hesper-house.js';
 import { CROPS } from './crops.js';
 
 // The saved camp anchor is now the center of the ward. The fire has its own coordinates.
@@ -158,7 +158,7 @@ function makeCamp(gen, x, z) {
     const cabinPath = (dz === 5 && dx >= 0 && dx <= 4) || (dx === 4 && dz >= -4 && dz < 5);
     if (r >= CAMP_RADIUS - 1 || plaza || entry || cabinPath) plan.floor(dx, dz, 'dressed_stone');
   }
-  buildQuestHouse(plan, 'camp', -4, true);
+  const houseColumns = buildHesperHouse(plan, h);
   for (let length = 3; length <= 6; length++) {
     const south = gen.natural(x, z + CAMP_RADIUS + length);
     if (south.water || south.ice || south.lava || south.h >= h - 0.65) break;
@@ -195,7 +195,7 @@ function makeCamp(gen, x, z) {
     }
   }
   return {
-    kind: 'camp', name: "Hesper's camp", x, z, h, radius: CAMP_RADIUS, cells: plan.cells, approach,
+    kind: 'camp', name: "Hesper's camp", x, z, h, radius: CAMP_RADIUS, cells: plan.cells, approach, houseColumns,
     totem: { x, z: z + totemZ },
     fire: { x, z: z + fireZ },
     hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },

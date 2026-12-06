@@ -88,7 +88,7 @@ export function tipFor(slot) {
     traits: weaponTraits.length ? weaponTraits : undefined,
     enh: e ? { name: e.name, text: e.text, color: hexColor(e.color) } : null,
     color: e ? hexColor(e.color) : '',
-    note: def.hint ? touchWords(def.hint) : '',
+    note: def.hint ? touchWords(def.hint, rmbWord(def)) : '',
     set: setTip(slot.id),
   };
 }
@@ -99,6 +99,7 @@ export function secondaryVerb(def) {
   if (def.food) return 'Eat';
   if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
+  if (def.map) return 'Mark treasure';
   if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine', 'rowboat'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.buildingBlock) return 'Place block';
@@ -310,12 +311,15 @@ export function drawFace(look, canvas = $('face')) {
 // On a touch screen there are no keys or mouse buttons, so messages name the on-screen buttons instead.
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const TOUCH_WORDS = [
-  [/\bLMB\b/g, 'Tool'], [/\bRMB\b/g, 'Place'], [/\b([Pp])ress F\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Use'], [/\bF: /g, 'Use: '], [/\(F to /g, '(Use to '],
+  [/\bLMB\b/g, 'Tool'], [/\b([Pp])ress F\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Use'], [/\bF: /g, 'Use: '], [/\(F to /g, '(Use to '],
   [/\b([Pp])ress [XC]\b/g, (m, p) => (p === 'P' ? 'Tap here' : 'tap here')], [/\bX: drink\b/g, 'Tool: drink'],
   [/\b([Pp])ress K\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' your portrait'], [/\b([Pp])ress M\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' the minimap'],
   [/\bclick\b/g, 'tap'], [/\bClick\b/g, 'Tap'], [/\bhold Space\b/g, 'hold Jump'], [/\bHold Shift\b/g, 'Hold Run'], [/\bShift\b/g, 'Run'], [/\bSpace\b/g, 'Jump'],
 ];
-export const touchWords = (text) => (TOUCH ? TOUCH_WORDS.reduce((s, [from, to]) => s.replace(from, to), text) : text);
+// RMB becomes the name of the touch button that does the right-click: Place, or Mark for a treasure map
+// (a map is not set down in the world, so "Place" told the player the wrong thing).
+export const touchWords = (text, rmb = 'Place') => (TOUCH ? TOUCH_WORDS.reduce((s, [from, to]) => s.replace(from, to), text.replace(/\bRMB\b/g, rmb)) : text);
+const rmbWord = (def) => (def?.map ? 'Mark' : 'Place');
 
 // Renders a per-path Gemini visual card for HUD path rows. The card holds the scene prompt
 // as data so it can be swapped for an actual Gemini image URL later, and is styled with the
@@ -360,7 +364,7 @@ export class Hud {
     });
     this.questsCollapsed = false;
     this.questsBeforeBossFight = null;
-    this.guideCollapsed = false;
+    this.guideCollapsed = TOUCH;
     this.seenChronicle = false;
     this.touchActive = TOUCH;
     this.lastHighlightEl = null;
@@ -371,9 +375,7 @@ export class Hud {
       guideToggle?.addEventListener('keydown', (e) => {
         if (e.key === ' ') e.stopPropagation();
       });
-      const toggleGuide = (e) => {
-        e?.stopPropagation();
-        this.guideCollapsed = !this.guideCollapsed;
+      const updateGuideDisclosure = () => {
         guideBox.classList.toggle('collapsed', this.guideCollapsed);
         $('guide-story-details').hidden = this.guideCollapsed;
         if (guideToggle) {
@@ -382,6 +384,12 @@ export class Hud {
           guideToggle.textContent = this.guideCollapsed ? '+' : '−';
         }
       };
+      const toggleGuide = (e) => {
+        e.stopPropagation();
+        this.guideCollapsed = !this.guideCollapsed;
+        updateGuideDisclosure();
+      };
+      updateGuideDisclosure();
       guideToggle?.addEventListener('click', toggleGuide);
       guideBox.querySelector('.guide-story-head')?.addEventListener('click', (e) => {
         if (this.guideCollapsed && !e.target.closest('button')) toggleGuide(e);
@@ -960,7 +968,7 @@ export class Hud {
         this.lastHighlightEl.classList.remove('guide-pulse');
         this.lastHighlightEl = null;
       }
-      if (visible && !this.guideCollapsed) {
+      if (visible && (useTouch || !this.guideCollapsed)) {
         target.classList.add('guide-pulse');
         this.lastHighlightEl = target;
       } else if (this.lastHighlightEl) {
@@ -1013,7 +1021,7 @@ export class Hud {
     el.innerHTML = `<b></b><span></span>`;
     el.firstChild.textContent = def.name + (e ? ' · ' + e.name : '');
     if (e) el.firstChild.style.color = hexColor(e.color);
-    el.lastChild.innerHTML = def.hint ? keyed(touchWords(def.hint)) : '';
+    el.lastChild.innerHTML = def.hint ? keyed(touchWords(def.hint, rmbWord(def))) : '';
     el.classList.remove('on');
     void el.offsetWidth; // start the pop again even if it was already showing
     el.classList.add('on');
@@ -1035,7 +1043,7 @@ export class Hud {
   herald(text) {
     const el = $('herald');
     if (!el) return;
-    el.textContent = touchWords(text);
+    $('herald-text').textContent = touchWords(text);
     el.classList.remove('on');
     void el.offsetWidth; // start the fade in again even if one was showing
     el.classList.add('on');

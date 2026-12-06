@@ -57,7 +57,7 @@ describe("Hesper's camp", () => {
         const t = gen.tile(c.x + dx, c.z + dz);
         expect(t.settled).toBe(true);
         expect(t.water).toBe(false);
-        expect(t.h).toBe(c.approach.get(`${dx},${dz}`) ?? c.h);
+        expect(t.h).toBe(c.houseColumns.get(`${dx},${dz}`)?.h ?? c.approach.get(`${dx},${dz}`) ?? c.h);
         expect(gen.campAt(c.x + dx, c.z + dz)).toBe(c);
       }
     }

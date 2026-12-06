@@ -144,6 +144,7 @@ export class BigMap {
     this.fling = null; // { vx, vy } in screen pixels per second, after a drag is let go
     this.flight = null; // { from, to, t0, ms }: a glide from one { cx, cz, scale } to another (see map-tiles glide)
     this.pointers = new Map(); // pointerId -> { x, y } while pressed
+    this.pressedOpen = false; // a press came down on the map since it opened: only then may a right-click mark
     this.gesture = null;
     this.cursor = null; // [x, y] of the mouse over the map, for naming the place under it
     this.frame = 0;
@@ -212,6 +213,7 @@ export class BigMap {
   show(survey = null) {
     this.game.revealForPlayer?.();
     this.survey = survey;
+    this.pressedOpen = false;
     this.showCard(survey?.note ? survey : null);
     this.root.classList.remove('hidden');
     this.resize();
@@ -404,11 +406,15 @@ export class BigMap {
     c.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // On Windows the contextmenu comes after the button is let go. A right-click that reads a
+      // treasure map opens the map first, so its contextmenu lands here: it must not drop a marker.
+      if (!this.pressedOpen) return;
       const [x, y] = this.point(e);
       this.mark(x, y);
     });
 
     c.addEventListener('pointerdown', (e) => {
+      this.pressedOpen = true; // before the button test: the right button's press is what lets its click mark
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
       try { c.setPointerCapture(e.pointerId); } catch {}
@@ -1800,14 +1806,14 @@ export class BigMap {
       }
     }
     if (this.filters.towns && this.scale >= 0.25) {
-      // lighthouses, ruined towers and piers, in teal. Those never planned are planned a few a frame,
+      // lighthouses, ruined houses and piers, in teal. Those never planned are planned a few a frame,
       // nearest the middle first, so opening the map or panning it over new land never stalls.
       const rx = Math.min(reachX, LABEL_REACH), rz = Math.min(reachZ, LABEL_REACH);
       const marks = g.gen.landmarksIn(this.cx - rx, this.cz - rz, this.cx + rx, this.cz + rz, performance.now() + LABEL_MS);
       if (marks.more) this.dirty = true; // more next frame
       for (const lm of marks) {
         if (this.showFog && !(g.isExploredAt?.(lm.x, lm.z) ?? true)) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' Tower') : lm.name);
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' House') : lm.name);
       }
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring

@@ -32,6 +32,9 @@ export const keyed = (text) => escape(text).replace(/\bLMB\b/g, MOUSE_LEFT).repl
 let box = null, anchor = null, shown = '', x = 0, y = 0, down = false, hold = 0;
 let hasPointer = false, worldHover = null, worldActive = false, lastTransform = '';
 let touchPinned = null;
+// A hotbar slot shows its card on touch only after a double tap: one tap only takes the item in hand.
+const DOUBLE_TAP_MS = 350;
+let lastSlotTap = { el: null, t: 0 };
 
 /**
  * Renders a tooltip descriptor or plain string into sanitized HTML for `#tip`.
@@ -159,16 +162,17 @@ export function refreshTip() {
 }
 
 /**
- * Initializes global pointer listeners for desktop hover, touch long-press, and mobile hotbar tap-to-inspect.
+ * Initializes global pointer listeners for desktop hover, touch long-press, and mobile hotbar double-tap-to-inspect.
  *
  * How: Attaches capture-phase pointer, keyboard, wheel, and blur listeners to manage the single `#tip`
- * overlay. On touch devices, tapping a slot inside `#hotbar` (or `[data-tap-tip]`) without dragging
- * (>= 10px) pins the item's detail card above the slot on `pointerup`, while tapping the same slot
- * again or tapping elsewhere dismisses it. Dragging cancels the tooltip so slot-swapping stays unobstructed.
- * Why: Mobile users have no mouse hover, so tapping an inventory bar item is the primary way to inspect
- * its stats, durability, traits, and set bonuses while keeping drag-to-swap intact.
+ * overlay. On touch devices, a double tap (two taps within DOUBLE_TAP_MS, no drag of 10px or more) on a
+ * slot inside `#hotbar` pins the item's detail card above the slot. One tap only selects the slot, and a
+ * hold on a hotbar slot shows nothing. A `[data-tap-tip]` element pins its card on one tap. A tap on the
+ * pinned slot or anywhere else closes the card. Dragging cancels the tooltip so slot-swapping stays unobstructed.
+ * Why: The player taps the hotbar all the time to change what is in hand. A card on every tap covered
+ * the game, so the card waits for a double tap.
  * Benefits:
- * - Instant item detail inspection on mobile hotbar tap without interfering with slot dragging.
+ * - Item details on demand, without a card on every change of item.
  * - Clean toggle-off on re-tap of the same slot or tap outside, and preserves long-press elsewhere.
  */
 export function startTooltips() {
@@ -202,7 +206,8 @@ export function startTooltips() {
     // tapping a hotbar slot without dragging pins its details card until tapped again or dismissed elsewhere
     const tip = el && (el.tip ?? el.dataset?.tip);
     if (!tip) return;
-    const isHotbarTap = !!(el.closest?.('#hotbar') || el.dataset?.tapTip !== undefined);
+    const inHotbar = !!el.closest?.('#hotbar');
+    const isHotbarTap = inHotbar || el.dataset?.tapTip !== undefined;
     const sx = e.clientX, sy = e.clientY;
     let dragMoved = false;
     const moved = (m) => {
@@ -225,7 +230,14 @@ export function startTooltips() {
     const up = (u) => {
       if (u.pointerId !== e.pointerId) return;
       cleanup();
-      if (!dragMoved && isHotbarTap && !wasPinned) {
+      // a hotbar slot needs a second tap on it, soon after the first, before its card shows
+      let second = true;
+      if (inHotbar && !dragMoved) {
+        const now = performance.now();
+        second = lastSlotTap.el === el && now - lastSlotTap.t <= DOUBLE_TAP_MS;
+        lastSlotTap = second ? { el: null, t: 0 } : { el, t: now };
+      }
+      if (!dragMoved && isHotbarTap && !wasPinned && second) {
         const rect = el.getBoundingClientRect?.();
         const px = rect && rect.width ? rect.left + rect.width / 2 : sx;
         const py = rect && rect.height ? rect.top : sy;
@@ -241,6 +253,7 @@ export function startTooltips() {
     addEventListener('pointermove', moved, true);
     addEventListener('pointerup', up, true);
     addEventListener('pointercancel', cancel, true);
+    if (inHotbar) return; // a hold on a hotbar slot starts a drag to swap: it shows no card
     hold = setTimeout(() => {
       if (dragMoved) return;
       x = sx;

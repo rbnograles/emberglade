@@ -100,6 +100,38 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
   });
 
+  it('make a ruin a stone-brick house: piers, a doorway, a roof fallen in at one corner and a stair to the roof', () => {
+    const { g, lm } = find('ruin');
+    const cell = (dx, dz, l = 0) => (l ? lm.cells.get(dx + ',' + dz)?.up?.[l] : lm.cells.get(dx + ',' + dz)) ?? null;
+    const brick = /stone_brick_wall|cracked_brick_wall|stone_wall|ruin_wall/;
+    // the corner piers stand all three storeys
+    for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+      for (let l = 0; l <= 2; l++) expect(cell(dx, dz, l)?.obj?.t, `${dx},${dz},${l}`).toMatch(brick);
+    }
+    // a doorway three wide under a lintel, and a window hole in the back wall under its own
+    for (const dx of [-1, 0, 1]) expect(cell(dx, 3).obj).toBe(null);
+    expect(cell(0, 3, 1).obj.t).toMatch(brick);
+    expect(cell(0, -3, 1)).toBe(null);
+    expect(cell(0, -3, 2).obj.t).toMatch(brick);
+    // the roof slab over the middle, fallen in over the front right, where the ground shows as earth
+    expect(cell(0, 0, 3).floor).toBeTruthy();
+    expect(cell(1, 2, 3)).toBe(null);
+    expect(g.tile(lm.x + 1, lm.z + 2).put?.[0]?.[2]).toBe('earth');
+    expect(g.tile(lm.x - 2, lm.z).put?.[0]?.[2]).toBe('stone_bricks');
+    // the stair buttress on the west wall climbs a storey a step onto the roof, with headroom over its top
+    expect([cell(-5, -1).obj.t, cell(-4, -1, 1).obj.t, cell(-3, -1, 2).obj.t]).toEqual(['stone_brick_stairs', 'stone_brick_stairs', 'stone_brick_stairs']);
+    expect([cell(-5, -1).obj.rotation, cell(-4, -1, 1).obj.rotation, cell(-3, -1, 2).obj.rotation]).toEqual([0, 0, 0]);
+    expect(cell(-3, -1, 3)?.floor ?? null).toBe(null);
+    expect(cell(-2, -1, 3).floor).toBeTruthy();
+    // its ground is dry and level out to the bricks lying round it
+    for (const key of lm.tiles) {
+      const [dx, dz] = key.split(',').map(Number), t = g.tile(lm.x + dx, lm.z + dz);
+      expect(t.water, key).toBe(false);
+      expect(t.h, key).toBe(lm.h);
+    }
+    expect(lm.tiles.size).toBeGreaterThan(81);
+  });
+
   it('put a pier over the water, a deck three wide with a lantern at its end', () => {
     const { g, lm } = find('pier');
     const [dx, dz] = lm.dir, end = [lm.x + dx * PIER_LENGTH, lm.z + dz * PIER_LENGTH];
