@@ -103,6 +103,10 @@ const RISE = 0.25; // how far that water rises each time
 export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
+export const LOOT_SECONDS = 600; // how long creature loot left on the ground by a full bag stays
+export const MAX_LOOT = 64; // more piles than this lying about, and the oldest goes
+export const LOOT_REACH = 1.4; // tiles: walking this close to floating loot picks it up
+export const FAINT_WEAR = 0.25; // share of each piece's full durability lost when the player faints
 export const STEP_LIP = 0.15; // height the player can walk up without jumping
 const STAIR_UPHILL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 // How much of the body counts when asking what it would touch. A little under one storey, so that
@@ -459,6 +463,8 @@ export class Game {
     // and missed ones stuck where they landed {x, y, z, vx, vy, vz, id, age}
     this.arrows = [];
     this.stuck = [];
+    this.loot = []; // creature loot that did not fit the bag, not saved: {id, n, x, y, z, age, spin}
+    this.lootSpot = null; // set while a kill hands out its loot: where any overflow is dropped
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
@@ -2994,9 +3000,49 @@ export class Game {
       }
       this.record('collect:' + id, got);
     }
-    if (left > 0 && !quiet) this.toast('Inventory full');
+    if (left > 0 && this.lootSpot) {
+      this.dropLoot(id, left, this.lootSpot);
+      this.toast(`Bag full: ${left} ${ITEMS[id].name} left on the ground`);
+    } else if (left > 0 && !quiet) this.toast('Inventory full');
     this.emit('inv');
     return got;
+  }
+
+  // Loot that did not fit the bag stays where the creature fell, small and floating, until it is
+  // picked up or LOOT_SECONDS pass.
+  dropLoot(id, n, at) {
+    const x = at.x + (Math.random() - 0.5) * 1.2, z = at.z + (Math.random() - 0.5) * 1.2;
+    const top = this.topAt(x, z); // a flier's loot comes down to what is under it
+    const y = Number.isFinite(at.y) && at.y < top + 4 ? at.y : top;
+    const same = this.loot.find((l) => l.id === id && Math.hypot(l.x - x, l.z - z) < 1.5 && Math.abs(l.y - y) < 1);
+    if (same) {
+      same.n += n;
+      same.age = 0;
+      return;
+    }
+    this.loot.push({ id, n, x, y, z, age: 0, spin: Math.random() * Math.PI * 2 });
+    if (this.loot.length > MAX_LOOT) this.loot.shift();
+  }
+
+  // Walking close to floating loot picks up as much of it as the bag can hold.
+  updateLoot(dt) {
+    const p = this.player, low = p.y - (this.vehicle ? 2.6 : 0.8);
+    for (const l of [...this.loot]) {
+      l.age += dt;
+      if (l.age > LOOT_SECONDS) {
+        this.loot.splice(this.loot.indexOf(l), 1);
+        continue;
+      }
+      if (Math.hypot(l.x - p.x, l.z - p.z) > LOOT_REACH || l.y < low - 0.5 || l.y > p.y + 2.2) continue;
+      const left = this.inv.add(l.id, l.n), got = l.n - left;
+      if (got <= 0) continue;
+      this.toast(`+${got} ${ITEMS[l.id].name}`);
+      this.record('collect:' + l.id, got);
+      l.n = left;
+      if (!left) this.loot.splice(this.loot.indexOf(l), 1);
+      this.emit('inv');
+      this.emit('pickup');
+    }
   }
 
   // Pin a place on the map, or take the pin away if one is already within `near` tiles of it.
@@ -6942,11 +6988,18 @@ export class Game {
     this.trials?.onSlain({ ...e, regionMin: this.gen.regionAt(e.x, e.z)?.min ?? 0 }, tier);
     this.dungeons?.onEnemySlain(e);
     this.worldStory?.onCreatureSlain(e, biome);
-    this.giveDrops(LOOT[e.kind] ?? []);
-    if (Math.random() < effectiveLootBonus(this.mod('loot'))) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
-    const dropIds = this.awardTierArmorDrop(tier, e);
-    const poseidonIds = e.kind === 'kraken' ? this.awardPoseidonArmorDrop() : [];
-    const weaponDrop = this.awardCreatureWeaponDrop(e);
+    // what does not fit the bag floats where the creature fell (see give)
+    this.lootSpot = { x: e.x, y: e.y, z: e.z };
+    let dropIds, poseidonIds, weaponDrop;
+    try {
+      this.giveDrops(LOOT[e.kind] ?? []);
+      if (Math.random() < effectiveLootBonus(this.mod('loot'))) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
+      dropIds = this.awardTierArmorDrop(tier, e);
+      poseidonIds = e.kind === 'kraken' ? this.awardPoseidonArmorDrop() : [];
+      weaponDrop = this.awardCreatureWeaponDrop(e);
+    } finally {
+      this.lootSpot = null;
+    }
     if (isGreat(tier)) {
       const totalXp = Math.round(baseXp * taper);
       const dropNames = [
@@ -8844,6 +8897,7 @@ export class Game {
     this.updateProjectiles(dt);
     this.updateQuakes(dt);
     this.updateArrows(dt);
+    this.updateLoot(dt);
     this.updateShells(dt);
     this.updateDefences(dt);
     this.updateHearts(dt);
@@ -8966,6 +9020,7 @@ export class Game {
       p.y = this.ground(p.x, p.z);
       this.dungeons.leaveFloor();
     }
+    const worn = this.wearOnFaint(); // before the pack drops, so what is left in it wears too
     const wornBefore = [...this.armor.slots];
     const dropped = this.rules.keepPack ? false : this.dropPack();
     const shed = wornBefore.find((s, i) => s && !this.armor.slots[i]);
@@ -8992,6 +9047,22 @@ export class Game {
     this.toast(dropped
       ? `You fainted and woke at ${wake}. Your pack${piece ? ` and your ${piece}` : ''} ${piece ? 'are' : 'is'} where you fell (red dot on the map)`
       : `You fainted and woke at ${wake} the next morning`);
+    if (worn) this.toast('Your gear lost a quarter of its durability');
     this.emit('faint', { wake, dropped, piece });
+  }
+
+  // The death penalty: every durable piece worn or carried loses FAINT_WEAR of its full durability.
+  // It is left with at least 1, so fainting wears gear down but never breaks it. Returns how many wore.
+  wearOnFaint() {
+    let n = 0;
+    for (const s of [...this.armor.slots, ...this.inv.slots]) {
+      const uses = s && ITEMS[s.id]?.uses;
+      if (!uses) continue;
+      const left = s.d ?? uses;
+      s.d = Math.max(1, left - Math.ceil(uses * FAINT_WEAR));
+      if (s.d < left) n++;
+    }
+    if (n) this.emit('inv');
+    return n;
   }
 }
