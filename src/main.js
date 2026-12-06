@@ -59,7 +59,7 @@ import { buildModels, buildItemModels, addDroppedPacks } from './render/models.j
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, CHUNK, toGeometry, FLY_RADIUS } from './render/chunks.js';
+import { Chunks, CHUNK, toGeometry, FLY_RADIUS, doorTurn } from './render/chunks.js';
 import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
 import { BatchPages } from './render/batch-pages.js';
@@ -2648,7 +2648,7 @@ function updateGhost() {
   ghost.material.opacity = ok ? 0.7 : 0.55;
   const tile = game.gen.tile(target.x, target.z);
   const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
-  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
+  const y = def.roof ? base + STOREY : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
   if (what !== 'door') {
     ghost.position.set(target.x + 0.5, y, target.z + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
@@ -2661,13 +2661,9 @@ function updateGhost() {
   // a door has no front: it lies across the way it was turned, or fits the walls beside it
   showFront(null);
   const turned = game.turnedBy('door');
-  if ((turned === null ? game.doorRotation(target.x, target.z, playerModel.facing, level) : turned % 2 === 0 ? 1 : 0) === 1) {
-    ghost.position.set(target.x + 1, y, target.z);
-    ghost.rotation.y = -Math.PI / 2;
-  } else {
-    ghost.position.set(target.x, y, target.z);
-    ghost.rotation.y = 0;
-  }
+  const rotation = turned === null ? game.doorRotation(target.x, target.z, playerModel.facing, level) : Number(turned % 2 === 0);
+  ghost.position.set(target.x + 0.5, base, target.z + 0.5);
+  ghost.rotation.y = doorTurn(game.world, target.x, target.z, { rotation }, level) * Math.PI / 2;
 }
 
 // ---------- touch: a double tap on a creature shows its card, kept up while it lasts ----------

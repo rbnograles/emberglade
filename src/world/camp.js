@@ -108,7 +108,15 @@ export function landmarkNear(gen, x, z, r) {
   return false;
 }
 
-// Rebuild the house, ring, and furnishings at the saved anchor.
+/**
+ * How: Rebuilds the house and ward, then steps down to the natural ground south of the camp.
+ * Why: Every stair base needs to match the top of the next flight or the adjacent ground.
+ * Benefits: Keeps the approach walkable and gives new and saved camps the same blueprint.
+ * @param {Worldgen} gen - Terrain generator.
+ * @param {number} x - Camp center X.
+ * @param {number} z - Camp center Z.
+ * @returns {Object} Camp blueprint and approach elevations.
+ */
 function makeCamp(gen, x, z) {
   const h = level(gen, x, z) ?? Math.max(0, Math.round(gen.natural(x, z).h * 2) / 2);
   const plan = new Plan();
@@ -121,17 +129,23 @@ function makeCamp(gen, x, z) {
     if (r >= CAMP_RADIUS - 1 || r <= 1.5 || entry || cabinPath) plan.floor(dx, dz, 'dressed_stone');
   }
   buildQuestHouse(plan, 'camp', -4, true);
-  const south = gen.natural(x, z + CAMP_RADIUS + 3);
-  if (!south.water && !south.ice && !south.lava && south.h < h - 0.65) {
-    const landing = h - 0.75;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let i = 0; i <= 2; i++) {
-        const dz = CAMP_RADIUS + i;
-        approach.set(dx + ',' + dz, i < 2 ? landing : (landing + south.h) / 2);
+  for (let length = 3; length <= 6; length++) {
+    const south = gen.natural(x, z + CAMP_RADIUS + length);
+    if (south.water || south.ice || south.lava || south.h >= h - 0.65) break;
+    if (h - south.h > length * 0.75) continue;
+    let landing = h;
+    for (let i = 0; i < length; i++) {
+      const rise = Math.min(0.75, landing - south.h);
+      landing -= rise;
+      const dz = CAMP_RADIUS + i;
+      const steps = { 0.25: 'stone_steps_quarter', 0.5: 'stone_steps_half', 0.75: 'stone_steps' }[rise];
+      for (let dx = -1; dx <= 1; dx++) {
+        approach.set(dx + ',' + dz, landing);
         plan.floor(dx, dz, 'dressed_stone');
+        if (steps) plan.obj(dx, dz, placed(steps, { rotation: 3 }));
       }
-      plan.obj(dx, CAMP_RADIUS, placed('stone_steps', { rotation: 3 }));
     }
+    break;
   }
   plan.obj(0, 0, placed('ward_totem', { fixed: true }));
   plan.obj(0, 3, placed('campfire', { fixed: true }));

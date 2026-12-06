@@ -412,7 +412,8 @@ export class Worldgen {
       }
     }
     if (t.water) t.bed = Math.min(Math.floor(t.h), cubeLevel(t.bed));
-    else t.h = cubeLevel(t.h);
+    // Planned landings and terraces already have elevations matched to their built stair pieces.
+    else if (!st && !camp && !cal) t.h = cubeLevel(t.h);
     if (t.slabs) t.slabs = t.slabs.map(([lo, hi]) => [cubeLevel(lo), Math.max(cubeLevel(lo) + CUBE, cubeLevel(hi))]);
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.

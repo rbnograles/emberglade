@@ -274,6 +274,14 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
   return { wallCells, walkCells };
 }
 
+/**
+ * How: Builds the shell, reserves the stair approaches and arrivals, then adds furnishings and roofing.
+ * Why: Each flight needs clear access on both storeys regardless of the house orientation.
+ * Benefits: The shared house blueprint can be used for cottages, town houses and tall halls.
+ * @param {Plan} plan - Settlement plan.
+ * @param {Object} options - Footprint, facing, style and house features.
+ * @returns {Object} Door location and local coordinates for house variants.
+ */
 export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false, dormers = null, stack = 'stone_wall', flat = false }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
@@ -314,16 +322,23 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
     }
   }
   cell(mid, d - 1, 0).obj = placed('door', { open: false, rotation: dirU[0] ? 0 : 1 });
-  if (storeys > 1 && !hollow) {
-    cell(1, 2, 0).obj = placed('stairs', { rotation: facing(...back) });
-    cell(1, 2, 1).floor = null;
-  }
-  if (storeys > 2 && !hollow) {
-    cell(2, 1, 1).obj = placed('stairs', { rotation: facing(...dirU) });
-    cell(2, 1, 2).floor = null;
+  const stairRoute = new Set();
+  if (!hollow) for (let l = 0; l < top + Number(flat); l++) {
+    const across = l % 2 === 1;
+    const [u, v] = across ? [2, 1] : [1, 2];
+    const flight = cell(u, v, l), well = cell(u, v, l + 1);
+    flight.obj = placed('stairs', { rotation: facing(...(across ? dirU : back)) });
+    well.floor = null;
+    stairRoute.add(flight).add(well);
+    stairRoute.add(across ? cell(u - 1, v, l) : cell(u, v + 1, l));
+    stairRoute.add(across ? cell(u + 1, v, l + 1) : cell(u, v - 1, l + 1));
   }
   if (furnish) {
-    const put = (u, v, l, t) => { if (l <= top) cell(u, v, l).obj = placed(t, { rotation: facing(...left) }); };
+    const put = (u, v, l, t) => {
+      if (l > top) return;
+      const c = cell(u, v, l);
+      if (!stairRoute.has(c)) c.obj = placed(t, { rotation: facing(...left) });
+    };
     put(w - 2, 1, 0, 'bed');
     put(w - 2, 2, 0, 'cabinet');
     put(1, d - 3, 0, 'shelf');
@@ -348,8 +363,7 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
       plan.put(...at(u, v), top + 1, edge ? placed('battlement') : null, edge ? null : 'stone_floor');
     }
     const [su, sv] = top % 2 ? [2, 1] : [1, 2];
-    cell(su, sv, top).obj = placed('stairs', { rotation: facing(...(top % 2 ? dirU : back)) });
-    cell(su, sv, top + 1).floor = null;
+    if (!hollow) cell(su, sv, top + 1).floor = null;
   } else roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis, true);
   // dormers break the street side of a wide roof: the first course above the eave, either side of the door
   if (!flat && (dormers ?? (w >= 7 && storeys >= 2 && !hollow)) && !gableFront) {

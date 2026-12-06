@@ -106,9 +106,7 @@ const BUILD = {
       const c = f.cell(u, v, 3);
       if (c.obj?.t === 'timber_wall') c.obj = placed('timber_wall_brace');
     }
-    f.cell(1, 0, 2).obj = placed('stairs', { rotation: facing(...f.out) });
-    f.cell(1, 0, 3).floor = null;
-    for (const [u, v, l, t] of [[-1, -1, 0, 'chest'], [1, -1, 0, 'chest'], [1, 1, 0, 'cabinet'], [-1, -1, 1, 'bed'], [1, 1, 1, 'lamp'], [-1, -1, 2, 'chest'], [-1, 1, 3, 'chest']]) f.cell(u, v, l).obj = placed(t);
+    for (const [u, v, l, t] of [[0, -1, 0, 'chest'], [1, -1, 0, 'chest'], [1, 1, 0, 'cabinet'], [1, 0, 1, 'bed'], [1, 1, 1, 'lamp'], [0, 1, 2, 'chest'], [-1, 1, 3, 'chest']]) f.cell(u, v, l).obj = placed(t);
     f.cell(0, 3, 3).obj = placed('hoist_beam', { rotation: facing(...f.out) });
   },
 
@@ -136,7 +134,7 @@ const BUILD = {
       f.cell(u, v, l).obj = placed('stairs', { rotation: facing(...(l % 2 ? [-f.out[0], -f.out[1]] : f.out)) });
       f.cell(u, v, l + 1).floor = null;
     }
-    for (const [u, v, l, t] of [[5, 0, 0, 'chest'], [3, 0, 0, 'workbench'], [3, -2, 1, 'chest'], [5, -2, 2, 'bed'], [3, 0, 3, 'chest'], [4, 0, T, 'lamp']]) f.cell(u, v, l).obj = placed(t);
+    for (const [u, v, l, t] of [[5, 0, 0, 'chest'], [3, 0, 0, 'workbench'], [3, -2, 1, 'chest'], [4, -2, 2, 'bed'], [4, 0, 3, 'chest'], [4, 0, T, 'lamp']]) f.cell(u, v, l).obj = placed(t);
     // a tight cap, no wider than the tower, so the sails stand clear of it
     const r = f.rect(2, 6, -3, 1);
     roofOver(plan, r.x0, r.x1, r.z0, r.z1, T, style.roof === 'clay' ? 'clay' : 'shingle');

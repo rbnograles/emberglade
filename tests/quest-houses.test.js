@@ -3,7 +3,7 @@ import { ITEMS } from '../src/game/items.js';
 import { OBJECTS } from '../src/world/objects.js';
 import { Plan } from '../src/world/structures.js';
 import { buildQuestHouse, QUEST_HOUSE_STYLE } from '../src/world/quest-houses.js';
-import { campAtSpot, campWardContains, CAMP_WARD_HEIGHT } from '../src/world/camp.js';
+import { campAtSpot, campWardContains, CAMP_RADIUS, CAMP_WARD_HEIGHT } from '../src/world/camp.js';
 import { Game } from '../src/game/game.js';
 import { PLACEABLE } from '../src/world/blocks.js';
 import { buildModels } from '../src/render/models.js';
@@ -44,12 +44,41 @@ describe('quest buildings', () => {
     expect(campWardContains(camp, 50.5, 60.5, CAMP_WARD_HEIGHT + 1)).toBe(false);
   });
 
+  it('matches each camp approach stair to the next landing and the surrounding ground', () => {
+    for (const drop of [1, 2, 3]) {
+      const camp = campAtSpot({ natural: (_, z) => ({ h: z < CAMP_RADIUS ? 4 : 4 - drop }) }, 0, 0);
+      let uphill = camp.h;
+      for (let z = CAMP_RADIUS; camp.approach.has(`0,${z}`); z++) {
+        const base = camp.approach.get(`0,${z}`);
+        const type = camp.cells.get(`0,${z}`).obj?.t;
+        expect(base + (OBJECTS[type]?.rise ?? 0)).toBe(uphill);
+        uphill = base;
+      }
+      expect(uphill).toBe(4 - drop);
+    }
+  });
+
   it('closes the underside of ceiling and roof blocks', () => {
     const models = buildModels();
     for (const id of ['plank_block_surface', 'stone_surface', 'brick_block_surface', 'wood_wall', 'stairs', 'stone_stairs', 'blossom_stairs', 'frost_stairs', 'verdigris_stairs']) {
       const model = models.get(id);
       expect(model.norm.some((normal, i) => i % 3 === 1 && normal === -1 && model.pos[i] === 0), id).toBe(true);
     }
+  });
+
+  it('uses uniform eighth-unit stair risers across materials', () => {
+    const models = buildModels();
+    for (const id of ['stairs', 'stone_stairs', 'brick_stairs', 'blossom_stairs', 'frost_stairs', 'verdigris_stairs', 'stone_steps']) {
+      const { pos, norm } = models.get(id);
+      const heights = [...new Set(pos.filter((v, i) => i % 3 === 1 && norm[i] === 1))].sort((a, b) => a - b);
+      const steps = id === 'stone_steps' ? 6 : 12;
+      expect(heights, id).toEqual(Array.from({ length: steps }, (_, i) => (i + 1) / 8));
+    }
+  });
+
+  it('keeps the open door leaf inside its tile', () => {
+    const { pos } = buildModels().get('door_open');
+    expect(pos.every((v, i) => i % 3 === 1 || Math.abs(v) <= 0.5)).toBe(true);
   });
 
   it('lets the player use the camp path, enter the raised treehouse and climb every hermitage loft', () => {

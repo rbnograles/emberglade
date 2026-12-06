@@ -6,7 +6,7 @@ import { ITEMS } from '../game/items.js';
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
 import { STOREY, isSeat, seatY } from '../world/worldstate.js';
 import { hash2 } from '../core/noise.js';
-import { STAIR_TURN, turnOf } from './chunks.js';
+import { doorTurn, STAIR_TURN, turnOf } from './chunks.js';
 
 // The piece a left click on this tile and level works on, in the order Game.primary and
 // Game.primaryUpper take them: a roof (with a roof in hand, or with empty hands and nothing standing
@@ -28,16 +28,12 @@ export function swingPiece(game, x, z, level) {
 function placements(models, world, piece, x, z) {
   const { y, level } = piece, px = x + 0.5, pz = z + 0.5;
   const at = (key, extra = {}) => (models.has(key) ? [{ m: models.get(key), x: px, y, z: pz, ...extra }] : []);
-  if (piece.kind === 'roof') return at(roofItem(piece.roof), { rot: roofTurn(piece.roof), y: y + 1.55 });
+  if (piece.kind === 'roof') return at(roofItem(piece.roof), { rot: roofTurn(piece.roof), y: y + STOREY });
   if (piece.kind === 'floor') return at(piece.floor);
   const obj = piece.obj, t = obj.t, ground = level === 0;
   if (t === 'gate') return at(obj.open ? 'gate_open' : 'gate');
   if (t === 'door') {
-    const m = models.get(obj.open === true ? 'door_open' : 'door_closed');
-    // a door saved before doors turned faces along the walls beside it
-    const along = ground && (OBJECTS[world.get(x, z - 1)?.t]?.block || OBJECTS[world.get(x, z + 1)?.t]?.block);
-    const rotation = ground ? obj.rotation ?? (along ? 1 : 0) : obj.rotation ?? 0;
-    return rotation === 1 ? [{ m, x: x + 1, y, z, rot: 3 }] : [{ m, x, y, z }];
+    return at(obj.open === true ? 'door_open' : 'door_closed', { rot: doorTurn(world, x, z, obj, level) });
   }
   if (t === 'fence') {
     const arms = ground ? [[1, 0], [0, -1], [-1, 0], [0, 1]].flatMap(([dx, dz], rot) => (world.get(x + dx, z + dz)?.t === 'fence' ? at('fence_arm', { rot }) : [])) : [];
