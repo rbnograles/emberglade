@@ -90,6 +90,12 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
     Swimming, riding, gliding and soaring don't widen it;
   - draw distance is `SIGHT` (walking, running, riding, flying), eased as it changes;
   - the far overhead view (`camDist` 22) is for riding only.
+
+  - scenery never moves the camera (December 2026). Trees, walls, props, roofs and glass between
+    the camera and the character are cut away in a dithered hole (`addSeeThrough` and
+    `SEE_THROUGH` in `render/follow-camera.js`, hooked into the chunk object and glass materials).
+    Only the ground and rock stop the camera, and they bring it in at rate 18, not in one frame.
+    The camera never jumps over the head to look down, at any zoom: the user rejected that.
 - **Foliage** (`render/chunks.js`): `WIND_IN` sets how far trees, grass, flowers, bushes and kelp
   sway.
 

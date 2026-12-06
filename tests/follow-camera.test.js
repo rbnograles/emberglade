@@ -58,8 +58,13 @@ it('shortens the camera arm before a wall and eases it back when the wall clears
   const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 2, 1));
   wall.position.set(0, 1, 3);
   wall.updateMatrixWorld();
-  const inset = followCameraInset(focus, desired, [wall], 0, 1 / 60, 0.25);
-  expect(inset).toBeCloseTo(2.75);
+  // in fast but not in one frame, so a bump does not jolt the view
+  const first = followCameraInset(focus, desired, [wall], 0, 1 / 60, 0.25);
+  expect(first).toBeGreaterThan(0.5);
+  expect(first).toBeLessThan(2.75);
+  let inset = first;
+  for (let i = 0; i < 30; i++) inset = followCameraInset(focus, desired, [wall], inset, 1 / 60, 0.25);
+  expect(inset).toBeCloseTo(2.75, 2);
   expect(followCameraInset(focus, desired, [], inset, 1 / 60, 0.25)).toBeGreaterThan(0);
   expect(followCameraInset(focus, desired, [], inset, 1 / 60, 0.25)).toBeLessThan(inset);
   wall.position.z = -3;

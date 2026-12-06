@@ -11,6 +11,7 @@ import { sealModel } from './homestead.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
 import { vineAt, SIDES } from '../world/vines.js';
 import { gridRaycast } from './ray-grid.js';
+import { addSeeThrough, seeThroughUniforms } from './follow-camera.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
@@ -121,7 +122,13 @@ export class Chunks {
     // the shadow of a swaying tree sways with it
     this.objectDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.objectDepth.onBeforeCompile = windy;
-    this.objectMat.onBeforeCompile = windy;
+    // scenery between the camera and the character is cut away (see addSeeThrough); shadows stay whole
+    this.seeThrough = seeThroughUniforms();
+    this.objectMat.onBeforeCompile = (shader) => {
+      windy(shader);
+      addSeeThrough(shader, this.seeThrough);
+    };
+    this.glassMat.onBeforeCompile = (shader) => addSeeThrough(shader, this.seeThrough);
     // Where in the world a pixel is, snapped to an eighth of a tile, so every effect below is drawn
     // in little squares that match the voxels. Kept within one 64-tile block so the numbers stay
     // small enough to be exact on a phone.
@@ -660,6 +667,19 @@ export class Chunks {
           }
           if (withWater) out.push(c.water);
         }
+      }
+    }
+    return out;
+  }
+
+  // The ground and rock round a spot, without scenery: what still stops the follow camera.
+  nearTerrain(px, pz) {
+    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
+    const out = [];
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = this.map.get(ccx + dx + ',' + (ccz + dz));
+        if (c) out.push(c.terrain);
       }
     }
     return out;
