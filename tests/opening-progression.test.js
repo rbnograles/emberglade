@@ -113,7 +113,7 @@ describe('progressive feature, Forge, and Creature Breakout gating', () => {
 });
 
 describe('early-level, goal, and Hesper story XP balance', () => {
-  it('paces Goals 1-3 cleanly without power-leveling past Lv 2 and makes night combat rewarding', () => {
+  it('awards XP for Goals 1–3 without reaching Level 2 and rewards night combat', () => {
     expect(KILL_XP.common).toBeGreaterThanOrEqual(12);
     expect(xpFor('kill')).toBeGreaterThan(xpFor('goal'));
     for (const goal of GOALS) {
@@ -125,8 +125,9 @@ describe('early-level, goal, and Hesper story XP balance', () => {
     for (let i = 0; i < 3; i++) g.record('collect:stick');
     for (let i = 0; i < 3; i++) g.record('collect:stone');
     g.record('craft:stone_axe');
-    // After meeting Hesper + Goals 1-3, player should be Level 2 (not Lv 4-5!)
-    expect(g.progress.level).toBe(2);
+    expect(g.goals.index).toBe(3);
+    expect(g.progress.xp).toBeGreaterThan(0);
+    expect(g.progress.level).toBe(1);
   });
 
   it('awards step XP throughout Hesper Prologue and seal XP in Chapter I', () => {

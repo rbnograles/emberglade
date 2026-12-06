@@ -7,7 +7,7 @@ import { OUTFIT_LIST } from './outfits.js';
 import { RANK_ARMOR_RECIPES, EX_SUIT_RECIPES } from './armour.js';
 import { WEAPON_RECIPES } from './weapons.js';
 import { KATANA_RECIPES } from './katanas.js';
-import { HOUSE_BLOCKS } from '../world/house-pieces.js';
+import { HOUSE_BLOCKS, WOOD_FAMILIES, STONE_FAMILIES, METAL_FAMILIES } from '../world/house-pieces.js';
 
 export const GRID = 3;
 /**
@@ -35,7 +35,9 @@ const ROOF_EXTRA = {
 };
 
 export const RECIPES = [
-  ...Object.entries(HOUSE_BLOCKS).map(([out, { materials }]) => ({ out, n: 4, shapeless: materials, station: 'workbench' })),
+  ...Object.entries(HOUSE_BLOCKS).map(([out, { materials, n = 4, pattern, legend }]) => (
+    pattern ? { out, n, pattern, legend, station: 'workbench' } : { out, n, shapeless: materials, station: 'workbench' }
+  )),
   { out: 'rime_slab', n: 4, shapeless: ['rimeglass', 'stone'], station: 'workbench' },
   { out: 'glass_block', n: 4, shapeless: ['crystal', 'stone', 'coal'], station: 'workbench' },
   { out: 'glass_pane', n: 6, shapeless: ['glass_block', 'glass_block'], station: 'workbench' },
@@ -134,6 +136,51 @@ export const RECIPES = [
   { out: 'stucco_wall', n: 4, pattern: ['#F#', '###'], station: 'workbench' },
   { out: 'battlement', n: 4, pattern: ['#.#', '###'], station: 'workbench' },
   { out: 'plank_block', n: 4, pattern: ['WWW'], station: 'workbench' },
+  { out: 'spruce_planks', n: 4, shapeless: ['wood', 'wood', 'wood', 'stick'], station: 'workbench' },
+  { out: 'birch_planks', n: 4, shapeless: ['wood', 'wood', 'wood', 'flower'], station: 'workbench' },
+  { out: 'blossom_planks', n: 4, shapeless: ['wood', 'wood', 'flower', 'flower'], station: 'workbench' },
+  { out: 'acacia_planks', n: 4, shapeless: ['wood', 'wood', 'wood', 'coal'], station: 'workbench' },
+  { out: 'dark_oak_planks', n: 4, shapeless: ['dark_oak_log'], station: null },
+  ...WOOD_FAMILIES.map(({ key, plank }) => ({
+    out: `${key}_slab`, n: 6, pattern: ['PPP'], legend: { P: plank }, station: 'workbench',
+  })),
+  { out: 'cobblestone', n: 2, pattern: ['#', '#'], station: null },
+  { out: 'stone_bricks', n: 4, pattern: ['BB', 'BB'], legend: { B: 'cobblestone' }, station: 'workbench' },
+  { out: 'deepslate', n: 4, pattern: ['KK', '##'], station: 'workbench' },
+  { out: 'sandstone', n: 4, pattern: ['#F', '#F'], station: 'workbench' },
+  ...[
+    ['cobblestone', 'cobblestone_slab'],
+    ['stone_bricks', 'stone_brick_slab'],
+    ['deepslate', 'deepslate_slab'],
+    ['brick_block', 'brick_slab'],
+    ['sandstone', 'sandstone_slab'],
+  ].map(([block, slab]) => ({
+    out: slab, n: 6, pattern: ['BBB'], legend: { B: block }, station: 'workbench',
+  })),
+  // Full Minecraft tool parity across Wooden, Stone, Copper, Iron, Silver, Gold, Diamond, Starmetal
+  { out: 'wooden_axe', n: 1, pattern: ['PP', 'P|', '.|'], legend: { P: 'plank_block' }, station: null },
+  { out: 'wooden_pickaxe', n: 1, pattern: ['PPP', '.|.', '.|.'], legend: { P: 'plank_block' }, station: 'workbench' },
+  { out: 'wooden_sword', n: 1, pattern: ['P', 'P', '|'], legend: { P: 'plank_block' }, station: 'workbench' },
+  { out: 'wooden_shovel', n: 1, pattern: ['P', '|', '|'], legend: { P: 'plank_block' }, station: 'workbench' },
+  { out: 'wooden_hoe', n: 1, pattern: ['PP', '.|', '.|'], legend: { P: 'plank_block' }, station: 'workbench' },
+  ...[['copper', 'C'], ['iron', 'I'], ['silver', 'S'], ['gold', 'G'], ['diamond', 'D'], ['starmetal', 'M']].flatMap(([tier, k]) => [
+    { out: `${tier}_shovel`, n: 1, pattern: [k, '|', '|'], station: 'workbench' },
+    { out: `${tier}_hoe`, n: 1, pattern: [`${k}${k}`, '.|', '.|'], station: 'workbench' },
+  ]),
+  // Metal storage blocks (3x3 -> 1 block), reversible bars/gems (1 block -> 9), cut metal blocks & slabs
+  ...METAL_FAMILIES.flatMap(({ key, bar, cutBlock }) => {
+    const ch = key[0].toUpperCase();
+    const block = `${key}_block`;
+    return [
+      { out: block, n: 1, pattern: [ch + ch + ch, ch + ch + ch, ch + ch + ch], station: 'workbench' },
+      { out: bar, n: 9, shapeless: [block], station: null },
+      { out: cutBlock, n: 4, pattern: ['BB', 'BB'], legend: { B: block }, station: 'workbench' },
+      { out: `${cutBlock}_slab`, n: 6, pattern: ['CCC'], legend: { C: cutBlock }, station: 'workbench' },
+    ];
+  }),
+  { out: 'diamond_block', n: 1, pattern: ['DDD', 'DDD', 'DDD'], station: 'workbench' },
+  { out: 'diamond', n: 9, shapeless: ['diamond_block'], station: null },
+  { out: 'hay_bale', n: 1, shapeless: ['wheat', 'wheat', 'wheat', 'fiber'], station: 'workbench' },
   { out: 'door', n: 1, pattern: ['WW', 'WW', 'WW'], station: 'workbench' },
   { out: 'woven_bag', n: 1, pattern: ['F.F', 'FFF'], station: 'workbench' },
   { out: 'trail_pack', n: 1, pattern: ['F|F', 'FHF', 'FFF'], station: 'workbench' },
@@ -297,8 +344,28 @@ export const RECIPES = [
   { out: 'vegetable_stew', n: 1, shapeless: ['carrot', 'potato', 'tomato'], station: 'campfire' },
 ];
 
-// Pattern as rows of item ids (null = empty).
-export const patternRows = (r) => r.pattern.map((row) => [...row].map((ch) => LEGEND[ch] ?? null));
+// Pattern as rows of item ids (null = empty), resolving recipe-local legend overrides first.
+export const patternRows = (r) => r.pattern.map((row) => [...row].map((ch) => (r.legend?.[ch] ?? LEGEND[ch]) ?? null));
+
+/** Canonical wood variants accepted by generic wood crafting recipes (`workbench`, `chest`, `bed`, `stick`, `wooden_*`). */
+export const WOOD_TAG_ITEMS = new Set([
+  'wood', 'dark_oak_log', 'plank_block', 'spruce_planks', 'birch_planks', 'blossom_planks', 'acacia_planks', 'dark_oak_planks',
+]);
+
+/** Canonical stone variants accepted by generic stone crafting recipes (`stone_axe`, `stone_pickaxe`, `stone_sword`, `hoe`, `shovel`, `campfire`, `arrow`). */
+export const STONE_TAG_ITEMS = new Set([
+  'stone', 'cobblestone', 'stone_bricks', 'deepslate', 'sandstone', 'dressed_stone',
+]);
+
+/** Generic recipes eligible for Minecraft material tag substitution after exact matching fails. */
+const GENERIC_WOOD_OUTS = new Set([
+  'stick', 'workbench', 'chest', 'bed', 'campfire', 'table', 'chair', 'shelf', 'cabinet',
+  'fence', 'gate', 'door', 'wood_wall', 'stairs',
+  'wooden_axe', 'wooden_pickaxe', 'wooden_sword', 'wooden_shovel', 'wooden_hoe',
+]);
+const GENERIC_STONE_OUTS = new Set([
+  'stone_axe', 'stone_pickaxe', 'stone_sword', 'hoe', 'shovel', 'campfire', 'arrow', 'stone_wall',
+]);
 
 // Where a recipe's ingredients go in the 3x3 grid: array of 9 ids/null.
 export function layout(r) {
@@ -333,18 +400,33 @@ const same = (a, b) => a.length === b.length && a.every((row, y) => row.length =
 
 // cells: 9 item ids or null. Returns the recipe the grid currently makes, or null.
 export function matchRecipe(cells, stations) {
-  const rows = trim(cells);
-  if (!rows) return null;
-  const flat = cells.filter(Boolean).sort().join(',');
-  const mirrored = rows.map((row) => [...row].reverse());
-  for (const r of RECIPES) {
-    if (r.station && !stations.has(r.station)) continue;
-    if (r.shapeless) {
-      if ([...r.shapeless].sort().join(',') === flat) return r;
-    } else {
+  const tryMatch = (gridCells, filter = null) => {
+    const rows = trim(gridCells);
+    if (!rows) return null;
+    const flat = gridCells.filter(Boolean).sort().join(',');
+    const mirrored = rows.map((row) => [...row].reverse());
+    for (const r of RECIPES) {
+      if (r.shapeless || (filter && !filter(r))) continue;
+      if (r.station && !stations.has(r.station)) continue;
       const want = patternRows(r);
       if (same(rows, want) || same(mirrored, want)) return r;
     }
+    for (const r of RECIPES) {
+      if (!r.shapeless || (filter && !filter(r))) continue;
+      if (r.station && !stations.has(r.station)) continue;
+      if ([...r.shapeless].sort().join(',') === flat) return r;
+    }
+    return null;
+  };
+  const exact = tryMatch(cells);
+  if (exact) return exact;
+  // Pass 2: Minecraft material-tag fallback for any wood planks/logs or any cobblestone/deepslate/stone
+  if (cells.some((id) => WOOD_TAG_ITEMS.has(id) || STONE_TAG_ITEMS.has(id))) {
+    const normalizedPlanks = cells.map((id) => (WOOD_TAG_ITEMS.has(id) ? 'plank_block' : STONE_TAG_ITEMS.has(id) ? 'stone' : id));
+    const toolMatch = tryMatch(normalizedPlanks, (r) => GENERIC_WOOD_OUTS.has(r.out) || GENERIC_STONE_OUTS.has(r.out));
+    if (toolMatch) return toolMatch;
+    const normalizedWood = cells.map((id) => (WOOD_TAG_ITEMS.has(id) ? 'wood' : STONE_TAG_ITEMS.has(id) ? 'stone' : id));
+    return tryMatch(normalizedWood, (r) => GENERIC_WOOD_OUTS.has(r.out) || GENERIC_STONE_OUTS.has(r.out));
   }
   return null;
 }
