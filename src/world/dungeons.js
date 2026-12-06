@@ -20,6 +20,8 @@ const NEAR_ORIGIN = 140;
 
 /** Layout version for fixed world dungeons; bumped whenever continental distribution rules change (3: kept clear of castle footprints). */
 export const DUNGEON_LAYOUT_VERSION = 3;
+/** Maximum dungeons (fixed or regional) allowed in one named world region. */
+export const MAX_DUNGEONS_PER_REGION = 1;
 
 /** Half-width of every walkable 3D overworld Dungeon Structure (`11 × 11` tiles, radius 5). */
 export const DUNGEON_RADIUS = 5;
@@ -461,6 +463,15 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
   ];
   const savedMap = new Map(Array.isArray(saved) ? saved.filter((s) => s && typeof s.key === 'string').map((s) => [s.key, s]) : []);
   const placed = [];
+  const usedRids = new Set();
+  const noteRid = (x, z) => {
+    const rid = gen.regionAt?.(x, z)?.rid;
+    if (Number.isInteger(rid)) usedRids.add(rid);
+  };
+  const hasRid = (x, z) => {
+    const rid = gen.regionAt?.(x, z)?.rid;
+    return Number.isInteger(rid) && usedRids.has(rid);
+  };
   const from = camp ?? { x: 0, z: 0 };
   const worldTurn = hash2(gen.seed, 42, 947) * Math.PI * 2;
 
@@ -472,6 +483,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
       const desc = makeDungeonDescriptor({ ...spec, x: prev.x, z: prev.z, h });
       out.set(spec.key, desc);
       placed.push(desc);
+      noteRid(prev.x, prev.z);
       continue;
     }
 
@@ -486,6 +498,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
     // In the region world each dungeon lies in its own tier's country: those spots are tried first.
     for (const [x, z] of gen.regionMap ? tierSpots(gen.regionMap, spec.biome ?? 'meadow', gen.seed + 945 + idx * 7) : []) {
       if (Math.hypot(x, z) < NEAR_ORIGIN) continue;
+      if (hasRid(x, z)) continue;
       const t = gen.natural(x, z);
       if (t.water || t.lava || t.shore || t.slabs || (t.land && spec.biome !== 'canyon')) continue;
       const h = flatGround(gen.natural.bind(gen), x, z, DUNGEON_RADIUS + 1, 2.2);
@@ -512,6 +525,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
           const x = Math.round(from.x + Math.cos(a) * r * xStretch);
           const z = Math.round(from.z + Math.sin(a) * r * zStretch);
           if (Math.hypot(x, z) < NEAR_ORIGIN) continue;
+          if (ease < 3 && hasRid(x, z)) continue;
           // Fast continent pre-check before evaluating full tile to keep startup instant
           if (gen.continent(x, z) < gen.type.sea + 0.015) continue;
           const t = gen.natural(x, z);
@@ -550,6 +564,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
       const desc = makeDungeonDescriptor({ ...spec, ...chosen });
       out.set(spec.key, desc);
       placed.push(desc);
+      noteRid(chosen.x, chosen.z);
     }
   }
   return out;

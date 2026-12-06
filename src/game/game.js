@@ -527,6 +527,17 @@ export class Game {
     this.journalScan = 0;
     // explored 128x128 sectors ("sx,sz") for the world-map fog-of-war overlay
     this.explored = new Set(Array.isArray(save?.explored) ? save.explored : []);
+    // discovered named regions (regionMap rid integers) for gradual map and boss-ground discovery
+    this.discoveredRegions = new Set(Array.isArray(save?.discoveredRegions) ? save.discoveredRegions.filter((r) => Number.isInteger(r)) : []);
+    if (!Array.isArray(save?.discoveredRegions) && this.explored.size && this.gen?.regionAt) {
+      for (const key of this.explored) {
+        const [sx, sz] = key.split(',').map(Number);
+        if (Number.isFinite(sx) && Number.isFinite(sz)) {
+          const rid = this.gen.regionAt((sx + 0.5) * EXPLORE_CELL, (sz + 0.5) * EXPLORE_CELL)?.rid;
+          if (Number.isInteger(rid)) this.discoveredRegions.add(rid);
+        }
+      }
+    }
     this.knock = null;
     this.combatTimer = 0; // seconds of combat mode left (see engage); not saved
     this.soaring = false; // flying on the wings of a full rank set of S or above or Unique+ flight clothing; not saved
@@ -664,9 +675,9 @@ export class Game {
       this.vehicles.forEach((v, i) => place(v, s.x - 4.5 - i * 4, s.z + 3.5));
     }
     this.worldStory = new WorldStory(this, save?.worldStory); // 180 World & Mercenary Story Quests connected to Hesper
-    this.revealAround(this.player.x, this.player.z, 2);
-    if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
-    if (this.gen.beginningCity) this.revealAround(this.gen.beginningCity.x, this.gen.beginningCity.z, 1);
+    this.revealAround(this.player.x, this.player.z, 2, true);
+    if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1, false);
+    if (this.gen.beginningCity) this.revealAround(this.gen.beginningCity.x, this.gen.beginningCity.z, 1, false);
     // A world saved under an older shape of the land may now have its player out at sea or inside a
     // mountain. Wake them at a fresh start instead; their inventory and progress come along.
     this.relocated = needsRelocation(save);
@@ -1045,6 +1056,7 @@ export class Game {
       playerFloors: this.playerFloors.size ? [...this.playerFloors] : undefined,
       playerRoofs: this.playerRoofs.size ? [...this.playerRoofs] : undefined,
       explored: [...this.explored],
+      discoveredRegions: [...this.discoveredRegions],
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
       stats: { ...this.stats },
     };
@@ -1063,9 +1075,10 @@ export class Game {
    * @param {number} x - World X coordinate.
    * @param {number} z - World Z coordinate.
    * @param {number} [radiusCells=2] - Radius in `EXPLORE_CELL` sectors to reveal.
+   * @param {boolean} [discoverRegion=true] - Whether to also mark the region containing `(x, z)` as discovered.
    * @returns {number} Number of newly revealed sectors.
    */
-  revealAround(x, z, radiusCells = 2) {
+  revealAround(x, z, radiusCells = 2, discoverRegion = true) {
     const cx = Math.floor(x / EXPLORE_CELL), cz = Math.floor(z / EXPLORE_CELL);
     const r2 = radiusCells * radiusCells + 0.5;
     let added = 0;
@@ -1079,7 +1092,59 @@ export class Game {
         }
       }
     }
+    if (discoverRegion) this.discoverRegionAt(x, z);
     return added;
+  }
+
+  /**
+   * Marks the named world region containing `(x, z)` as discovered for gradual map reveals.
+   *
+   * How: Resolves the region id (`rid`) with `gen.regionAt(x, z)` and adds it to `this.discoveredRegions`.
+   * Why: Boss grounds (`?`) and regional map details must stay hidden until the player reaches that region.
+   * Benefits:
+   * - O(1) lookup against the region grid with zero allocation once a region is already discovered.
+   * - Persists cleanly in saves and migrates older saves from `this.explored`.
+   *
+   * @param {number} x - World X coordinate.
+   * @param {number} z - World Z coordinate.
+   * @returns {boolean} True if this call newly discovered the region.
+   */
+  discoverRegionAt(x, z) {
+    const rid = this.gen?.regionAt?.(x, z)?.rid;
+    if (!Number.isInteger(rid) || this.discoveredRegions.has(rid)) return false;
+    this.discoveredRegions.add(rid);
+    return true;
+  }
+
+  /**
+   * Checks whether a named world region (`rid`) has been discovered by the player.
+   *
+   * How: Tests membership of `rid` in `this.discoveredRegions`.
+   * Why: Gates boss-ground question-mark pins and regional discovery state on the world map.
+   * Benefits:
+   * - Keeps the early-game map clear while revealing boss grounds region by region.
+   *
+   * @param {number} rid - Region index in `gen.regionMap.regions`.
+   * @returns {boolean} True when the region is discovered.
+   */
+  isRegionDiscovered(rid) {
+    return Number.isInteger(rid) && this.discoveredRegions.has(rid);
+  }
+
+  /**
+   * Checks whether the named world region at `(x, z)` has been discovered by the player.
+   *
+   * How: Resolves `rid` via `gen.regionAt(x, z)` and delegates to `isRegionDiscovered(rid)`.
+   * Why: Provides a coordinate-based check for world sites, Keepers, Twelve seals, and boss arenas.
+   * Benefits:
+   * - Single source of truth for region-level discovery across `BigMap` and pure rules modules.
+   *
+   * @param {number} x - World X coordinate.
+   * @param {number} z - World Z coordinate.
+   * @returns {boolean} True when the coordinate's region is discovered.
+   */
+  isRegionDiscoveredAt(x, z) {
+    return this.isRegionDiscovered(this.gen?.regionAt?.(x, z)?.rid);
   }
 
   /**
@@ -1131,6 +1196,7 @@ export class Game {
     const v = this.vehicle;
     const x = v?.x ?? this.player.x;
     const z = v?.z ?? this.player.z;
+    this.discoverRegionAt(x, z);
     const sight = v ? (VEHICLES[v.kind]?.fly ? 4 : 3) : 2;
     const key = `${Math.floor(x / EXPLORE_CELL)},${Math.floor(z / EXPLORE_CELL)}:${sight}`;
     if (key === this._exploreCellKey) return 0;

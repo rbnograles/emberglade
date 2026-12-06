@@ -582,6 +582,131 @@ kbd { color: #2b2420; background: #e6d7b8; }
   right: calc(max(12px, env(safe-area-inset-right)) + 92px);
 }
 #bigmap .region-card .rc-quest:empty { display: none; }
+/* Marker detail card: bottom-left, clear of buttons, legend, compass and region card */
+#bigmap .marker-card {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 48px);
+  z-index: 4;
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(52dvh, 360px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(16, 22, 42, 0.94);
+  border: 1px solid rgba(255, 246, 227, 0.22);
+  border-left: 4px solid #ffd24a;
+  color: #f8fafc;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+#bigmap .marker-card[hidden] { display: none; }
+#bigmap:has(.marker-card:not([hidden])) .region-card { display: none; }
+#bigmap .marker-card .mc-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#bigmap .marker-card .mc-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+#bigmap .marker-card .mc-cat {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+#bigmap .marker-card .mc-close {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 246, 227, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 18px;
+  line-height: 1;
+  cursor: var(--cursor-pointer);
+}
+#bigmap .marker-card .mc-close:hover { background: rgba(255, 255, 255, 0.18); }
+#bigmap .marker-card .mc-title {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.25;
+}
+#bigmap .marker-card .mc-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #93c5fd;
+}
+#bigmap .marker-card .mc-detail {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #e2e8f0;
+}
+#bigmap .marker-card .mc-list {
+  margin: 7px 0 0;
+  padding: 6px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(255, 246, 227, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #e2e8f0;
+}
+#bigmap .marker-card .mc-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#bigmap .marker-card .mc-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
+#bigmap .marker-card .mc-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#bigmap .marker-card .mc-actions button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 246, 227, 0.25);
+  background: rgba(51, 65, 102, 0.85);
+  color: #f8fafc;
+  cursor: var(--cursor-pointer);
+}
+#bigmap .marker-card .mc-actions button:hover { background: rgba(71, 88, 134, 0.95); }
+#bigmap .marker-card .mc-actions .mc-remove {
+  background: rgba(153, 45, 45, 0.85);
+  border-color: rgba(255, 150, 150, 0.45);
+}
 /* The Legend panel (L) drops down under the buttons on the right */
 #bigmap .map-legend {
   left: auto;
@@ -641,6 +766,17 @@ kbd { color: #2b2420; background: #e6d7b8; }
   #menu .world i { grid-column: 2; }
   #settings .keys { grid-template-columns: 1fr; } #settings .row { flex-wrap: wrap; }
   .character { flex-wrap: wrap; } #look-preview { width: 90px; height: 110px; }
+  #bigmap .marker-card {
+    top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+    bottom: auto;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: 44dvh;
+    padding: 8px 10px;
+  }
+  #bigmap .marker-card .mc-close { width: 32px; height: 32px; }
+  #bigmap .marker-card .mc-actions button { min-height: 34px; padding: 5px 12px; }
 }
 
 /* ---------- question box (replaces the browser's confirm and alert) ---------- */
@@ -755,6 +891,9 @@ kbd { color: #2b2420; background: #e6d7b8; }
   #bigmap .guide-card { max-width: calc(100vw - 24px); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 34px); padding: 6px 10px 7px; font-size: clamp(10px, 2.6dvh, 13px); }
   #bigmap .guide-card b { font-size: clamp(11px, 3dvh, 15px); }
   #bigmap .guide-card button { min-height: 32px; }
+  #bigmap .marker-card { left: 10px; right: 10px; width: auto; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 38px); max-height: 44dvh; padding: 8px 10px; }
+  #bigmap .marker-card .mc-close { width: 32px; height: 32px; }
+  #bigmap .marker-card .mc-actions button { min-height: 34px; padding: 5px 12px; }
 }
 @media (pointer: coarse) and (max-height: 560px) {
   #menu .shell { width: calc(100vw - 16px); height: calc(100dvh - 16px); }

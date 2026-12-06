@@ -604,6 +604,8 @@ export class Worldgen {
    */
   setFixedDungeons(sites) {
     this.fixedDungeons = sites;
+    this._dungeonRids = null;
+    this.dungeons.clear();
     if (sites) {
       for (const d of sites.values()) {
         this.dungeonSlotMeta.set(d.slot, { tier: d.tier, totalFloors: d.totalFloors, calamity: !!d.calamity });
@@ -739,19 +741,50 @@ export class Worldgen {
    * @param {number} cellZ - Dungeon grid Z index.
    * @returns {Object|null} Dungeon descriptor or `null`.
    */
+  /**
+   * Returns the single regional dungeon (if any) in `DCELL` cell `(cellX, cellZ)`, enforcing
+   * at most 1 dungeon (fixed or regional) per named world region.
+   *
+   * How: Evaluates `planDungeon()` and rejects candidates whose region `rid` already holds a fixed
+   * dungeon or another regional dungeon cell.
+   * Why: Guarantees clean 1-dungeon-per-region distribution across the continent.
+   * Benefits:
+   * - Zero duplicate dungeons crowding a single region while preserving deterministic coordinates.
+   *
+   * @param {number} cellX - Dungeon grid X index.
+   * @param {number} cellZ - Dungeon grid Z index.
+   * @returns {Object|null} Dungeon descriptor or `null`.
+   */
   dungeonFor(cellX, cellZ) {
     const key = cellX + ',' + cellZ;
     if (!this.dungeons.has(key)) {
+      if (!this._dungeonRids) {
+        this._dungeonRids = new Map();
+        if (this.fixedDungeons) {
+          for (const d of this.fixedDungeons.values()) {
+            const rid = this.regionAt?.(d.x, d.z)?.rid;
+            if (Number.isInteger(rid)) this._dungeonRids.set(rid, d.key);
+          }
+        }
+      }
       const dg = planDungeon(
         this.seed,
         cellX,
         cellZ,
         (x, z) => this.natural(x, z),
-        (x, z) => !this.settlementsNear(x, z, 165).length
-          && dungeonFootprintClear(this, x, z)
-          && !(this.fixedDungeons && [...this.fixedDungeons.values()].some((f) => Math.hypot(f.x - x, f.z - z) < 85)),
+        (x, z) => {
+          const rid = this.regionAt?.(x, z)?.rid;
+          if (Number.isInteger(rid) && this._dungeonRids.has(rid) && this._dungeonRids.get(rid) !== key) return false;
+          return !this.settlementsNear(x, z, 165).length
+            && dungeonFootprintClear(this, x, z)
+            && !(this.fixedDungeons && [...this.fixedDungeons.values()].some((f) => Math.hypot(f.x - x, f.z - z) < 85));
+        },
       );
-      if (dg) this.dungeonSlotMeta.set(dg.slot, { tier: dg.tier, totalFloors: dg.totalFloors, calamity: false });
+      if (dg) {
+        const rid = this.regionAt?.(dg.x, dg.z)?.rid;
+        if (Number.isInteger(rid)) this._dungeonRids.set(rid, key);
+        this.dungeonSlotMeta.set(dg.slot, { tier: dg.tier, totalFloors: dg.totalFloors, calamity: false });
+      }
       this.dungeons.set(key, dg);
     }
     return this.dungeons.get(key);

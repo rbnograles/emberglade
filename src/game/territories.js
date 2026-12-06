@@ -4,6 +4,57 @@ import { allowsTerritoryLevel, regionOf } from '../world/regions.js';
 import { bodyOf, hitBodyOf, seaSubmergeY } from './game.js';
 import { WATER_Y } from '../world/worldgen.js';
 import { PIT_HEADROOM, PIT_RIM, pitReach } from '../world/boss-pit.js';
+import { RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from '../world/region-map.js';
+
+/** Maximum Legendary+ boss field arenas allowed per land region. */
+export const MAX_BOSSES_PER_REGION = 2;
+/** Maximum sea boss territories allowed per open-sea region. */
+export const MAX_SEA_BOSSES_PER_REGION = 2;
+/** Minimum tile separation between two boss arenas inside the same region. */
+export const MIN_BOSS_SPREAD = 420;
+
+const regionBoundsCache = new WeakMap();
+
+/**
+ * Computes and caches world-coordinate bounding boxes `{ x0, z0, x1, z1 }` for every region
+ * (`0..regions.length - 1`) in `regionMap`, using land cells for land regions and sea cells for
+ * open-sea regions.
+ *
+ * How: Scans `regionMap.grid` once (`468 × 220` cells) and records min/max world bounds per `rid`,
+ * caching the result in a `WeakMap` keyed by `regionMap`.
+ * Why: Lets `Territories` enforce per-region boss quotas and spread-apart placement purely in
+ * `src/game/` with zero UI imports and O(1) lookups after the first pass.
+ * Benefits:
+ * - Prevents bosses from clustering or missing land regions due to ocean grid cells.
+ *
+ * @param {object} regionMap - Region map from `Worldgen.regionMap`.
+ * @returns {Array<{ x0: number, z0: number, x1: number, z1: number } | null>} Bounds indexed by `rid`.
+ */
+function regionBoundsFor(regionMap) {
+  let cached = regionBoundsCache.get(regionMap);
+  if (cached) return cached;
+  const { grid, land, regions } = regionMap;
+  const boxes = regions.map(() => ({ x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity }));
+  for (let cz = 0; cz < RGRID_Z; cz++) {
+    const z0 = cz * RCELL - WORLD_HALF_Z;
+    for (let cx = 0; cx < RGRID_X; cx++) {
+      const i = cz * RGRID_X + cx;
+      const rid = grid[i];
+      const reg = regions[rid];
+      if (!reg) continue;
+      if (!!reg.sea === !!land[i]) continue;
+      const x0 = cx * RCELL - WORLD_HALF_X;
+      const b = boxes[rid];
+      if (x0 < b.x0) b.x0 = x0;
+      if (z0 < b.z0) b.z0 = z0;
+      if (x0 + RCELL > b.x1) b.x1 = x0 + RCELL;
+      if (z0 + RCELL > b.z1) b.z1 = z0 + RCELL;
+    }
+  }
+  cached = boxes.map((b) => (b.x0 === Infinity ? null : b));
+  regionBoundsCache.set(regionMap, cached);
+  return cached;
+}
 
 // The great creatures (Legendary and above) do not roam: each keeps a territory, a
 // circle of ground fifty tiles across that it wanders and never leaves, and fights whoever comes into
@@ -165,21 +216,155 @@ export class Territories {
     this.slain = Object.fromEntries(days(saved?.slain)); // key -> the day it comes back
     this.wounds = Object.fromEntries(days(saved?.wounds)); // key -> its health, until dawn heals it
     this.cells = new Map();
+    this.rawCells = new Map();
+    this.regionPlans = new Map(); // rid -> { list: Array<object>, keys: Set<string> }
     this.pits = new Map(); // territory key -> its pit (pitOf), worked out once
     this.wait = 0;
   }
 
   toJSON() { return { seen: [...this.seen], slain: { ...this.slain }, wounds: { ...this.wounds } }; }
 
+  /**
+   * Evaluates and caches the raw candidate territory for cell `(cx, cz)` without triggering recursive
+   * pit lookups.
+   *
+   * @param {number} cx - Territory cell X.
+   * @param {number} cz - Territory cell Z.
+   * @returns {object | null} Raw candidate territory or null.
+   */
+  rawAt(cx, cz) {
+    const key = cx + ',' + cz;
+    if (this.rawCells.has(key)) return this.rawCells.get(key);
+    const gen = this.game.gen;
+    const prev = gen._inLookup;
+    gen._inLookup = true;
+    let t = null;
+    try {
+      t = territoryIn(gen, cx, cz);
+    } finally {
+      gen._inLookup = prev;
+    }
+    this.rawCells.set(key, t);
+    return t;
+  }
+
+  /**
+   * Selects up to `MAX_BOSSES_PER_REGION` (or `MAX_SEA_BOSSES_PER_REGION`) spread-apart boss arenas
+   * for region `rid`, preferring distinct creature species and keeping at least `MIN_BOSS_SPREAD`
+   * tiles between arenas.
+   *
+   * How: Scans `TERRITORY_CELL` squares overlapping `rid`'s region bounds, filters to valid land/sea
+   * candidates belonging to `rid`, picks a deterministic first boss clear of fortresses/dungeons,
+   * and uses furthest-point selection for remaining quota slots.
+   * Why: Prevents dense 256-tile grid clustering (e.g. 20+ duplicate bosses on one island) while
+   * ensuring every land and sea region gets clean, well-spaced boss encounters.
+   * Benefits:
+   * - Guarantees `<= 2` Legendary+ boss field arenas per region, spread nicely across each region.
+   * - Cached once per `rid` for O(1) lookups on subsequent frames and chunk queries.
+   *
+   * @param {number} rid - Region index in `gen.regionMap.regions`.
+   * @returns {Array<object>} Selected boss territory descriptors for `rid`.
+   */
+  regionBosses(rid) {
+    const gen = this.game.gen;
+    if (!gen?.regionMap || !Number.isInteger(rid)) return [];
+    if (this.regionPlans.has(rid)) return this.regionPlans.get(rid).list;
+    const reg = gen.regionMap.regions[rid];
+    const box = reg ? regionBoundsFor(gen.regionMap)[rid] : null;
+    if (!reg || !box) {
+      const empty = { list: [], keys: new Set() };
+      this.regionPlans.set(rid, empty);
+      return empty.list;
+    }
+    const quota = reg.sea ? MAX_SEA_BOSSES_PER_REGION : (reg.cells < 320 ? 1 : MAX_BOSSES_PER_REGION);
+    const C = TERRITORY_CELL;
+    const x0 = reg.sea ? Math.max(box.x0, reg.x - 1600) : box.x0;
+    const x1 = reg.sea ? Math.min(box.x1, reg.x + 1600) : box.x1;
+    const z0 = reg.sea ? Math.max(box.z0, reg.z - 1600) : box.z0;
+    const z1 = reg.sea ? Math.min(box.z1, reg.z + 1600) : box.z1;
+    const candidates = [];
+    for (let cz = Math.floor(z0 / C); cz <= Math.floor(z1 / C); cz++) {
+      for (let cx = Math.floor(x0 / C); cx <= Math.floor(x1 / C); cx++) {
+        // Quick region pre-check before running full tile/settlement lookup in territoryIn
+        const mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
+        if (gen.regionAt(mx, mz)?.rid !== rid
+          && gen.regionAt(cx * C + 24, cz * C + 24)?.rid !== rid
+          && gen.regionAt((cx + 1) * C - 24, (cz + 1) * C - 24)?.rid !== rid) continue;
+        const t = this.rawAt(cx, cz);
+        if (!t || !!t.sea !== !!reg.sea) continue;
+        if (gen.regionAt(t.x, t.z)?.rid !== rid) continue;
+        candidates.push(t);
+      }
+    }
+    // Sort deterministically by seeded score, preferring spots clear of fixed fortresses & dungeons
+    const clearOfMajor = (t) => {
+      if (gen.fortresses) {
+        for (const f of gen.fortresses.values()) if (Math.hypot(f.x - t.x, f.z - t.z) < 180) return false;
+      }
+      if (gen.fixedDungeons) {
+        for (const d of gen.fixedDungeons.values()) if (Math.hypot(d.x - t.x, d.z - t.z) < 180) return false;
+      }
+      return true;
+    };
+    candidates.sort((a, b) => {
+      const ca = clearOfMajor(a) ? 0 : 1, cb = clearOfMajor(b) ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      return hash2(Math.floor(a.x), Math.floor(a.z), gen.seed + 519) - hash2(Math.floor(b.x), Math.floor(b.z), gen.seed + 519);
+    });
+
+    const chosen = [];
+    if (candidates.length > 0) {
+      chosen.push(candidates[0]);
+      while (chosen.length < quota) {
+        let best = null;
+        let bestScore = -1;
+        for (const c of candidates) {
+          if (chosen.includes(c)) continue;
+          const minDist = Math.min(...chosen.map((p) => Math.hypot(p.x - c.x, p.z - c.z)));
+          if (minDist < MIN_BOSS_SPREAD) continue;
+          const distinctBonus = chosen.some((p) => p.kind === c.kind) ? 0 : 10000;
+          const score = distinctBonus + minDist;
+          if (score > bestScore) {
+            bestScore = score;
+            best = c;
+          }
+        }
+        if (!best) break;
+        chosen.push(best);
+      }
+    }
+
+    const keys = new Set(chosen.map((t) => t.key));
+    const plan = { list: chosen, keys };
+    this.regionPlans.set(rid, plan);
+    for (const c of candidates) {
+      this.cells.set(c.key, keys.has(c.key) ? c : null);
+    }
+    return chosen;
+  }
+
   at(cx, cz) {
     const key = cx + ',' + cz;
-    if (!this.cells.has(key)) {
-      // working it out reads tiles, and building one asks for its pit, which can work this square out
-      // first: keep that one
-      const t = territoryIn(this.game.gen, cx, cz);
-      if (!this.cells.has(key)) this.cells.set(key, t);
+    if (this.cells.has(key)) return this.cells.get(key);
+    const t = this.rawAt(cx, cz);
+    if (!t) {
+      this.cells.set(key, null);
+      return null;
     }
-    return this.cells.get(key);
+    const gen = this.game.gen;
+    if (!gen?.regionMap) {
+      this.cells.set(key, t);
+      return t;
+    }
+    const reg = gen.regionAt(t.x, t.z);
+    if (!reg || !!t.sea !== !!reg.sea) {
+      this.cells.set(key, null);
+      return null;
+    }
+    this.regionBosses(reg.rid);
+    const selected = this.regionPlans.get(reg.rid)?.keys.has(key) ? t : null;
+    this.cells.set(key, selected);
+    return selected;
   }
 
   byKey(key) {
