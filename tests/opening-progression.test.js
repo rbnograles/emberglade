@@ -12,7 +12,7 @@ import {
 } from '../src/game/unlocks.js';
 import { xpFor, KILL_XP } from '../src/game/progress.js';
 import { GOALS } from '../src/game/goals.js';
-import { PROLOGUE } from '../src/game/story.js';
+import { ACT_I } from '../src/game/story.js';
 import { getGuideStep } from '../src/game/guide-story.js';
 import { heldConsumableAction, autoNeedAction, placeActionVerb } from '../src/ui/touch-actions.js';
 
@@ -113,7 +113,7 @@ describe('progressive feature, Forge, and Creature Breakout gating', () => {
 });
 
 describe('early-level, goal, and Hesper story XP balance', () => {
-  it('paces Goals 1-3 cleanly without power-leveling past Lv 2 and makes night combat rewarding', () => {
+  it('awards XP for Goals 1–3 without reaching Level 2 and rewards night combat', () => {
     expect(KILL_XP.common).toBeGreaterThanOrEqual(12);
     expect(xpFor('kill')).toBeGreaterThan(xpFor('goal'));
     for (const goal of GOALS) {
@@ -125,20 +125,23 @@ describe('early-level, goal, and Hesper story XP balance', () => {
     for (let i = 0; i < 3; i++) g.record('collect:stick');
     for (let i = 0; i < 3; i++) g.record('collect:stone');
     g.record('craft:stone_axe');
-    // After meeting Hesper + Goals 1-3, player should be Level 2 (not Lv 4-5!)
-    expect(g.progress.level).toBe(2);
+    expect(g.goals.index).toBe(3);
+    expect(g.progress.xp).toBeGreaterThan(0);
+    expect(g.progress.level).toBe(1);
   });
 
   it('awards step XP throughout Hesper Prologue and seal XP in Chapter I', () => {
     const g = new Game(null, { seed: 4, mode: 'story' });
-    expect(PROLOGUE[0].steps[0].xp).toBeGreaterThan(0);
-    expect(PROLOGUE[0].steps[1].xp).toBeGreaterThan(0);
-    expect(PROLOGUE[0].steps[2].xp).toBeGreaterThan(0);
+    expect(ACT_I[0].steps[0].xp).toBeGreaterThan(0);
+    expect(ACT_I[0].steps[1].xp).toBeGreaterThan(0);
+    expect(ACT_I[0].steps[2].xp).toBeGreaterThan(0);
 
     const before = g.progress.xp;
     g.story.talkedTo(hesper);
     expect(g.progress.xp).toBeGreaterThan(before);
 
+    g.story.done = true;
+    g.twelve.slain.add('griffin');
     const beforeSeal = g.progress.level * 10000 + g.progress.xp;
     g.twelve.take('griffin');
     expect(g.progress.level * 10000 + g.progress.xp).toBeGreaterThan(beforeSeal);

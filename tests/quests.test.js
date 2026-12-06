@@ -199,7 +199,7 @@ describe('tiers of creature', () => {
     // boss's toughness; the dragon is past level 550, where there is none
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp * Math.sqrt(greatToughness(35))));
+    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp * Math.sqrt(greatToughness(200))));
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
     expect(ENEMY_KINDS.dragon.hp).toBe(Math.round(1100 * mightOf('dragon', 'mythical').hp));
     expect(ENEMY_KINDS.dragon.might).toBe(mightOf('dragon', 'mythical').hit);

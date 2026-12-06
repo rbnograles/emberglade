@@ -550,7 +550,7 @@ export class Game {
     this.gen.setBeginningCity(Number.isInteger(beginSpot?.x) && Number.isInteger(beginSpot?.z)
       ? beginningCityAtSpot(this.gen, beginSpot.x, beginSpot.z)
       : planBeginningCity(this.gen, this.gen.camp, (x, z) => this.clearOfGreatCreatures(x, z)));
-    this.story = new Story(this, made?.mode, save?.story);
+    this.story = new Story(this, made?.mode, save?.story, save?.twelve);
     // the Twelve's sites: where the save kept them, else planned from the seed (clear of the great creatures)
     this.gen.setTwelve(sitesFor(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, TWELVE_CLEAR.territories).length, save?.twelve?.sites));
     // the 4 Known Dungeons + 12 Calamity Dungeons (Lv 100+): spread across all continents (re-spreads pre-v2 cramped saves)
@@ -5625,7 +5625,8 @@ export class Game {
       this.toast('You can only sleep in the evening or at night');
       return false;
     }
-    if (this.disasters?.coming && !this.disasters.current && this.day >= this.disasters.coming.day && this.rules.enemies > 0) {
+    if (this.disasters?.coming && !this.disasters.current && this.day >= this.disasters.coming.day
+      && this.rules.enemies > 0 && this.disasters.isUnlocked()) {
       this.disasters.start();
     }
     this.startDay('sleep');

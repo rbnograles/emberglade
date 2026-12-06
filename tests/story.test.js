@@ -5,7 +5,7 @@ import { LCELL } from '../src/world/landmarks.js';
 import { Game } from '../src/game/game.js';
 import { BLOCK } from '../src/world/columns.js';
 import { HESPER_ID } from '../src/game/villagers.js';
-import { PROLOGUE } from '../src/game/story.js';
+import { ACT_I } from '../src/game/story.js';
 import { questMark } from '../src/render/characters.js';
 import { slotInfo } from '../src/game/save.js';
 
@@ -220,7 +220,7 @@ describe("Hesper's prologue", () => {
     expect(said[0]).toMatch(/slept by my fire/);
     expect(s.step).toBe(1);
     expect(s.progress).toEqual({});
-    expect(s.hudLine()).toMatchObject({ who: 'Story · day 1 · 2/3' });
+    expect(s.hudLine()).toMatchObject({ who: 'Act I · Stage 1/12' });
     g.record('place:campfire');
     expect(s.step).toBe(2);
     expect(s.current.night).toBe(true);
@@ -235,19 +235,14 @@ describe("Hesper's prologue", () => {
     expect([s.day, s.step]).toEqual([0, 2]);
     g.startDay();
     expect([s.day, s.step]).toEqual([1, 0]);
-    expect(s.opens).toBe(null);
     expect(s.current.need).toEqual({ 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 });
     expect(s.mark()).toBe('!');
   });
 
-  it("opens a finished day's next day at the next dawn, not before", () => {
+  it("opens the next stage whenever the current stage ends", () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 2 });
     s.complete();
-    expect(s.current).toBe(null);
-    expect(s.opens).toBe(g.day + 1);
-    expect(s.hudLine().state).toBe('rest');
-    g.startDay();
     expect(s.current.need).toEqual({ reach: 1 });
     expect(s.fresh).toBe(true);
   });
@@ -283,13 +278,13 @@ describe("Hesper's prologue", () => {
     expect(s.mark()).toBe('?');
     const coins = g.inv.count('coin'), before = g.progress.level * 1e6 + g.progress.xp;
     const said = s.talkedTo(hesper);
-    expect(s.done).toBe(true);
-    expect(said.join(' ')).toMatch(/twelve seals/);
+    expect(s.done).toBe(false);
+    expect(said.join(' ')).toMatch(/Cockatrice/);
     expect(g.inv.count('coin')).toBe(coins + 30);
     expect(g.progress.level * 1e6 + g.progress.xp).toBeGreaterThan(before);
     s.talkedTo(hesper);
     expect(g.inv.count('coin')).toBe(coins + 30);
-    expect(s.hudLine().who).toBe('The Twelve · 0/12'); // chapter 1 takes the story line over
+    expect(s.hudLine().who).toBe('Act I · Stage 4/12');
     expect(s.mark()).toBe('');
   });
 
@@ -318,14 +313,14 @@ describe("Hesper's prologue", () => {
     g.record('place:campfire');
     g.startDay();
     expect(s.day).toBe(1);
-    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[0].close, PROLOGUE[1].steps[0].say]);
-    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[1].steps[0].say]);
+    expect(s.talkedTo(hesper)).toEqual([ACT_I[0].close, ACT_I[1].steps[0].say]);
+    expect(s.talkedTo(hesper)).toEqual([ACT_I[1].steps[0].say]);
     Object.assign(s, { day: 1, step: 2 });
     g.time = 0.6;
     g.sleep();
     expect(s.day).toBe(2);
-    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[1].close, s.fill(PROLOGUE[2].steps[0].say)]);
-    expect(s.talkedTo(hesper)).toEqual([s.fill(PROLOGUE[2].steps[0].say)]);
+    expect(s.talkedTo(hesper)).toEqual([ACT_I[1].close, s.fill(ACT_I[2].steps[0].say)]);
+    expect(s.talkedTo(hesper)).toEqual([s.fill(ACT_I[2].steps[0].say)]);
   });
 
   it('loads a saved story back as it was', () => {

@@ -21,7 +21,7 @@
 import { GOALS, rewardText } from '../game/goals.js';
 import { ITEMS } from '../game/items.js';
 import { OBJECTS } from '../world/objects.js';
-import { PROLOGUE, END_COINS } from '../game/story.js';
+import { END_COINS } from '../game/story.js';
 import { CHAPTER_COINS } from '../game/twelve.js';
 import { LORE, TWELVE_ORDER } from '../game/mythics.js';
 import { MAX_RAID_BREAKS } from '../game/raids.js';
@@ -191,9 +191,9 @@ export function buildQuestDetail(game, key) {
         const facts = camp ? [['Location', camp.seen ? distanceText(p, camp.x, camp.z).text : 'Search for rising campfire smoke']] : [];
         return {
           tone: 'story',
-          eyebrow: 'Main Story · Prologue',
+          eyebrow: 'Act I · Stage 1/12',
           title: tale.what,
-          status: tale.state || 'Prologue',
+          status: tale.state || 'First Light',
           summary: camp?.seen
             ? "Hesper keeps a watch fire nearby. Walk up to her at her camp and press F to begin Emberglade's story."
             : 'Villagers speak of an old watcher named Hesper. Ask around in villages for rumours or look for a thin column of smoke on the horizon.',
@@ -203,24 +203,10 @@ export function buildQuestDetail(game, key) {
         };
       }
 
-      if (story.opens !== null) {
-        const closeLine = PROLOGUE[story.day - 1]?.close ?? 'Rest until morning. Hesper has more for you at dawn.';
-        return {
-          tone: 'story',
-          eyebrow: `Main Story · Day ${story.day} Complete`,
-          title: 'Wait for Dawn',
-          status: 'Rest',
-          summary: closeLine,
-          tip: touchWords('Sleep in a bed or wait for sunrise to begin the next day of Hesper’s prologue.'),
-          facts: [['Next chapter', `Opens on Day ${story.opens}`]],
-          mapAction: mapToCamp,
-        };
-      }
-
-      const dayDef = PROLOGUE[story.day];
       const step = story.current;
-      const steps = dayDef?.steps ?? [];
-      const checklist = steps.map((s, idx) => {
+      const steps = story.stage.steps ?? [];
+      const checklist = story.trialObjectives().map(({ text, done }) => ({ label: text, progress: done ? 'Done' : 'Open', done }));
+      checklist.push(...steps.map((s, idx) => {
         const want = Object.values(s.need).reduce((a, b) => a + b, 0);
         const have = idx < story.step
           ? want
@@ -232,12 +218,12 @@ export function buildQuestDetail(game, key) {
           progress: idx < story.step ? 'Done' : idx === story.step && want > 1 ? `${have}/${want}` : idx === story.step ? 'Now' : 'Next',
           done: idx < story.step,
         };
-      });
+      }));
 
-      let tip = 'Follow Hesper’s guidance to complete this step.';
-      if (step?.night) tip = 'Stay warm near a campfire or shelter indoors and live through the night without fainting.';
-      else if (step?.need?.['talk:hesper']) tip = 'Return to Hesper at her camp and press F to report back.';
-      else if (step?.need?.reach || step?.need?.['talk:village']) tip = 'Travel to the settlement marked for Day 3 and speak with any villager inside.';
+      let tip;
+      if (step?.night) tip = 'Stay near a campfire or shelter indoors. Survive the night without fainting.';
+      else if (step?.need?.['talk:hesper']) tip = 'Press F near Hesper to report back.';
+      else if (step?.need?.reach || step?.need?.['talk:village']) tip = 'Travel to the marked settlement. Speak to a citizen.';
 
       let mapAction = mapToCamp;
       const facts = [];
@@ -255,19 +241,19 @@ export function buildQuestDetail(game, key) {
 
       return {
         tone: 'story',
-        eyebrow: `Main Story · Prologue Day ${story.day + 1}`,
-        title: tale.what,
-        status: tale.state || `Step ${story.step + 1}/${steps.length}`,
-        summary: step ? story.fill(step.say) : tale.what,
-        tip: touchWords(tip),
+        eyebrow: tale.who,
+        title: story.stage.title,
+        status: tale.state || (steps.length > 1 ? `Step ${story.step + 1}/${steps.length}` : ''),
+        summary: story.fill(step?.say ?? story.stage.say),
+        tip: tip ? touchWords(tip) : undefined,
         checklist,
         facts,
-        reward: `Prologue finish: ${END_COINS} coins · +50% level XP · Marks all 12 Seal sites`,
+        reward: story.day < 3 ? `City report · ${END_COINS} coins · World Chronicles` : 'Complete Act I to reveal the Twelve Seals.',
         mapAction,
       };
     }
 
-    // 2. Chapter I: The Twelve
+    // 2. Act II: The Twelve Seals
     const twelve = game.twelve;
     if (twelve && !twelve.done) {
       const taken = twelve.taken.length;
@@ -295,7 +281,7 @@ export function buildQuestDetail(game, key) {
       }
       return {
         tone: 'story',
-        eyebrow: `Chapter I · The Twelve (${taken}/${TWELVE_ORDER.length})`,
+        eyebrow: `Act II · The Twelve Seals (${taken}/${TWELVE_ORDER.length})`,
         title: tale.what,
         status: tale.state || `${taken}/${TWELVE_ORDER.length}`,
         summary: twelve.pointer?.() ?? tale.what,

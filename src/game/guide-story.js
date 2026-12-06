@@ -12,7 +12,7 @@
  * Benefits:
  * - Automatically advances in lockstep with real gameplay milestones — never stale or out of order.
  * - Adapts seamlessly between Keyboard/Mouse and Mobile Touch button names.
- * - Steps aside cleanly once the player completes the prologue and reaches Level 12.
+ * - Hands off to the trials after the City of Beginning report.
  *
  * @module game/guide-story
  */
@@ -148,7 +148,7 @@ export const GUIDE_CHAPTERS = Object.freeze([
     id: 'day3_city',
     step: 11,
     total: 12,
-    badge: 'GUIDE · DAY 3 ROAD',
+    badge: 'GUIDE · CITY OF BEGINNING',
     title: 'Journey to the City of Beginning',
     storyLine: 'Hesper wants you to visit the City of Beginning, speak to its citizens about the dusk, and return to her.',
     actionDesktop: 'Press M to open World Map · Follow your Compass · Press F to Talk',
@@ -159,12 +159,11 @@ export const GUIDE_CHAPTERS = Object.freeze([
     id: 'wider_world',
     step: 12,
     total: 12,
-    badge: 'GUIDE · CHAPTER I',
-    title: 'Seek the Twelve Seals & watch the Low Ember',
-    storyLine: 'Hesper revealed the Twelve Seals and the 15-day Creature Breakouts. Watch Mercenaries (Lv 7+) and explore!',
-    actionDesktop: 'Press M for Twelve Seals · Check HUD for Breakouts, Paths & Mercenaries',
-    actionTouch: 'Tap Minimap for Twelve Seals · Watch HUD for Breakouts & Mercenaries',
-    highlight: '#minimap',
+    badge: 'GUIDE · THE TWELVE TRIALS',
+    title: 'Follow the Twelve Trials',
+    storyLine: 'Hesper sends you after the great beasts of the first four countries. Her Watchers have left chronicles along the road.',
+    actionDesktop: 'Select the main story objective for trial details. Press J for World Chronicles.',
+    actionTouch: 'Tap the main story objective for trial details. Open World Chronicles from the Chronicle.',
   },
 ]);
 
@@ -172,11 +171,11 @@ const CHAPTER_BY_ID = Object.fromEntries(GUIDE_CHAPTERS.map((c) => [c.id, c]));
 
 /**
  * Resolves the single active Progressing Guide step for `game`, or `null` once onboarding is
- * complete (`story.done` and Level 12+).
+ * complete (Stage 3 complete and Level 12+).
  *
  * How: Evaluates priority-ordered gameplay states — urgent survival needs (hungry/thirsty early),
  * Hesper's Day 1–3 prologue milestones, early Goals 1–5, unspent Level 2 stat point, Level 3
- * Chronicle unlock, Level 5 Skills unlock, and Chapter I handoff — returning the first matching
+ * Chronicle unlock, Level 5 Skills unlock, and the Legendary trials handoff — returning the first matching
  * chapter descriptor.
  * Why: Ensures the guide always tells the player the most helpful *next* action and button right now
  * instead of showing a static list.
@@ -195,8 +194,7 @@ export function getGuideStep(game, hints = {}) {
   const goalIdx = game.goals.index ?? 0;
   const p = game.player ?? {};
 
-  // Onboarding concludes cleanly once Hesper's Prologue is done and the player is Lv 12+
-  if (story.done && lv >= 12) return null;
+  if (story.done || (story.day >= 3 && lv >= 12)) return null;
 
   // Urgent early survival callout if food or water drops below 6 during the early levels
   const canAutoEat = (p.hunger ?? 10) < 6 && (game.foodSlot?.() ?? -1) >= 0;
@@ -255,6 +253,6 @@ export function getGuideStep(game, hints = {}) {
     return CHAPTER_BY_ID.meet_hesper;
   }
 
-  // 11. Chapter I handoff (Prologue done, Lv < 12)
-  return CHAPTER_BY_ID.wider_world;
+  // Hand off to the Twelve Trials after the city report.
+  return story.day >= 3 ? CHAPTER_BY_ID.wider_world : null;
 }

@@ -15,7 +15,7 @@ import { DAY_SECONDS } from '../src/game/game.js';
 import { MAX_RAID_BREAKS } from '../src/game/raids.js';
 
 const newGame = () => {
-  const g = new Game({ seed: 1 });
+  const g = new Game({ seed: 1, story: { met: true, done: true } });
   g.spawnTimer = g.golemTimer = g.wanderTimer = g.denizenTimer = Infinity;
   g.time = 0.2;
   return g;
@@ -139,7 +139,23 @@ describe('giants', () => {
   });
 });
 
-describe('the monthly breakout', () => {
+describe('the Low Ember breakout', () => {
+  it.each(['story', 'exploration'])('waits for Act I in %s mode', (mode) => {
+    const g = veteran(newGame()), t = landTerritories(g).find((x) => g.disasters.castleFor(x));
+    g.story.mode = mode;
+    g.story.done = false;
+    goTo(g, t.x + 40, t.z);
+    g.day = FIRST_DISASTER;
+    g.disasters.tick(0.1);
+    expect(g.disasters.coming).toBeNull();
+    expect(g.disasters.current).toBeNull();
+    warnOf(g, t, g.disasters.castleFor(t)); // A warning may remain in an older save.
+    g.time = 0.5;
+    g.sleep();
+    expect(g.disasters.current).toBeNull();
+  });
+
+
   it('warns the world three days ahead of a creature near the player, marching on the castle nearest its home', () => {
     const g = veteran(newGame()), told = heralds(g), t = landTerritories(g).find((x) => g.disasters.castleFor(x));
     goTo(g, t.x + 40, t.z);

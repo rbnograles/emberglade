@@ -413,7 +413,7 @@ export function buildWorldStoryCatalog(game) {
         title: `Chronicle of ${LORE[twelveId]?.name ?? biomeName}`,
         kind: 'seal',
         twelveId,
-        text: `Claim the ${LORE[twelveId]?.name ?? 'regional'} Seal of the Twelve (or defeat 12 creatures across ${biomeName})`,
+        text: `Defeat 12 creatures in ${biomeName}. After Act I, you can claim its Seal instead.`,
         hesperLink: `Completes Hesper's Grand Chronicle for ${biomeName}, binding its skies and roads back to the Watchfire.`,
         x: twelveSite ? twelveSite.x + 0.5 : spotE.x,
         z: twelveSite ? twelveSite.z + 0.5 : spotE.z,
@@ -1080,6 +1080,7 @@ export class WorldStory {
    */
   onCreatureSlain(e, biome) {
     if (!biome) return;
+    // Record regional kills even while Act I keeps the seals dormant.
     for (const q of this.catalog.quests) {
       if (q.kind === 'seal' && q.biome === biome && !this.completed.has(q.id)) {
         const next = (this.progress[q.id] ?? 0) + 1;

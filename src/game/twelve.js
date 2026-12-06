@@ -11,7 +11,7 @@ import { WATER_Y } from '../world/worldgen.js';
 // world/twelve.js. A guardian waits at its site and fights whoever comes near, as a territory's
 // creature does, but once slain it never comes back and its seal stone opens; Use on the stone then
 // takes the seal. A taken seal is a record kept here, not an item. Hesper tells of the Twelve at the
-// end of her prologue; until then a site shows on the maps only once the player has found it.
+// end of Act I; until then a site shows on the maps only once the player has found it.
 export const TWELVE_WAKE = 32; // tiles: a guardian is at its site once the player is this close
 export const TWELVE_REVEAL = 60; // tiles: a site is found on coming this close
 export const CHAPTER_COINS = 120; // what bringing Hesper all twelve seals pays
@@ -20,7 +20,7 @@ export const REPORT_SEAL_XP_SHARE = 0.2; // share of a level awarded when report
 const HOME = 'twelve:';
 // map colours: a site not yet found (a muted violet, apart from the keepers' grey "?" hearths),
 // found, and its seal taken
-const COLOURS = { unknown: '#8a6fc4', revealed: '#a070ff', taken: '#ffd24a' };
+const COLOURS = { dormant: '#a0a0ad', unknown: '#8a6fc4', revealed: '#a070ff', taken: '#ffd24a' };
 const CLOSE = "Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.";
 // A guardian's country as the maps name it, and as Hesper says it.
 export const countryName = (id) => BIOMES[MYTHICS[id].biome].name;
@@ -32,6 +32,7 @@ export class Twelve {
     this.game = game;
     const s = saved && typeof saved === 'object' ? saved : {};
     this.revealed = new Set(ids(s.revealed));
+    this.dormant = new Set(ids(s.dormant).filter((id) => this.revealed.has(id)));
     this.slain = new Set(ids(s.slain));
     this.taken = ids(s.taken); // in the order taken
     this.heard = ids(s.heard).filter((id) => this.taken.includes(id)); // the seals Hesper has been told of
@@ -42,7 +43,7 @@ export class Twelve {
   }
 
   get sites() { return this.game.gen.twelve; }
-  // Hesper has told of the Twelve: the end of her prologue
+  // Hesper has told of the Twelve: the end of Act I
   get told() { return !!this.game.story?.done; }
   // The lowest-level seal not yet taken, or null.
   get next() { return TWELVE_ORDER.find((id) => !this.taken.includes(id)) ?? null; }
@@ -55,7 +56,7 @@ export class Twelve {
   }
 
   // Its seal can be taken: its guardian has fallen, or there are no hostile creatures in this world.
-  open(id) { return this.slain.has(id) || !this.game.rules.enemies; }
+  open(id) { return this.told && (this.slain.has(id) || !this.game.rules.enemies); }
   look(id) { return this.taken.includes(id) ? 'dark' : this.open(id) ? 'open' : 'lit'; }
 
   // The stones show their seal's state: lit while the guardian lives, open, and dark once taken.
@@ -102,13 +103,20 @@ export class Twelve {
     const g = this.game, p = g.player;
     for (const [id, s] of this.sites ?? []) {
       const d = Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z);
-      if (d <= TWELVE_REVEAL && !this.revealed.has(id)) {
+      const wakes = this.told && this.dormant.has(id);
+      if (d <= TWELVE_REVEAL && (wakes || !this.revealed.has(id))) {
         this.revealed.add(id);
-        if (g.zones?.phoneHud) g.zones.discoverBoss(HOME + id, id, 'mythical');
-        else g.toast(`The ${LORE[id].name} keeps the ${TWELVE[id].seal} here. Marked on your map`);
+        if (this.told) {
+          this.dormant.delete(id);
+          if (g.zones?.phoneHud) g.zones.discoverBoss(HOME + id, id, 'mythical');
+          else g.toast(`The ${LORE[id].name} keeps the ${TWELVE[id].seal} here. Marked on your map`);
+        } else {
+          this.dormant.add(id);
+          g.toast('Dormant seal stone. Finish the Twelve Trials to wake it.');
+        }
         g.emit('story', { state: 'revealed' });
       }
-      if (d > TWELVE_WAKE + arenaRadius(id) - TERRITORY_RADIUS || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
+      if (!this.told || d > TWELVE_WAKE + arenaRadius(id) - TERRITORY_RADIUS || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
       if (s.sea && !this.rises(s, id)) continue;
       const spot = s.sea ? this.seaSpot(s) : roomNear(g, s.x + 0.5, s.z + 0.5, id);
       if (!spot) continue;
@@ -140,6 +148,7 @@ export class Twelve {
     const g = this.game, t = TWELVE[id];
     if (!t) return false;
     if (this.taken.includes(id)) g.toast('The stone is dark. Its seal is in your keeping.');
+    else if (!this.told) g.toast('Dormant seal stone. Finish the Twelve Trials to wake it.');
     else if (!this.open(id)) g.toast(`The ${LORE[id].name} will not let you near the ${t.seal}`);
     else this.take(id);
     return true;
@@ -162,15 +171,18 @@ export class Twelve {
    * @returns {void}
    */
   take(id) {
+    if (!this.sites?.has(id) || !this.open(id) || this.taken.includes(id)) return false;
     const g = this.game;
     this.taken.push(id);
     this.revealed.add(id);
+    this.dormant.delete(id);
     const sealXp = Math.round(xpToNext(g.progress.level) * SEAL_XP_SHARE);
     if (sealXp > 0) g.gainXp(sealXp);
     g.toast(`You have taken the ${TWELVE[id].seal} (${this.taken.length}/${TWELVE_ORDER.length})`);
     g.record('seal');
     this.syncStones();
     g.emit('story', { state: 'seal' });
+    return true;
   }
 
   // ---- Hesper, chapter 1 ----
@@ -259,6 +271,7 @@ export class Twelve {
       if (!s || (!this.told && !this.revealed.has(id))) continue;
       const m = { id, x: s.x + 0.5, z: s.z + 0.5 };
       if (this.taken.includes(id)) out.push({ ...m, color: COLOURS.taken, label: `${TWELVE[id].seal} ✓` });
+      else if (!this.told) out.push({ ...m, state: 'dormant', color: COLOURS.dormant, label: 'Dormant seal stone' });
       else if (this.revealed.has(id)) out.push({ ...m, color: COLOURS.revealed, label: `${LORE[id].name} · ${TWELVE[id].seal}` });
       else out.push({ ...m, color: COLOURS.unknown, label: `? ${countryName(id)}` });
     }
@@ -275,7 +288,8 @@ export class Twelve {
 
   // The journal's Seals tab: one row to each, in the order of levels, hidden until told or found.
   journalRows() {
-    return TWELVE_ORDER.filter((id) => this.told || this.revealed.has(id)).map((id) => {
+    if (!this.told) return [];
+    return TWELVE_ORDER.map((id) => {
       const t = TWELVE[id], name = LORE[id].name;
       if (this.taken.includes(id)) return { id, state: 'taken', title: `${t.seal}: ${name}`, lines: [t.text] };
       if (this.revealed.has(id)) return { id, state: 'revealed', title: `${t.seal}: ${name}`, lines: ['Not yet taken'] };
@@ -285,6 +299,6 @@ export class Twelve {
 
   toJSON() {
     const sites = Object.fromEntries([...(this.sites ?? [])].map(([id, s]) => [id, { x: s.x, z: s.z }]));
-    return { sites, revealed: [...this.revealed], slain: [...this.slain], taken: [...this.taken], heard: [...this.heard], wounds: { ...this.wounds }, done: this.done };
+    return { sites, revealed: [...this.revealed], dormant: [...this.dormant], slain: [...this.slain], taken: [...this.taken], heard: [...this.heard], wounds: { ...this.wounds }, done: this.done };
   }
 }

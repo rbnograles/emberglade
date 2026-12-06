@@ -150,8 +150,7 @@ export class Disasters {
 
   tick(dt = 0) {
     const g = this.game;
-    const storyLocked = g.story?.mode === 'story' && !this.isUnlocked();
-    if (!this.current && g.rules.enemies > 0 && !storyLocked) {
+    if (!this.current && g.rules.enemies > 0 && this.isUnlocked()) {
       if (!this.coming && g.day >= this.next - WARN_DAYS) this.warn();
       if (this.coming && g.day >= this.coming.day && g.time >= DUSK) this.start();
     }
@@ -821,7 +820,7 @@ export class Disasters {
       const slept = Math.max(0, g.day + g.time - (d.clock ?? g.day));
       this.catchUp(slept * DAY_SECONDS * (g.rules.dayLength ?? 1));
     }
-    if (this.coming && !this.current) this.announce();
+    if (this.coming && !this.current && this.isUnlocked()) this.announce();
     this.ruins = this.ruins.filter((r) => {
       if (g.day - r.day < REBUILD_DAYS) return true;
       const key = r.x + ',' + r.z;

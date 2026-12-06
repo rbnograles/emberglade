@@ -11,7 +11,7 @@ import { QUESTLINES, RELIC_TOOL_IDS, MYTHIC_WEAPON_IDS } from '../src/game/quest
 import { buildModels, buildItemModels } from '../src/render/models.js';
 
 describe('region level caps and soft XP taper', () => {
-  it('defines strictly ascending level caps across all 12 regions matching The Twelve order', () => {
+  it('keeps regular level bands independent of the Twelve while preserving their regional order', () => {
     expect(REGION_ORDER.length).toBe(12);
     let prevCap = 0;
     for (let i = 0; i < REGION_ORDER.length; i++) {
@@ -19,7 +19,7 @@ describe('region level caps and soft XP taper', () => {
       expect(reg.cap).toBeGreaterThan(prevCap);
       expect(reg.min).toBeLessThan(reg.cap);
       expect(reg.guardian).toBe(TWELVE_ORDER[i]);
-      expect(levelOf(reg.guardian, 'mythical')).toBe(reg.cap);
+      expect(reg.min).toBe(prevCap + 1);
       expect(regionBandText(biome)).toBe(`Lv ${reg.min}–${reg.cap}`);
       prevCap = reg.cap;
     }
@@ -27,8 +27,9 @@ describe('region level caps and soft XP taper', () => {
     expect(regionCap('volcano')).toBe(940);
   });
 
-  it('keeps every non-abomination country creature and denizen within its region level cap', () => {
+  it('keeps ordinary country creatures and denizens within their region level cap', () => {
     for (const [id, spec] of Object.entries(MYTHICS)) {
+      if (spec.twelve) continue;
       const cap = regionCap(spec.biome);
       const lv = levelOf(id, spec.tier);
       expect(lv, `${id} in ${spec.biome}`).toBeLessThanOrEqual(cap);

@@ -40,7 +40,7 @@ export const QUEST_UNLOCK_RULES = Object.freeze({
     id: 'the_twelve',
     category: 'story',
     label: 'Story: Hunt of the Twelve',
-    unlocked: (game) => !!(game?.story?.done || (game?.twelve?.taken?.length ?? 0) > 0),
+    unlocked: (game) => !!game?.story?.done,
   },
   titan_hunt: {
     id: 'titan_hunt',
@@ -224,13 +224,12 @@ export function isQuestUnlocked(questUnlock, game, itemId = null) {
  * Benefits:
  * - Single numeric table referenced by rules, HUD, Character Sheet, Field Guide, and tests.
  *
- * @type {Readonly<{ journal: number, skills: number, mercenaries: number, breakout: number, world_story: number }>}
+ * @type {Readonly<{ journal: number, skills: number, mercenaries: number, world_story: number }>}
  */
 export const FEATURE_UNLOCK_LEVELS = Object.freeze({
   journal: 3,
   skills: 5,
   mercenaries: 7,
-  breakout: 15,
   world_story: 15,
 });
 
@@ -282,27 +281,20 @@ export const FEATURE_UNLOCKS = Object.freeze({
   breakout: {
     id: 'breakout',
     name: 'Creature Breakout',
-    minLevel: FEATURE_UNLOCK_LEVELS.breakout,
-    unlockText: `Finish Hesper's Prologue (or reach Level ${FEATURE_UNLOCK_LEVELS.breakout}) to unlock Creature Breakouts`,
-    toastText: 'The Low Ember revealed: Great Creatures break loose every 15 days — watch your HUD!',
-    unlocked: (game) => {
-      if (!game) return false;
-      if (game.arenaMode) return true;
-      return !!game.story?.done
-        || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.breakout
-        || !!(game.disasters?.current || game.disasters?.coming || (game.disasters?.stopped ?? 0) > 0 || (game.raids?.breaks ?? 0) > 0);
-    },
+    unlockText: 'Complete Act I to unlock Creature Breakouts.',
+    toastText: 'The Low Ember revealed. Great Creatures break loose every 15 days.',
+    unlocked: (game) => !!game?.story?.done,
   },
   world_story: {
     id: 'world_story',
     name: 'World Chronicles',
     minLevel: FEATURE_UNLOCK_LEVELS.world_story,
-    unlockText: `Finish Hesper's Prologue (or reach Level ${FEATURE_UNLOCK_LEVELS.world_story}) to unlock World Chronicles`,
+    unlockText: `Complete Act I Stage 3 or reach Level ${FEATURE_UNLOCK_LEVELS.world_story} to unlock World Chronicles.`,
     toastText: "Hesper's World Chronicles are now open across the twelve countries!",
     unlocked: (game) => {
       if (!game) return false;
       if (game.arenaMode) return true;
-      return !!game.story?.done
+      return !!game.story?.done || (game.story?.day ?? 0) >= 3
         || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.world_story
         || (game.worldStory?.claimed?.size ?? 0) > 0
         || (game.worldStory?.liberated?.size ?? 0) > 0;
@@ -430,8 +422,8 @@ export function isLoreNoteUnlocked(title, game, { all = false } = {}) {
  * - `'skills'`: opens at Lv 5 (`isFeatureUnlocked(game, 'skills')`).
  * - `'vehicles'`: opens once a mount/vehicle item is discovered or at Lv 8+.
  * - `'paths'`: opens once at least one Progression Path has been unlocked (never displays all 13 locked paths upfront).
- * - `'worldstory'`: opens only when World Chronicles unlocks (Hesper's Prologue done or Lv 15).
- * - `'seals'`: opens only once Hesper's Prologue finishes or any Seal is revealed/taken.
+ * - `'worldstory'`: opens only when World Chronicles unlocks (Act I Stage 3 complete or Lv 15).
+ * - `'seals'`: opens only once Act I finishes.
  * Why: Prevents the Journal from immediately revealing endgame Progression Paths, World Story chapters,
  * the Twelve Seals, and Skills tabs before the player reaches those milestones.
  * Benefits:
@@ -444,8 +436,9 @@ export function isLoreNoteUnlocked(title, game, { all = false } = {}) {
  * @returns {boolean} True when the tab should appear in Your Chronicle.
  */
 export function isChronicleTabUnlocked(tabId, game, { all = false } = {}) {
-  if (all || game?.arenaMode) return true;
   if (!game) return false;
+  if (tabId === 'seals') return !!game.story?.done;
+  if (all || game.arenaMode) return true;
   switch (tabId) {
     case 'lore':
     case 'world':
@@ -460,10 +453,6 @@ export function isChronicleTabUnlocked(tabId, game, { all = false } = {}) {
       return (game.questlines?.journalRows?.() ?? []).some((row) => !row.hidden);
     case 'worldstory':
       return isFeatureUnlocked(game, 'world_story');
-    case 'seals':
-      return !!game.story?.done
-        || (game.twelve?.revealed?.size ?? 0) > 0
-        || (game.twelve?.taken?.length ?? 0) > 0;
     default:
       return true;
   }
