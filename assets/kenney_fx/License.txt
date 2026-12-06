@@ -8,3 +8,6 @@ released under Creative Commons Zero (CC0): http://creativecommons.org/publicdom
   and darksmoke_sheet (5x5), each sequence packed into one sheet.
 
 Credit is not required by the licence; it is given here with thanks.
+
+- Particle Pack transparent PNGs: slash_02 (axe_slash) and magic_03 (rune_burst).
+- Smoke Particles Flash: flash04 (ward_flash).

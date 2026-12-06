@@ -271,4 +271,18 @@ describe('the far view', () => {
     expect(scene.fog.far).toBeLessThanOrEqual(360);
     expect(scene.fog.near).toBeLessThan(scene.fog.far);
   });
+
+  it('blends the skybox by time and fades it out in severe weather', () => {
+    const sky = new Sky(new THREE.Scene()), cam = new THREE.Vector3();
+    const uniforms = sky.dome.material.uniforms;
+    sky.update(0, 0, 0, 0, 8, cam, 0);
+    expect(uniforms.twilight.value).toBeGreaterThan(0.9);
+    sky.update(0.25, 0, 0, 0, 8, cam, 0);
+    expect(uniforms.twilight.value).toBe(0);
+    expect(uniforms.stars.value).toBe(0);
+    expect(uniforms.panoramaVisibility.value).toBeGreaterThan(0.5);
+    sky.update(0.75, 0, 0, 0, 8, cam, 0, false, { level: 1, color: 0xaaaaaa });
+    expect(uniforms.stars.value).toBe(1);
+    expect(uniforms.panoramaVisibility.value).toBe(0);
+  });
 });
