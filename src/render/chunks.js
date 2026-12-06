@@ -53,7 +53,7 @@ const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
 // A broken piece covers only up to its jagged top course, so no hidden face shows through a lost brick.
-const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : obj.t === 'fieldstone_wall' ? 1
+const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.5 : obj.t === 'fieldstone_wall' ? 1
   : obj.t === 'ruin_stub' ? 0.5 : obj.t === 'ruin_wall' ? STOREY - 0.5 : STOREY);
 const FLOOR_COVER = 0.07;
 // the lantern on a hoist beam hangs most of a tile out from its wall, the way the piece faces
@@ -257,12 +257,16 @@ export class Chunks {
   // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
   update(px, pz, budget = 2, radius = RADIUS, ms = Infinity, heading = null) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
-    // Under a roof or the floor of the storey above, hide what is overhead so the room can be seen.
+    // Under a roof or an upstairs floor (1 or 2 unit layers overhead), hide overhead layers so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
-    const covered = !!this.world.getRoof(tx, tz, level) || (level < TOP_LEVEL && !!this.world.getFloor(tx, tz, level + 1));
+    const hideFrom = typeof level === 'number'
+      ? (this.world.getRoof(tx, tz, level) || (level < TOP_LEVEL && this.world.getFloor(tx, tz, level + 1)) ? level + 1
+        : (level < TOP_LEVEL && this.world.getRoof(tx, tz, level + 1)) || (level + 2 <= TOP_LEVEL && this.world.getFloor(tx, tz, level + 2)) ? level + 2
+          : Infinity)
+      : Infinity;
     for (let l = 0; l <= TOP_LEVEL; l++) {
-      this.roofGroups[l].visible = !(covered && l >= level);
-      if (l > 0) this.storeyGroups[l].visible = !(covered && l > level);
+      this.roofGroups[l].visible = !(l >= hideFrom - 1);
+      if (l > 0) this.storeyGroups[l].visible = !(l >= hideFrom);
     }
     const missing = [];
     for (let dz = -radius; dz <= radius; dz++) {
@@ -542,7 +546,8 @@ export class Chunks {
           roofs.push(roofPiece(roof, base));
           dormerPane(roof, base, 0);
         }
-        for (let l = 1; l <= TOP_LEVEL; l++) {
+        const levels = this.world.upperLevelsAt ? this.world.upperLevelsAt(x, z) : Array.from({ length: TOP_LEVEL }, (_, i) => i + 1);
+        for (const l of levels) {
           const cell = this.world.cell(x, z, l);
           if (!cell) continue;
           const base = this.gen.tile(x, z).h + l * STOREY;

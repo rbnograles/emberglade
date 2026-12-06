@@ -1,11 +1,8 @@
-import { Plan } from './structures.js';
-import { buildQuestHouse, QUEST_HOUSE_STYLE } from './quest-houses.js';
+import { buildTeacherHermitagePlan } from './npc-houses/index.js';
 import { cellX, cellZ, regionCells, RGRID_X, RGRID_Z } from './region-map.js';
 import { hash2 } from '../core/noise.js';
 
 export const HERMITAGE_RADIUS = 14;
-
-const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
 export function startLandMask(map) {
   const total = map.grid.length;
@@ -52,29 +49,18 @@ function clearOfSites(gen, x, z) {
   return true;
 }
 
-function makePlan(pathId) {
-  const plan = new Plan();
-  for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) plan.floor(x, z, 'stone');
-  for (let i = -12; i <= 12; i++) {
-    plan.obj(i, -12, placed('fence'));
-    if (Math.abs(i) > 2) plan.obj(i, 12, placed('fence'));
-    plan.obj(-12, i, placed('fence'));
-    plan.obj(12, i, placed('fence'));
-  }
-  plan.obj(-3, 12, placed('standing_stone'));
-  plan.obj(3, 12, placed('standing_stone'));
-
-  buildQuestHouse(plan, QUEST_HOUSE_STYLE[pathId] ?? 'autumn', -7);
-
-  for (let k = 0; k < 12; k++) {
-    const angle = (k / 12) * Math.PI * 2;
-    const x = Math.round(Math.cos(angle) * 6), z = Math.round(Math.sin(angle) * 6 + 3);
-    if (x === 0 && z < 0) continue; // keep the approach to the house and its stairs open
-    if (!plan.level(x, z, 0).obj) plan.obj(x, z, placed('standing_stone'));
-  }
-  for (const [x, z] of [[-9, 7], [-6, 8], [6, 8], [9, 7]]) plan.obj(x, z, placed('standing_stone'));
-  return plan;
-}
+/**
+ * Loads the dedicated NPC hermitage blueprint from `world/npc-houses/index.js` for `pathId`.
+ *
+ * How: Delegates to `buildTeacherHermitagePlan(pathId)`, which dispatches to the teacher's own
+ * standalone module under `src/world/npc-houses/`.
+ * Why: Keeps hermitage site search (`world/hermitage.js`) separate from individual NPC house layouts.
+ * Benefits: Clean single-responsibility modules for all 8 Path Teachers.
+ *
+ * @param {string} pathId - Progression path id.
+ * @returns {import('./plan.js').Plan} Compiled hermitage `Plan`.
+ */
+const makePlan = (pathId) => buildTeacherHermitagePlan(pathId);
 
 /**
  * Constructs Master Kaien's compact dojo, yard, and sparring ring at an exact saved spot.

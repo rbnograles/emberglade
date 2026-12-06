@@ -19,7 +19,8 @@
  */
 import { hash2 } from '../core/noise.js';
 import { tierSpots } from './region-map.js';
-import { Plan, roundTower, roofOver } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
+import { roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import {
   pickSettlementShape,
@@ -305,7 +306,7 @@ export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) 
   plan.at(-4, -2).obj = placed('campfire');
   plan.at(4, -2).obj = placed('campfire');
 
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 const FORTRESS_BANNER_Z = -2;

@@ -1,4 +1,4 @@
-import { Plan } from './structures.js';
+import { Plan } from './plan.js';
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 

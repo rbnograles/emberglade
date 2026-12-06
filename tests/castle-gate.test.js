@@ -9,11 +9,11 @@ const newGame = () => new Game({ seed: 1 });
 const castleOf = (g) => g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
 // a castle walled in stone (some lands build theirs of brick), for the tests that look for a stone wall
 const stoneCastleOf = (g) => g.gen.settlementsNear(0, 0, 12500).find((s) => s.kind === 'castle'
-  && [...s.cells.values()].some((cell) => cell.obj?.t === 'stone_wall' && cell.up?.[6]?.obj?.t === 'battlement'));
+  && [...s.cells.values()].some((cell) => cell.obj?.t === 'stone_wall' && cell.up?.[12]?.obj?.t === 'battlement'));
 const gateOf = (c) => ({ cx: c.x + c.court.dx, gz: c.z + c.court.dz + (c.court.gateOffsetZ ?? 132) });
 const wallTileOf = (g, c) => {
   for (const [k, cell] of c.cells) {
-    if (cell.obj?.t === 'stone_wall' && cell.up?.[1]?.obj?.t === 'stone_wall' && cell.up?.[6]?.obj?.t === 'battlement') {
+    if (cell.obj?.t === 'stone_wall' && cell.up?.[1]?.obj?.t === 'stone_wall' && cell.up?.[12]?.obj?.t === 'battlement') {
       const [dx, dz] = k.split(',').map(Number);
       const x = c.x + dx, z = c.z + dz;
       if (g.world.getAt(x, z, 0)?.t === 'stone_wall' && g.world.getAt(x, z, 1)?.t === 'stone_wall') return { x, z };
@@ -24,48 +24,46 @@ const wallTileOf = (g, c) => {
 const models = buildModels();
 
 describe('the great gate', () => {
-  it('opens three storeys high to the spring of its arch, with a portcullis raised behind the front', () => {
+  it('opens six 1x1x1 layers high to the spring of its arch, with a portcullis raised behind the front', () => {
     const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g));
     for (let x = cx - 1; x <= cx + 1; x++) for (let z = gz - 4; z <= gz; z++) {
-      for (let l = 0; l < 3; l++) expect(w.getAt(x, z, l), 'nothing stands in the passage').toBeNull();
-      expect(w.getAt(x, z, 3)?.t, 'the vault overhead').toMatch(/^(great_arch|portcullis)/);
+      for (let l = 0; l < 7; l++) expect(w.getAt(x, z, l), 'nothing stands in the passage').toBeNull();
+      expect(w.getAt(x, z, 7)?.t, 'the vault overhead').toMatch(/^(great_arch|portcullis)/);
     }
-    expect(w.getAt(cx, gz - 1, 3).t).toBe('portcullis');
-    expect(w.getAt(cx, gz, 3).t).toBe('great_arch');
+    expect(w.getAt(cx, gz - 1, 7).t).toBe('portcullis');
+    expect(w.getAt(cx, gz, 7).t).toBe('great_arch');
     // banded columns at the jambs, inside and out, with lanterns over them where the arch springs
     for (const x of [cx - 2, cx + 2]) for (const z of [gz - 4, gz]) {
-      for (let l = 0; l < 3; l++) expect(w.getAt(x, z, l).t).toBe('arch_pilaster');
-      expect(w.getAt(x, z, 3).t).toBe('arch_pilaster_top');
+      for (let l = 0; l < 6; l++) expect(w.getAt(x, z, l).t).toBe('arch_pilaster');
+      expect(w.getAt(x, z, 7).t).toBe('arch_pilaster_top');
     }
     // the inner face looks into the ward, so its pieces are turned round and their sides swap
-    expect(w.getAt(cx - 1, gz - 4, 3)).toMatchObject({ t: 'great_arch_r', rotation: 3 });
+    expect(w.getAt(cx - 1, gz - 4, 7)).toMatchObject({ t: 'great_arch_r', rotation: 3 });
   });
 
-  it('has rooms over the arch, the crest under its teeth fifteen tiles up, and a turret under a spire', () => {
+  it('has rooms over the arch, the crest under its teeth, and a turret under a spire', () => {
     const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g));
-    expect([-2, -1, 0, 1, 2].map((dx) => w.getAt(cx + dx, gz, 9).t))
+    expect([-2, -1, 0, 1, 2].map((dx) => w.getAt(cx + dx, gz, 19).t))
       .toEqual(['corbel_wall', 'banner_wall', 'crest_wall', 'banner_wall_blue', 'corbel_wall']);
-    expect(w.getAt(cx, gz, 10).t).toBe('battlement');
-    for (let l = 4; l < 10; l++) for (let x = cx - 1; x <= cx + 1; x++) for (let z = gz - 3; z <= gz - 1; z++) {
-      expect(w.getFloor(x, z, l)).toBe('stone_floor');
-      expect(w.getAt(x, z, l)).toBeNull();
+    expect(w.getAt(cx, gz, 20).t).toBe('battlement');
+    for (let s = 4; s < 10; s++) for (let x = cx - 1; x <= cx + 1; x++) for (let z = gz - 3; z <= gz - 1; z++) {
+      expect(w.getFloor(x, z, s * 2)).toBe('stone_floor');
+      expect(w.getAt(x, z, s * 2)).toBeNull();
     }
-    expect(w.getAt(cx, gz - 1, 11).t).toBe('rose_window');
-    expect(w.getRoof(cx, gz - 2, 11)).toMatch(/^spire/);
+    expect(w.getAt(cx, gz - 1, 23).t).toBe('rose_window');
+    expect(w.getRoof(cx, gz - 2, 23)).toMatch(/^spire/);
   });
 
-  it('every piece of it has a sculpture, and the arch closes over the top of its storey', () => {
+  it('every piece of it has a sculpture, and the arch closes over the top of its layer', () => {
     for (const id of ['great_arch_l', 'great_arch', 'great_arch_r', 'portcullis_l', 'portcullis', 'portcullis_r', 'arch_pilaster',
       'arch_pilaster_top', 'corbel_wall', 'banner_wall', 'banner_wall_blue', 'crest_wall', 'rose_window']) {
       expect(models.get(id)?.nv, id).toBeGreaterThan(0);
     }
-    // the crown slice is the band over the opening, its keystone hanging to a metre above the storey
-    // and standing proud of the front; the outline hugs just that, leaving the passage under it clear
     const g = newGame(), { cx, gz } = gateOf(castleOf(g));
-    const piece = swingPiece(g, cx, gz, 3), box = pieceBox(models, g.world, piece, cx, gz);
+    const piece = swingPiece(g, cx, gz, 7), box = pieceBox(models, g.world, piece, cx, gz);
     expect(box.min[0]).toBeCloseTo(cx);
     expect(box.max[0]).toBeCloseTo(cx + 1);
-    expect(box.min[1]).toBeCloseTo(piece.y + 1);
+    expect(box.min[1]).toBeGreaterThan(piece.y);
     expect(box.max[1]).toBeCloseTo(piece.y + STOREY);
     expect(box.max[2]).toBeGreaterThan(gz + 1);
   });

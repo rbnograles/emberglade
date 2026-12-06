@@ -110,9 +110,17 @@ export const LOOT_REACH = 1.4; // tiles: walking this close to floating loot pic
 export const FAINT_WEAR = 0.25; // share of each piece's full durability lost when the player faints
 export const STEP_LIP = 0.15; // height the player can walk up without jumping
 const STAIR_UPHILL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-// How much of the body counts when asking what it would touch. A little under one storey, so that
-// what stands on the floor above is over the head of someone walking beneath it.
-const BODY_REACH = STOREY - 0.1;
+/**
+ * Vertical body reach and vertical interaction reach on the `1 × 1 × 1` block grid.
+ *
+ * How: Ties `BODY_REACH` to `PLAYER_HEIGHT - 0.1` (`1.4` blocks) instead of `STOREY - 0.1`, and sets
+ * `VERTICAL_REACH = Math.max(2, STOREY)` (`2` blocks) for aiming at adjacent tile floors and blocks.
+ * Why: With `STOREY = 1`, tying `BODY_REACH` to `STOREY` would shrink head collision to `0.9` blocks
+ * and let the player's head pass through layer-1 blocks (`y = 1..2`).
+ * Benefits: Guarantees accurate 2-block doorway/room headroom while keeping full 2-block build reach.
+ */
+const BODY_REACH = PLAYER_HEIGHT - 0.1;
+const VERTICAL_REACH = Math.max(2, STOREY);
 // How high a thing stands above the floor it is on: a wall or a piece of furniture one storey (or
 // its own `top`), a tree far higher than anyone jumps.
 const heightOf = (t) => OBJECTS[t].top ?? (t.startsWith('tree_') ? 6 : STOREY);
@@ -2005,8 +2013,9 @@ export class Game {
 
   // Is the player under something that keeps the rain off: rock close overhead, or a built roof?
   get rainCovered() {
-    const p = this.player, tx = Math.floor(p.x), tz = Math.floor(p.z);
-    return this.world.coveredAt(tx, tz, p.y) || !!this.world.getRoof(tx, tz, this.playerLevel);
+    const p = this.player, tx = Math.floor(p.x), tz = Math.floor(p.z), lvl = this.playerLevel;
+    if (this.world.coveredAt(tx, tz, p.y) || !!this.world.getRoof(tx, tz, lvl)) return true;
+    return typeof lvl === 'number' && lvl < TOP_LEVEL && !!this.world.getRoof(tx, tz, lvl + 1);
   }
 
   // Is the water at this spot deep enough that the player has to swim?
@@ -2239,7 +2248,7 @@ export class Game {
     const mine = shift ? this.buildLevel : this.playerLevel;
     if (typeof mine === 'number' && mine > 0) return mine;
     const f = this.floorNear(tx, tz);
-    return f && f.d <= STOREY + 0.02 ? f.level : null;
+    return f && f.d <= VERTICAL_REACH + 0.02 ? f.level : null;
   }
 
   // The height a piece aimed at this tile stands at.
@@ -2253,7 +2262,7 @@ export class Game {
     if (this.inReach(tx, tz)) return null;
     if (Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return 'Too far away: step closer';
     const f = this.floorNear(tx, tz);
-    if (!f || f.d <= STOREY + 0.02) return 'Too far away: step closer';
+    if (!f || f.d <= VERTICAL_REACH + 0.02) return 'Too far away: step closer';
     return f.y > this.player.y ? 'Too far above you' : 'Too far below you';
   }
 
@@ -4318,7 +4327,7 @@ export class Game {
   // anything else, and no more than a storey above their head or below their feet.
   blockInReach(x, z, y0, y1) {
     const p = this.player;
-    return Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) <= REACH && y1 > p.y - STOREY && y0 < p.y + PLAYER_HEIGHT + STOREY;
+    return Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) <= REACH && y1 > p.y - VERTICAL_REACH && y0 < p.y + PLAYER_HEIGHT + VERTICAL_REACH;
   }
 
   // The solid blocks of a piece, bottom first: [[y, material], ...].
@@ -5488,7 +5497,7 @@ export class Game {
         const theirs = now && now.t !== planned?.t && now.t !== 'empty';
         if (c.floor) this.world.setFloor(x, z, c.floor, level);
         else if (level && Math.hypot(dx, dz) <= 1.5 && this.world.getFloor(x, z, level)) this.world.setFloor(x, z, null, level); // inside, with no floor planned: the headroom of a stair
-        if (c.obj && !theirs && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
+        if (c.obj && !theirs && !(level === 2 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
         if (c.roof) this.world.setRoof(x, z, c.roof, level);
       }
     }

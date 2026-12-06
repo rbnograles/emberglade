@@ -110,7 +110,7 @@ describe('quest buildings', () => {
     ]) {
       const { pos, norm } = models.get(id);
       const heights = [...new Set(pos.filter((v, i) => i % 3 === 1 && norm[i] === 1).map((h) => Number(h.toFixed(6))))].sort((a, b) => a - b);
-      const rise = id === 'stone_steps' ? 0.75 : 1.5;
+      const rise = id === 'stone_steps' ? 0.75 : 1;
       expect(heights, id).toEqual([rise / 2, rise]);
     }
   });
@@ -134,9 +134,9 @@ describe('quest buildings', () => {
     expect(p.x).toBeLessThan(camp.x + 1);
 
     Object.assign(p, { x: camp.x + 1.5, z: camp.z - 4.5, y: camp.h, vy: 0 });
-    walk(g, -0.04, 0, 50);
+    walk(g, -0.04, 0, 75);
     expect(p.y - camp.h).toBeCloseTo(2);
-    walk(g, 0, 0.04, 50);
+    walk(g, 0, 0.04, 75);
     expect(p.y - camp.h).toBeCloseTo(4);
   });
 
@@ -146,19 +146,19 @@ describe('quest buildings', () => {
     const p = g.player;
     Object.assign(p, { x: site.x + 0.5, z: site.z + 0.5, y: site.h, vy: 0 });
     walk(g, 0, -0.075, 77);
-    expect(p.y - site.h).toBeCloseTo(3);
+    expect(p.y - site.h).toBeCloseTo(2);
     expect(g.interact(site.x, site.z - 6)).toBe(true);
     walk(g, 0, -0.075, 20);
     expect(p.z).toBeLessThan(site.z - 6);
-    expect(p.y - site.h).toBeCloseTo(3);
+    expect(p.y - site.h).toBeCloseTo(2);
 
     for (const home of g.gen.hermitages) {
-      const floor = home.h + (home === site ? 3 : 0);
+      const floor = home.h + (home === site ? 2 : 0);
       Object.assign(p, { x: home.x - 0.5, z: home.z - 5.75, y: floor, vy: 0 });
       walk(g, 0, -0.075, 23);
-      expect(p.y - floor, home.pathId).toBeCloseTo(1.5);
+      expect(p.y - floor, home.pathId).toBeCloseTo(1);
       walk(g, 0.075, 0, 25);
-      expect(p.y - floor, home.pathId).toBeCloseTo(3);
+      expect(p.y - floor, home.pathId).toBeCloseTo(2);
     }
   });
 });

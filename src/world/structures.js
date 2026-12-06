@@ -22,6 +22,7 @@ import { turnedRoof, roofItem, roofTurn, spireId, ROOF_TOP } from './castle-roof
 import { hash2 } from '../core/noise.js';
 import { placeNameFor } from './placenames.js';
 import { buildHouse, pickHouseType, styleFor } from './houses.js';
+import { Plan, expandPlanStoreys } from './plan.js';
 import {
   pickSettlementShape,
   insideShape,
@@ -32,6 +33,7 @@ import {
   mountainTerraceHeight,
   SHAPE_LABELS,
 } from './settlement-shapes.js';
+export { Plan };
 
 export const CELL = 448; // expanded grid cell accommodating 3× bigger cities & castles without cell overlap
 const MARGIN = 64; // anchors keep safely inside their grid square
@@ -64,34 +66,6 @@ const GATE_ROOMS = 4;
 const INNER_WALL = 9, INNER_TOWER = 14, KEEP = 10, KEEP_TURRET = 13, GREAT_TOWER = 18;
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
-
-/**
- * Mutable multi-storey cell blueprint (`Map<"dx,dz", { obj, floor, roof, up }>`).
- */
-export class Plan {
-  constructor() { this.cells = new Map(); }
-  at(x, z) {
-    const k = x + ',' + z;
-    let c = this.cells.get(k);
-    if (!c) this.cells.set(k, (c = { obj: null, floor: null, roof: null, up: null }));
-    return c;
-  }
-  floor(x, z, id) { this.at(x, z).floor = id; }
-  obj(x, z, o) { this.at(x, z).obj = o; }
-  roof(x, z, id) { this.at(x, z).roof = id; }
-  up(x, z, level) {
-    const c = this.at(x, z);
-    c.up ??= {};
-    return (c.up[level] ??= { obj: null, floor: null, roof: null });
-  }
-  level(x, z, l) { return l ? this.up(x, z, l) : this.at(x, z); }
-  put(x, z, l, obj = null, floor = null, roof = null) {
-    const c = this.level(x, z, l);
-    c.obj = obj;
-    c.floor = floor;
-    c.roof = roof;
-  }
-}
 
 // The rotation a placed piece keeps for the way it faces: 0 +x, 1 +z, 2 -x, 3 -z.
 const facing = (dx, dz) => (Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : (dz > 0 ? 1 : 3));
@@ -678,11 +652,11 @@ function village(rand, shapeSpec, biome = 'meadow') {
   }
 
   const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
-  return { cells: plan.cells, radius: R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)), remade, types };
+  return { cells: expandPlanStoreys(plan).cells, radius: R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)), remade, types };
 }
 
 // ---- keeps: the heart of the citadel, in three designs ----
-export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER], donjon: [0, -7, 18], hall: [5, -3, 17] };
+export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER * 2], donjon: [0, -7, 18 * 2], hall: [5, -3, 17 * 2] };
 const KEEP_DESIGNS = ['palace', 'donjon', 'hall'];
 
 function keepBody(plan, K, top, wall, look) {
@@ -813,7 +787,7 @@ function castle(rand, court, design, shapeSpec) {
   for (const [x, z] of [[-8, 0], [8, 0], [-11, -2], [11, -2]]) plan.obj(x, z, placed('planter'));
 
   outerWard(plan, court, { ...style, square }, shapeSpec);
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 const WALL = CASTLE_WALL, CLIFF_EDGE = CASTLE_CLIFF_EDGE, FLIGHTS = 20;
@@ -1185,8 +1159,8 @@ export function castleTowers(st) {
   const bastions = st.court.outerTowers ?? outerBastionsFor(st.shapeSpec ?? { shape: 'box' });
   const gate = gateTowersAt(st.design.square, st.court.gateOffsetZ ?? WALL);
   return [
-    ...bastions.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER)),
-    ...gate.map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER)),
+    ...bastions.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER * 2)),
+    ...gate.map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER * 2)),
   ];
 }
 
@@ -1218,18 +1192,19 @@ export function castleWallPosts(st) {
     return true;
   };
   const { dx: cx, dz: cz } = st.court;
+  const outerLevel = OUTER_WALL * 2, innerLevel = INNER_WALL * 2;
   const { walk: walkCells } = shapePerimeter(st.shape ?? 'box', WALL, st.shapeSpec ?? { shape: 'box' });
-  const clearWalk = walkCells.filter((w) => walk(cx + w.dx + 0.5, cz + w.dz + 0.5, OUTER_WALL));
+  const clearWalk = walkCells.filter((w) => walk(cx + w.dx + 0.5, cz + w.dz + 0.5, outerLevel));
   const wantOuter = Math.min(28, clearWalk.length);
   for (let k = 0; k < wantOuter; k++) {
     const w = clearWalk[Math.floor((k * clearWalk.length) / wantOuter)];
     const x = cx + w.dx + 0.5, z = cz + w.dz + 0.5;
     const ox = Math.abs(w.dx) >= Math.abs(w.dz) ? (w.dx >= 0 ? 1 : -1) : 0;
     const oz = ox === 0 ? (w.dz >= 0 ? 1 : -1) : 0;
-    post(x, z, ox, oz, 2, OUTER_WALL);
+    post(x, z, ox, oz, 2, outerLevel);
   }
   for (const [x, z, ox, oz, reach] of [[-6, -12, 0, -1, 2], [8, 12, 0, 1, 1], [12, 6, 1, 0, 2], [-12, -6, -1, 0, 2]]) {
-    post(x + 0.5, z + 0.5, ox, oz, reach, INNER_WALL);
+    post(x + 0.5, z + 0.5, ox, oz, reach, innerLevel);
   }
   return out;
 }

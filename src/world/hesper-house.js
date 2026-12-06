@@ -23,15 +23,18 @@ export function buildHesperHouse(plan, ground) {
       if (side && x === 0 && y < 2) continue;
       cube(x, z, y, (end && side) || y === 2 ? 'stone_bricks' : 'cobblestone');
     }
-    if (side && x === 0) prop(x, z, 'iron_bars', { rotation: 1 });
+    if (side && x === 0) {
+      prop(x, z, 'iron_bars', { rotation: 1 }, 0);
+      prop(x, z, 'iron_bars', { rotation: 1 }, 1);
+    }
   }
 
   // The front beam projects one block beyond the stone wall. Leave a stairwell in the loft.
   for (let x = -3; x <= 3; x++) for (let z = -7; z <= -1; z++) {
     const end = x === -3 || x === 3;
     const side = z === -7 || z === -1;
-    const stairwell = (z === -5 && (x === -1 || x === 0)) || (x === -1 && z === -4);
-    const stairTop = x === -1 && z === -3;
+    const stairwell = (z === -5 && (x === -2 || x === -1 || x === 0)) || (x === -2 && (z === -4 || z === -3));
+    const stairTop = x === -2 && z === -2;
     if (!stairwell && !stairTop) {
       cube(x, z, 3, end || side ? 'dark_oak_planks' : 'spruce_planks');
     }
@@ -42,8 +45,12 @@ export function buildHesperHouse(plan, ground) {
       if (window && y < 6) continue;
       cube(x, z, y, post || y === 6 ? 'dark_oak_planks' : 'birch_planks');
     }
-    // The overhanging window sits on a floating beam at level 2.
-    if (window) prop(x, z, 'glass_pane', { rotation: end ? 0 : 1 }, x === 3 ? 2 : 0);
+    // The overhanging window sits on a floating beam at layer 4 (STOREY = 1).
+    if (window) {
+      const base = x === 3 ? 4 : 0;
+      prop(x, z, 'glass_pane', { rotation: end ? 0 : 1 }, base);
+      prop(x, z, 'glass_pane', { rotation: end ? 0 : 1 }, base + 1);
+    }
   }
 
   for (let z = -8; z <= 0; z++) {
@@ -66,13 +73,15 @@ export function buildHesperHouse(plan, ground) {
   prop(-2, -2, 'lamp');
   prop(3, -5, 'lantern');
   prop(3, -3, 'lantern');
-  prop(0, -5, 'stairs', { rotation: 2 });
-  plan.level(-1, -5, 1).floor = 'spruce_planks';
-  prop(-1, -4, 'stairs', { rotation: 1 }, 1);
-  plan.level(-1, -4, 1).floor = 'spruce_planks';
-  plan.level(-1, -3, 2).floor = 'spruce_planks';
-  prop(1, -6, 'chest', {}, 2);
-  prop(1, -3, 'lamp', {}, 2);
+  // Chained 1x1x1 loft staircase: (1,-5) floor -> (0,-5) 0..1 -> (-1,-5) 1..2 -> (-2,-5) landing -> (-2,-4) 2..3 -> (-2,-3) 3..4 -> (-2,-2) thin floor.
+  prop(0, -5, 'stairs', { rotation: 2 }, 0);
+  prop(-1, -5, 'stairs', { rotation: 2 }, 1);
+  plan.level(-2, -5, 2).floor = 'spruce_planks';
+  prop(-2, -4, 'stairs', { rotation: 1 }, 2);
+  prop(-2, -3, 'stairs', { rotation: 1 }, 3);
+  plan.level(-2, -2, 4).floor = 'spruce_planks';
+  prop(1, -6, 'chest', {}, 4);
+  prop(1, -3, 'lamp', {}, 4);
 
   // The lower roof shelters the workshop along the north wall.
   for (let x = -3; x <= 3; x++) for (let z = -11; z <= -8; z++) {
