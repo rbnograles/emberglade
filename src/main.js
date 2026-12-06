@@ -2141,9 +2141,16 @@ function pickTarget() {
   // a built storey above the ground (a tower's upper wall, the floor overhead) is aimed at itself
   const storey = hit.object.userData.storey ?? 0;
   let best = null;
-  if (hit.object.material === chunks.objectMat) {
+  const fx = Math.floor(pt.x), fz = Math.floor(pt.z);
+  if (!storey && game.held?.id === 'door' && hit.object.material === chunks.objectMat && hit.face.normal.y > 0.5) {
+    // Floors and posts share a mesh. Use the floor tile when the cursor points between the posts.
+    const level = game.levelAt(fx, fz);
+    const height = pt.y - game.baseAt(fx, fz);
+    if (level !== null && height >= -0.01 && height <= 0.08 &&
+        game.world.getFloor(fx, fz, level) && !game.world.getAt(fx, fz, level)) best = [fx, fz];
+  }
+  if (!best && hit.object.material === chunks.objectMat) {
     // The object mesh is merged per chunk, so find which object this point belongs to.
-    const fx = Math.floor(pt.x), fz = Math.floor(pt.z);
     let bestScore = 0.35;
     for (let z = fz - 2; z <= fz + 2; z++) {
       for (let x = fx - 2; x <= fx + 2; x++) {
@@ -2662,8 +2669,8 @@ function updateGhost() {
   }
   // a door has no front: it lies across the way it was turned, or fits the walls beside it
   showFront(null);
-  const turned = game.turnedBy('door');
-  const rotation = turned === null ? game.doorRotation(target.x, target.z, playerModel.facing, level) : Number(turned % 2 === 0);
+  const level = game.levelAt(target.x, target.z) ?? 0;
+  const rotation = game.doorRotation(target.x, target.z, playerModel.facing, level);
   ghost.position.set(target.x + 0.5, base, target.z + 0.5);
   ghost.rotation.y = doorTurn(game.world, target.x, target.z, { rotation }, level) * Math.PI / 2;
 }
