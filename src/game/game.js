@@ -3101,11 +3101,24 @@ export class Game {
   // armour piece and the outfit once added up past 100%, and then no blow ever landed.
   get dodgeChance() { return limitMod('dodge', this.effectiveStats.agility * 0.0025 + this.mod('dodge') + this.effectValue('dodge'), this.progress.lifted); }
   get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
-  // What an active's percentages are of: the weapon in hand (at least a good blade's worth), with
-  // everything that strengthens a blow, and Spirit and skill power on top.
+  /**
+   * Base skill power derived from the held weapon, enhancement edge, strength pool, and spirit.
+   *
+   * How: Reads `weapon` or `magic.damage` from the held item (defaulting to a minimum base of `3`
+   * when unarmed, holding a bow, or holding a tool), adds edge bonus (`+2` ember, `+1` heavy,
+   * `+4` soulfire), and multiplies by `damageScale` and `(1 + spirit * 0.01 + mod('skill'))`.
+   * Why: Previously a `Math.max(8, ...)` floor gave every Level 1–20 player an iron-tier base of `8`
+   * even unarmed or with a stone sword (`3`), letting Level 1 skills like Fireball one-shot Level 10
+   * mobs while barely at Level 11.
+   * Benefits:
+   * - Makes early skill damage scale naturally with weapon progression (stone, copper, iron, staves).
+   * - Preserves mid-to-late-game power scaling and bow-auto-equip consistency in `cast_arrow_shot`.
+   *
+   * @returns {number} Effective skill power before per-skill rank multipliers.
+   */
   get skillPower() {
     const def = this.held ? ITEMS[this.held.id] : null, edge = this.held?.e;
-    const base = Math.max(8, (def?.weapon ?? def?.magic?.damage ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : edge === 'soulfire' ? 4 : 0));
+    const base = Math.max(3, (def?.weapon ?? def?.magic?.damage ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : edge === 'soulfire' ? 4 : 0));
     return base * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
   }
 

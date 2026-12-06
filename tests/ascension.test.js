@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { Game, ENEMY_KINDS } from '../src/game/game.js';
 import { NODES, NODE, ACTIVES, BRANCHES, TREE_COST, describe as describeNode, tierLevel } from '../src/game/skilltree.js';
-import { killXp, STATS, VITALITY_HEALTH, HEALTH_PER_POINT, GREAT_KILL_XP } from '../src/game/progress.js';
+import { killXp, xpFor, STATS, VITALITY_HEALTH, HEALTH_PER_POINT, GREAT_KILL_XP } from '../src/game/progress.js';
 import { levelOf, withinReach, isGreat } from '../src/game/mythics.js';
+import { scaleEnemyToLevel } from '../src/game/fear.js';
 import { armourBlock } from '../src/game/items.js';
 import { fight } from '../src/dev/fight-bot.js';
 
@@ -111,15 +112,15 @@ describe('stats and the tenths of health', () => {
 
 describe('experience', () => {
   it('pays for a kill by the tier of what fell', () => {
-    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['cyclops', 25000], ['titan', 60000]]) {
+    for (const [kind, want] of [['brute', 26], ['glasswalker', 400], ['hydra', 4000], ['cyclops', 25000], ['titan', 60000]]) {
       const g = newGame(1), got = [], gain = g.gainXp.bind(g);
       g.gainXp = (n) => {
         got.push(n);
         gain(n);
       };
       g.killEnemy(spawnNear(g, kind, 5));
-      // on top of the 8 every kill is worth; a great creature, a boss fight, pays GREAT_KILL_XP times its worth
-      expect(got, kind).toContain(want * (isGreat(ENEMY_KINDS[kind].tier) ? GREAT_KILL_XP : 1) - 8);
+      // on top of the base kill record XP; a great creature, a boss fight, pays GREAT_KILL_XP times its worth
+      expect(got, kind).toContain(want * (isGreat(ENEMY_KINDS[kind].tier) ? GREAT_KILL_XP : 1) - xpFor('kill'));
       expect(killXp(kind, ENEMY_KINDS[kind].tier)).toBe(want);
     }
   });
@@ -208,6 +209,35 @@ describe('active skills', () => {
     const before = row.map((e) => e.hp);
     expect(h.actives.cast('chain_lightning', aimAt(h, row[0]))).toBe(true);
     row.forEach((e, i) => expect(e.hp, `golem ${i}`).toBeLessThan(before[i]));
+  });
+
+  it('keeps early rank-1 fireball from one-shotting level 10 mobs at level 11', () => {
+    for (const weaponId of [null, 'stone_sword', 'copper_sword']) {
+      const g = newGame(11);
+      g.time = 0.7; // night, so daylight does not burn mobs
+      for (let i = 0; i < 5; i++) g.raiseStat('strength');
+      for (let i = 0; i < 5; i++) g.raiseStat('spirit');
+      if (weaponId) {
+        g.inv.slots[0] = { id: weaponId, n: 1 };
+        g.selected = 0;
+      }
+      teach(g, 'fireball');
+      const brute = g.spawnEnemy(g.player.x + 4, g.player.z, 'brute', g.player.y);
+      const scaledGloom = scaleEnemyToLevel(g.spawnEnemy(g.player.x - 4, g.player.z, 'gloomling', g.player.y), 10);
+      const bruteHp = brute.hp, gloomHp = scaledGloom.hp;
+
+      expect(g.actives.cast('fireball', { x: brute.x, y: brute.y + 0.5, z: brute.z })).toBe(true);
+      for (let i = 0; i < 40 && g.actives.shots.length; i++) g.actives.tick(0.05);
+      expect(brute.hp, `${weaponId ?? 'unarmed'} vs brute`).toBeGreaterThan(0);
+      expect(brute.hp, `${weaponId ?? 'unarmed'} vs brute`).toBeLessThan(bruteHp);
+
+      g.actives.cool.fireball = 0;
+      g.player.mana = g.maxMana;
+      expect(g.actives.cast('fireball', { x: scaledGloom.x, y: scaledGloom.y + 0.5, z: scaledGloom.z })).toBe(true);
+      for (let i = 0; i < 40 && g.actives.shots.length; i++) g.actives.tick(0.05);
+      expect(scaledGloom.hp, `${weaponId ?? 'unarmed'} vs Lv10 gloomling`).toBeGreaterThan(0);
+      expect(scaledGloom.hp, `${weaponId ?? 'unarmed'} vs Lv10 gloomling`).toBeLessThan(gloomHp);
+    }
   });
 
   it('a meteor lands after its fall, and arrows rain for their time', () => {
