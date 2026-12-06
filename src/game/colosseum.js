@@ -114,6 +114,78 @@ export class Colosseum {
     return true;
   }
 
+  /**
+   * Starts a direct 1-on-1 Colosseum bout against one of the resident standing challenger NPCs.
+   *
+   * How: Validates that no bout is active and combat is allowed, picks a matching roster template
+   * for the NPC's archetype and faction, removes the peaceful standing NPC copy from `villagers.list`,
+   * and spawns them as an active `mercenaries.spawnSiteFighter` combatant in the pit with their own
+   * name, title, battle cry, and level scaling.
+   * Why: Lets players walk up to resident Colosseum gladiators and challenge them directly without
+   * waiting on the gong, while keeping full Colosseum purse, rank, yield, and forfeit rules.
+   * Benefits:
+   * - Zero duplicate NPCs during combat (`bout.npcId` suppresses the standing copy until the bout ends).
+   * - Wins against resident challengers count toward Colosseum rank, streak, coins, and bonus XP.
+   *
+   * @param {Object} npc - Resident colosseum challenger descriptor from `colosseumFolk()`.
+   * @returns {boolean} True when the direct challenge bout started.
+   */
+  challengeNpc(npc) {
+    const g = this.game, s = this.site, mercs = g.mercenaries;
+    if (!s || !npc?.challenge) return false;
+    if (this.bout) {
+      const left = this.fighters().length;
+      g.toast(this.bout.call > 0 ? 'The challengers are coming out' : `Bout under way: ${left} challenger${left === 1 ? '' : 's'} still standing`);
+      return true;
+    }
+    if (g.rules?.enemies === 0) return void g.toast('No one accepts a challenge in a peaceful world');
+    if (g.vehicle) return void g.toast('Step down to fight in the pit');
+    if (!mercs) return false;
+
+    const ch = npc.challenge;
+    const playerLv = g.progress?.level ?? 1;
+    const level = Math.max(1, Math.round(playerLv + (ch.lvOffset ?? 0)));
+    const pool = mercs.roster.filter((h) => h.archetype === ch.archetype && (!ch.faction || h.faction === ch.faction));
+    const fallback = mercs.roster.filter((h) => h.archetype === ch.archetype);
+    const tpl = pool[0] ?? fallback[0] ?? pickTemplate(mercs.roster, ch.faction ?? 'mercenary', level, this.bouts * 11 + 3, new Set());
+
+    this.bouts += 1;
+    this.bout = {
+      title: false,
+      npcId: npc.id,
+      foes: [{ level, hpScale: ch.hpScale ?? 1.1, hitScale: ch.hitScale ?? 1, faction: ch.faction ?? 'mercenary' }],
+      call: 0,
+      spawned: 1,
+      downed: 0,
+      carried: 0,
+      xp: 0,
+    };
+    if (g.villagers?.list) {
+      g.villagers.list = g.villagers.list.filter((v) => v.id !== npc.id);
+    }
+    const f = mercs.spawnSiteFighter({
+      id: `${SITE_KEY}:${this.bouts}:0`,
+      template: tpl,
+      x: npc.x,
+      y: s.floor,
+      z: npc.z,
+      siteKey: SITE_KEY,
+      siteX: s.x + 0.5,
+      siteZ: s.z + 0.5,
+      level,
+      hpScale: ch.hpScale ?? 1.1,
+      hitScale: ch.hitScale ?? 1,
+      shortName: npc.name,
+      title: ch.title ?? 'Pit Challenger',
+      cry: ch.cry ?? 'Draw your blade!',
+    });
+    f.colosseum = true;
+    f.sponsor = COLOSSEUM_NAME;
+    g.toast(`⚔ ${npc.name} (Lv ${level}) steps forward: "${ch.cry ?? 'Draw your blade!'}"`);
+    g.emit('colosseum', { state: 'begun', rank: this.rank, npcId: npc.id });
+    return true;
+  }
+
   fighters() {
     return (this.game.mercenaries?.active ?? []).filter((h) => h.pinnedSite === SITE_KEY);
   }
