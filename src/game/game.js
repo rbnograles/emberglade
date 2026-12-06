@@ -5109,8 +5109,10 @@ export class Game {
     return 'You are standing there';
   }
 
-  // Could the held item be placed on this tile? Shared by placing and by the placement preview.
-  doorRotation(tx, tz, facing = 0, level = 0) {
+  // Use the player's turn if set. Otherwise, align the door with the walls.
+  doorRotation(tx, tz, facing = 0, level = 0, kind = 'door') {
+    const turned = this.turnedBy(kind);
+    if (turned !== null) return Number(turned % 2 === 0);
     const wall = (x, z) => !!OBJECTS[this.world.getAt(x, z, level)?.t]?.block;
     const northSouth = wall(tx, tz - 1) || wall(tx, tz + 1);
     const eastWest = wall(tx - 1, tz) || wall(tx + 1, tz);
@@ -5250,10 +5252,8 @@ export class Game {
 
   newPlaced(kind, tx, tz, facing, level) {
     const placed = { t: kind, placed: true };
-    if (kind === 'door' || OBJECTS[kind]?.door) {
-      // a door turned by hand lies across the way it was turned to face; otherwise it fits the walls beside it
-      const turned = this.turnedBy(kind);
-      Object.assign(placed, { open: false, rotation: turned === null ? this.doorRotation(tx, tz, facing, level) : turned % 2 === 0 ? 1 : 0 });
+    if (OBJECTS[kind]?.door) {
+      Object.assign(placed, { open: false, rotation: this.doorRotation(tx, tz, facing, level, kind) });
     } else if (this.turns(kind)) placed.rotation = this.placeRotation(kind, facing);
     if (kind === 'chest' || kind === 'cabinet') placed.items = Array(CHEST_SLOTS).fill(null);
     if (kind === 'flower') placed.v = (Math.random() * 4) | 0;

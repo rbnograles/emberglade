@@ -14,8 +14,11 @@ themselves. No `gh` login is needed.
 ## Steps
 
 1. **Check the branch.** Run `git status --short` and `git rev-parse --abbrev-ref HEAD`.
-   - On the base branch (`main`), or with a detached HEAD: stop and say so. Offer to create a
-     feature branch first; do not push to `main`.
+   - If the checkout has a detached HEAD, choose an unused branch name that describes the work.
+     Use the `codex/` prefix by default. Run `git switch -c <branch>` in the same checkout.
+     The PR link request authorizes this step. Continue with the changes in the working tree.
+   - If the checkout is on the base branch (`main`), stop and offer to create a feature branch.
+     Do not push the base branch.
    - Uncommitted changes that belong to this work: commit them, with a message that says what
      changed and why. Changes that look unrelated: ask before committing them.
 2. **Push.** `git push -u origin HEAD`. If the push is rejected (the remote moved on), say so and
