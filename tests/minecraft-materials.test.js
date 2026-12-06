@@ -240,6 +240,17 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
 });
 
 describe('Minecraft material dynamics in gameplay', () => {
+  it('uses the tree tile corners for collision with the original tree mesh', () => {
+    const g = flatWorld();
+    for (const id of ['tree_oak', 'tree_pine', 'tree_dead']) {
+      g.world.set(1, 0, { t: id });
+      expect(g.blocked(1.03, 0.03, 0.05), id).toBe(true);
+      expect(g.blocked(1.03, 0.03, 0.05, true), id).toBe(true);
+      expect(g.blocked(0.9, 0.03, 0.05), id).toBe(false);
+      expect(g.arrowBlocked(1, 0, g.gen.tile(1, 0), { x: 1.03, y: 0.5, z: 0.03 }), id).toBe(true);
+    }
+  });
+
   it('auto-replaces natural tallgrass, sticks, and pebbles when placing blocks or walls', () => {
     const g = flatWorld();
     const hold = (id, n = 2) => { g.inv.slots[0] = { id, n }; g.selected = 0; };
