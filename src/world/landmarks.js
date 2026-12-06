@@ -1,6 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { placeNameFor } from './placenames.js';
-import { Plan, roundTower, timberHouse } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
+import { roundTower, timberHouse } from './structures.js';
 
 // Landmarks: a lighthouse on the coast, a ruined tower or a lone cottage inland, and a pier running out
 // into the sea.
@@ -38,7 +39,7 @@ function lighthouse() {
   for (const [x, z] of [[1, 1], [-1, -1]]) plan.up(x, z, TOP).obj = placed('lamp');
   plan.up(-1, -1, TOP - 1).obj = placed('treasure_chest', { tier: 2 }); // off the tile where the stair below comes out
   plan.up(-1, 1, TOP - 1).obj = placed('bed'); // the keeper's bed: sleeping here is safe
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 // A ruined tower: what is left of a round tower four storeys high. Its walls crumble away the higher
@@ -60,7 +61,7 @@ function ruin(rand) {
   plan.up(0, 0, 1).obj = placed('treasure_chest', { tier: 1 });
   plan.at(0, 1).obj = placed('ruin_hearth'); // a cold hearth: lit again with stone and wood, it restores the tower
   plan.at(-1, 1).obj = placed('planter');
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 // The ruined tower as it was before it fell, with a hearth lit, a bed, a chest and lanterns: what the
@@ -74,7 +75,7 @@ export function ruinWhole() {
   plan.up(-1, 1, 1).obj = placed('lantern');
   plan.up(1, 1, 2).obj = placed('lantern');
   plan.up(-1, -1, TOP).obj = placed('lantern');
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 // A cottage: a two-storey timber house with a stone chimney and a porch, in a fenced plot with a
@@ -90,7 +91,7 @@ function cottage(rand) {
   plan.at(-5, 4).obj = placed('irrigator');
   plan.at(-5, -5).obj = { t: 'tree_oak' };
   plan.at(2, 5).obj = placed('lantern');
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 // A wreck: the hull of a ship run aground on the beach, seven long and three wide, its
@@ -148,7 +149,7 @@ function port(d) {
   }
   at(6, -1).obj = placed('chest');
   at(8, -1).obj = placed('chest');
-  return { cells: plan.cells, spot: [dx * 3 + px, dz * 3 + pz] };
+  return { cells: expandPlanStoreys(plan).cells, spot: [dx * 3 + px, dz * 3 + pz] };
 }
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];

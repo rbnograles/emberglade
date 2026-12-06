@@ -1,22 +1,18 @@
 import { hash2 } from '../core/noise.js';
 import { LCELL } from './landmarks.js';
 import { RCELL } from './region-map.js';
-import { Plan } from './structures.js';
-import { buildQuestHouse } from './quest-houses.js';
-import { CROPS } from './crops.js';
+import { buildHesperCampPlan, HESPER_CAMP_RADIUS, HESPER_SPOT } from './npc-houses/hesper.js';
 
 // The saved camp anchor is now the center of the ward. The fire has its own coordinates.
 export const STARTER_BIOMES = new Set(['meadow']);
 export const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine']);
-export const CAMP_RADIUS = 13;
+export const CAMP_RADIUS = HESPER_CAMP_RADIUS;
 export const CAMP_WARD_HEIGHT = 13;
 export const CAMP_CLEAR_OF_SETTLEMENTS = 140; // clear of 3× villages & castles
 export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;
-export const HESPER_SPOT = [1, 1]; // first stop on Hesper's circuit, from the totem
+export { HESPER_SPOT };
 const TRIES = 300; // per ease level
-
-const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
 /**
  * Checks the same hemisphere drawn by the camp renderer in world coordinates.
@@ -137,68 +133,29 @@ export function landmarkNear(gen, x, z, r) {
 }
 
 /**
- * How: Places the ward plaza, hearth and crop beds along a stair approach from the south.
- * Why: The ward totem needs clear sightlines and space to walk around it.
- * Benefits: Keeps the cabin accessible and gives new and saved camps the same gathering space.
- * @param {Worldgen} gen - Terrain generator.
+ * Builds Hesper's camp descriptor at `(x, z)` by delegating architectural layout to `world/hesper-house.js`.
+ *
+ * How: Snaps ground elevation via `level()` and loads `{ cells, approach, totem, fire, hesper }`
+ * from `buildHesperCampPlan(gen, x, z, h, CAMP_RADIUS)`.
+ * Why: Keeps Hesper's cabin and plaza blueprint separated from world camp placement search.
+ * Benefits: Clean module boundary with identical camp metadata for saves, wards, and quest scripts.
+ *
+ * @param {import('./worldgen.js').Worldgen} gen - Terrain generator.
  * @param {number} x - Camp center X.
  * @param {number} z - Camp center Z.
- * @returns {Object} Camp blueprint and approach elevations.
+ * @returns {Object} Camp descriptor.
  */
 function makeCamp(gen, x, z) {
   const h = level(gen, x, z) ?? Math.max(0, Math.round(gen.natural(x, z).h * 2) / 2);
-  const plan = new Plan();
-  const approach = new Map();
-  const totemZ = 3, fireZ = 8;
-  for (let dz = -CAMP_RADIUS; dz <= CAMP_RADIUS; dz++) for (let dx = -CAMP_RADIUS; dx <= CAMP_RADIUS; dx++) {
-    const r = Math.hypot(dx, dz);
-    if (r > CAMP_RADIUS) continue;
-    const entry = Math.abs(dx) <= 1 && dz >= fireZ + 2;
-    const plaza = Math.abs(dx) <= 2 && Math.abs(dz - totemZ) <= 2;
-    const cabinPath = (dz === 5 && dx >= 0 && dx <= 4) || (dx === 4 && dz >= -4 && dz < 5);
-    if (r >= CAMP_RADIUS - 1 || plaza || entry || cabinPath) plan.floor(dx, dz, 'dressed_stone');
-  }
-  buildQuestHouse(plan, 'camp', -4, true);
-  for (let length = 3; length <= 6; length++) {
-    const south = gen.natural(x, z + CAMP_RADIUS + length);
-    if (south.water || south.ice || south.lava || south.h >= h - 0.65) break;
-    if (h - south.h > length * 0.75) continue;
-    let landing = h;
-    for (let i = 0; i < length; i++) {
-      const rise = Math.min(0.75, landing - south.h);
-      landing -= rise;
-      const dz = CAMP_RADIUS + i;
-      const steps = { 0.25: 'stone_steps_quarter', 0.5: 'stone_steps_half', 0.75: 'stone_steps' }[rise];
-      for (let dx = -1; dx <= 1; dx++) {
-        approach.set(dx + ',' + dz, landing);
-        plan.floor(dx, dz, 'dressed_stone');
-        if (steps) plan.obj(dx, dz, placed(steps, { rotation: 3 }));
-      }
-    }
-    break;
-  }
-  plan.obj(0, totemZ, placed('ward_totem', { fixed: true }));
-  plan.obj(0, fireZ, placed('campfire', { fixed: true }));
-  for (const side of [-1, 1]) {
-    plan.obj(side * 2, fireZ, placed('chair', { rotation: side < 0 ? 0 : 2 }));
-    plan.put(side * 4, totemZ + 3, 0, placed('camp_flag', { fixed: true }), 'dressed_stone');
-    plan.obj(side * 3, fireZ + 2, placed('lantern'));
-    for (const dz of [-3, -1, 1]) plan.obj(side * 6, dz, placed('planter', { rotation: side < 0 ? 2 : 0 }));
-  }
-  // Each bed has two rows with a paved aisle opening toward the plaza.
-  for (const [side, north, south] of [[-1, 'wheat', 'carrot'], [1, 'turnip', 'pumpkin']]) {
-    for (let dx = 5; dx <= 9; dx++) plan.floor(side * dx, 6, 'dressed_stone');
-    for (const [dz, species] of [[5, north], [7, south]]) {
-      for (let dx = 7; dx <= 9; dx++) {
-        plan.obj(side * dx, dz, placed('soil', { species, crop: CROPS[species].days, wet: false }));
-      }
-    }
-  }
+  const layout = buildHesperCampPlan(gen, x, z, h, CAMP_RADIUS);
   return {
-    kind: 'camp', name: "Hesper's camp", x, z, h, radius: CAMP_RADIUS, cells: plan.cells, approach,
-    totem: { x, z: z + totemZ },
-    fire: { x, z: z + fireZ },
-    hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },
+    kind: 'camp',
+    name: "Hesper's camp",
+    x,
+    z,
+    h,
+    radius: CAMP_RADIUS,
+    ...layout,
   };
 }
 

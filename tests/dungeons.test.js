@@ -113,9 +113,9 @@ describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, c
     expect(g.gen.dungeonAt(d0.x, d0.z)?.key).toBe(d0.key);
     expect(g.gen.object(d0.x, d0.z - 1)?.t).toBe('dungeon_gate');
     expect(g.gen.object(d0.x + 2, d0.z - 1)?.t).toBe('dungeon_waystone');
-    expect(g.gen.object(d0.x, d0.z + 4)?.t).toBe('great_arch');
-    expect(g.gen.roofAt(d0.x, d0.z)).toBeTruthy();
-    expect(g.gen.floorAt(d0.x, d0.z)).toBeTruthy();
+    expect(g.gen.upperAt(d0.x, d0.z + 4, 1)?.obj?.t).toBe('great_arch');
+    expect(g.gen.upperAt(d0.x, d0.z, 1)?.roof).toBeTruthy();
+    expect(g.gen.plannedFloorAt(d0.x, d0.z)).toBeTruthy();
   });
 
   it('enforces Level 100 minimum on the 12 Calamity Dungeons and increases difficulty every floor going down', () => {

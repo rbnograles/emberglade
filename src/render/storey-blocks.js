@@ -4,12 +4,25 @@ import { STOREY } from '../world/worldstate.js';
 import { CUBE } from '../world/columns.js';
 import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 
-// Storey pieces as whole 1x1x1 blocks. A storey is STOREY tall (two blocks), so every solid wall,
-// log, leaf or plank piece is drawn as a stack of 8x8x8 cubes, each with its own texture, on the
-// same grid as the ground's blocks. Openings and fittings that fill a storey (doors, windows,
-// panes, bars, arch pieces) keep their art and are stretched to the storey's height.
-const CUBES = Math.round(STOREY / CUBE);
-const OLD_STOREY = 1.5; // the height those fittings were drawn for
+/**
+ * Builds true `1 × 1 × 1` cubic world and preview meshes for all solid building walls, logs,
+ * foliage cubes, glass blocks, and architectural fittings on Emberglade's `STOREY = 1` grid.
+ *
+ * How: Sets `CUBES = Math.max(1, Math.round(STOREY / CUBE))` (`1` cube per layer) so every solid wall,
+ * log, leaf, and masonry piece renders as a single `8 × 8 × 8` voxel cube at `0.125` (`1 × 1 × 1`).
+ * Architectural fittings (`glass_pane`, `*_bars`, `window`, `slit_window`, `arch_bracket`, arches,
+ * piers, chimney caps) scale cleanly to `STOREY` (`1.0` tall), while hinged doors (`door`, `*_door`)
+ * scale to `DOOR_HEIGHT = 2` blocks so the `1.5`-tall player walks through doorways cleanly.
+ * Why: Removes all `1 × 2 × 1` rectangular pillars so every crafted building material matches a true
+ * `1 × 1 × 1` Minecraft block in placement previews, inventory icons, and stacked world structures.
+ * Benefits:
+ * - Zero `1 × 2 × 1` rectangular building blocks anywhere in the game.
+ * - Consistent `1 × 1 × 1` stacking across terrain blocks (`lay`) and architectural pieces (`place`).
+ * - Doors remain 2-block-tall (`1 × 2 × 0.1875`) Minecraft doorways for natural player headroom.
+ */
+const CUBES = Math.max(1, Math.round(STOREY / CUBE));
+const OLD_STOREY = 1.5; // the legacy height architectural fittings and doors were originally authored for
+const DOOR_HEIGHT = 2; // Minecraft 2-block doorway height for the 1.5-tall player
 
 const shade = (hex, k) => {
   const f = (s) => Math.max(0, Math.min(255, Math.round(((hex >> s) & 255) * k)));
@@ -109,9 +122,9 @@ function solidPaints() {
   return out;
 }
 
-// Pieces that fill a storey but are not plain blocks: drawn as they were, stretched to the storey.
+// Pieces that fill one 1-block layer (scaled from OLD_STOREY = 1.5 to STOREY = 1).
 const STRETCHED = [
-  'door', 'door_closed', 'door_open', 'window', 'window_red', 'window_glass', 'glass_pane', 'glass_pane_clear',
+  'window', 'window_red', 'window_glass', 'glass_pane', 'glass_pane_clear',
   'slit_window', 'chimney_cap', 'stone_arch', 'stone_pier', 'arch_pilaster', 'arch_pilaster_top', 'corbel_wall',
   'banner_wall', 'banner_wall_blue', 'crest_wall', 'rose_window',
   'great_arch_l', 'great_arch', 'great_arch_r', 'portcullis_l', 'portcullis', 'portcullis_r',
@@ -124,14 +137,28 @@ export function stretchY(model, k) {
   return { ...model, pos };
 }
 
-// Redraws the storey pieces in models map `m` (after homesteadModels) as whole blocks.
+/**
+ * Redraws building blocks, walls, fittings, and doors in `m` (after `homesteadModels`) so every
+ * block/wall is an exact `1 × 1 × 1` cube, every fitting is `1` block tall, and every door spans `2` blocks.
+ *
+ * How: Scales 1-block architectural fittings by `STOREY / OLD_STOREY`, scales hinged doors by
+ * `DOOR_HEIGHT / OLD_STOREY`, and rebuilds all solid wall/block/log/foliage keys via `stack(paint)`
+ * using `CUBES = 1` (`1 × 1 × 1`).
+ * Why: Keeps world meshes, placement ghosts, and inventory icons synchronized at true `1 × 1 × 1` scale.
+ * Benefits: Eliminates every `1 × 2 × 1` block mismatch without duplicating voxel definitions.
+ *
+ * @param {Map<string, Object>} m - World voxel model registry populated by `buildModels()`.
+ * @returns {void}
+ */
 export function storeyBlockModels(m) {
   const k = STOREY / OLD_STOREY;
-  const stretch = (id) => { if (m.has(id)) m.set(id, stretchY(m.get(id), k)); };
-  for (const id of STRETCHED) stretch(id);
+  const doorK = DOOR_HEIGHT / OLD_STOREY;
+  const stretch = (id, factor = k) => { if (m.has(id)) m.set(id, stretchY(m.get(id), factor)); };
+  for (const id of STRETCHED) stretch(id, k);
+  for (const id of ['door', 'door_closed', 'door_open']) stretch(id, doorK);
   for (const [id, spec] of Object.entries(HOUSE_BLOCKS)) {
-    if (spec.door) { stretch(id + '_closed'); stretch(id + '_open'); stretch(id); }
-    if (spec.bars) stretch(id);
+    if (spec.door) { stretch(id + '_closed', doorK); stretch(id + '_open', doorK); stretch(id, doorK); }
+    if (spec.bars) stretch(id, k);
   }
   for (const [id, paint] of Object.entries(solidPaints())) {
     if (id === 'glass_block') {

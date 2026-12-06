@@ -9,14 +9,14 @@ const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z
 const courtOf = (c) => ({ cx: c.x + c.court.dx, cz: c.z + c.court.dz, gz: c.z + c.court.dz + (c.court.gateOffsetZ ?? 132) });
 
 describe('the raised outer wall', () => {
-  it('stands six storeys with teeth on the seventh and a walk behind them', () => {
+  it('stands six storeys (12 unit layers) with teeth on layer 12 and a walk behind them', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g), w = g.world, { cx, gz } = courtOf(c);
     const wallSamples = [];
     for (const [k, cell] of c.cells) {
-      if (cell.up?.[6]?.obj?.t === 'battlement' && cell.obj?.t && /wall|slit/.test(cell.obj.t)) {
+      if (cell.up?.[12]?.obj?.t === 'battlement' && cell.obj?.t && /wall|slit/.test(cell.obj.t)) {
         const [dx, dz] = k.split(',').map(Number);
         const x = c.x + dx, z = c.z + dz;
-        if (w.getAt(x, z, 6)?.t === 'battlement' && w.getAt(x, z, 0)?.t?.match(/wall|slit/)) {
+        if (w.getAt(x, z, 12)?.t === 'battlement' && w.getAt(x, z, 0)?.t?.match(/wall|slit/)) {
           wallSamples.push([x, z]);
           if (wallSamples.length >= 3) break;
         }
@@ -24,10 +24,10 @@ describe('the raised outer wall', () => {
     }
     expect(wallSamples.length).toBe(3);
     for (const [x, z] of wallSamples) {
-      for (let l = 0; l < 6; l++) expect(w.getAt(x, z, l).t).toMatch(/wall|slit/);
-      expect(w.getAt(x, z, 6).t).toBe('battlement');
+      for (let l = 0; l < 12; l++) expect(w.getAt(x, z, l).t).toMatch(/wall|slit/);
+      expect(w.getAt(x, z, 12).t).toBe('battlement');
     }
-    for (const z of [gz - 3, gz - 2, gz - 1]) expect(w.getFloor(cx, z, 6)).toBe('stone_floor'); // through the gatehouse
+    for (const z of [gz - 3, gz - 2, gz - 1]) expect(w.getFloor(cx, z, 12)).toBe('stone_floor'); // through the gatehouse
     expect(w.getAt(cx, gz - 1, 0)).toBeNull(); // the way in beneath it stays open
   });
 
@@ -59,17 +59,17 @@ describe('the raised outer wall', () => {
     Object.assign(p, { x: tx + 0.5, z: tz + 0.5, y: g.ground(tx + 0.5, tz + 0.5), vy: 0 });
     at(0, 1);
     at(1, 1);
-    at(1, -1); // the first flight rises toward -z
-    expect(g.playerLevel).toBe(1);
+    at(1, -2); // climbs the 2-tile 1x1x1 flight (1,0)->(1,-1) onto landing (1,-2) at layer 2
+    expect(g.playerLevel).toBe(2);
     for (let l = 1; l < 6; l++) {
       const s = l % 2 ? -1 : 1;
-      at(0, -1);
+      at(0, -2);
       at(0, 1);
       at(s, 1);
-      at(s, -1);
+      at(s, -2);
     }
-    expect(g.playerLevel).toBe(6);
-    expect(p.y).toBeCloseTo(g.ground(p.x, p.z) + 6 * STOREY);
+    expect(g.playerLevel).toBe(12);
+    expect(p.y).toBeCloseTo(g.ground(p.x, p.z) + 12 * STOREY);
   });
 });
 
@@ -145,7 +145,7 @@ describe('archers on the walls', () => {
     expect(new Set(people.map((v) => v.name)).size).toBe(people.length);
     for (const v of archers) {
       expect(v).toMatchObject({ guard: true, role: 'guard' });
-      expect([6, 9]).toContain(v.level);
+      expect([12, 18]).toContain(v.level);
       expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), v.level)).toMatch(/^(stone_floor|paving)$/);
     }
   });
@@ -154,7 +154,7 @@ describe('archers on the walls', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g), { cx, cz } = courtOf(c);
     Object.assign(g.player, { x: cx + 0.5, z: cz + 0.5 });
     g.villagers.tick(0.1);
-    const archer = g.villagers.list.find((v) => v.archer && v.level === 6);
+    const archer = g.villagers.list.find((v) => v.archer && v.level === 12);
     const foe = g.spawnEnemy(archer.x + archer.post.ox * 10, archer.z + archer.post.oz * 10, 'brute'), xp = g.progress.xp;
     let arrows = 0;
     g.on((type) => { if (type === 'arrow') arrows++; });
@@ -185,10 +185,10 @@ describe('archers on the walls', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g), { cx, cz } = courtOf(c);
     Object.assign(g.player, { x: cx + 0.5, z: cz + 0.5 });
     g.villagers.tick(0.1);
-    const v = g.villagers.list.find((x) => x.archer && x.level === 6);
+    const v = g.villagers.list.find((x) => x.archer && x.level === 12);
     Object.assign(g.player, { x: v.x, z: v.z + 1.2, y: g.ground(v.x, v.z + 1.2) });
     expect(g.villagers.near()).toBe(null);
-    g.player.y += 6 * STOREY;
+    g.player.y += 12 * STOREY;
     expect(g.villagers.near()).toBe(v);
   });
 });

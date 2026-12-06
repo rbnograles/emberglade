@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { tierSpots } from './region-map.js';
 import { placeNameFor } from './placenames.js';
-import { Plan } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
 
 /**
  * Spatial grid cell size (in tiles) for regional procedural Dungeon Structures.
@@ -377,7 +377,7 @@ export function buildDungeonStructure(key, tier, calamity = false) {
   plan.at(-3, R).obj = { t: 'lantern', placed: true, fixed: true };
   plan.at(3, R).obj = { t: 'lantern', placed: true, fixed: true };
 
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 /**

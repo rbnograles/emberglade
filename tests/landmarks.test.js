@@ -47,7 +47,7 @@ describe('landmarks', { timeout: 30000 }, () => {
   it('put a wreck on the beach, with a chest in its hold, and name every landmark for the map', () => {
     const { g, lm } = find('wreck');
     expect(lm.name).toMatch(/^[A-Z][a-z-]+ Wreck$/);
-    expect(g.floorAt(lm.x, lm.z)).toBe('wood_floor');
+    expect(g.plannedFloorAt(lm.x, lm.z)).toBe('wood_floor');
     expect(g.object(lm.x - 1, lm.z)?.t).toBe('treasure_chest');
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) expect(g.tile(lm.x + dx, lm.z + dz).water).toBe(false);
     const near = g.landmarksNear(lm.x, lm.z, 5);
@@ -78,14 +78,14 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(cell(0, 2).obj.t).toBe('door');
     expect(cell(-2, 0).obj.t).toBe('stone_wall');
     expect(cell(-2, -2)).toBe(null); // round, so its corners are open ground
-    expect(g.floorAt(lm.x, lm.z)).toBe('stone_floor');
+    expect(g.plannedFloorAt(lm.x, lm.z)).toBe('stone_floor');
     expect(cell(1, 0).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x - 1, lm.z, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x, lm.z, 1).floor).toBe('wood_floor');
-    expect(g.upperAt(lm.x - 2, lm.z, 1).obj.t).toBe('brick_wall');
-    expect(g.upperAt(lm.x, lm.z, 8).obj.t).toBe('lantern');
-    expect(g.upperAt(lm.x + 2, lm.z, 8).obj.t).toBe('window');
-    expect(g.upperAt(lm.x, lm.z, 8).roof).toMatch(/^spire_red/);
+    expect(g.upperAt(lm.x - 1, lm.z, 2).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x, lm.z, 2).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x - 2, lm.z, 2).obj.t).toBe('brick_wall');
+    expect(g.upperAt(lm.x, lm.z, 16).obj.t).toBe('lantern');
+    expect(g.upperAt(lm.x + 2, lm.z, 17).obj.t).toBe('window');
+    expect(g.upperAt(lm.x, lm.z, 17).roof).toMatch(/^spire_red/);
     expect(g.object(lm.x, lm.z)?.t).toBe('table');
     // a cottage: a timber house with a chimney and a porch, in a fenced plot with a gate
     const home = find('cottage'), at = (dx, dz, l = 0) => (l ? home.g.upperAt(home.lm.x + dx, home.lm.z + dz, l) : home.g.settledCell(home.lm.x + dx, home.lm.z + dz));
@@ -93,11 +93,11 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(at(0, 6).obj.t).toBe('gate');
     expect(at(-6, 0).obj.t).toBe('fence');
     expect(at(-4, 0).obj.t).toBe('stone_wall'); // the foot of the chimney
-    expect(at(-4, 0, 4).obj.t).toBe('stone_wall');
-    expect(at(0, 4).roof).toMatch(/_peak_0$/); // the porch
+    expect(at(-4, 0, 8).obj.t).toBe('stone_wall');
+    expect(at(0, 4, 1).roof).toMatch(/_peak_0$/); // the porch
     const ruin = find('ruin');
-    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('treasure_chest');
-    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
+    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2).obj.t).toBe('treasure_chest');
+    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 4)).toBe(null);
   });
 
   it('put a pier over the water, a deck three wide with a lantern at its end', () => {
@@ -107,7 +107,7 @@ describe('landmarks', { timeout: 30000 }, () => {
       for (let w = -1; w <= 1; w++) {
         const x = lm.x + dx * i - dz * w, z = lm.z + dz * i + dx * w, t = g.tile(x, z);
         expect(t.water).toBe(false);
-        expect(g.floorAt(x, z)).toBe('wood_floor');
+        expect(g.plannedFloorAt(x, z)).toBe('wood_floor');
         expect(landmarkCovers(lm, x, z)).toBe(true);
       }
     }

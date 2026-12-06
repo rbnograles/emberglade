@@ -1,26 +1,32 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
-import { CELL, planSettlement, settlementCovers, settlementGround, castleWater } from './structures.js';
+import { CELL, planSettlement, settlementCovers } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout, dungeonFootprintClear } from './dungeons.js';
-import { fortressCovers, fortressGround } from './fortresses.js';
+import { fortressCovers } from './fortresses.js';
 import { hermitageCovers } from './hermitage.js';
-import { colosseumCovers, colosseumTile } from './colosseum.js';
-import { calderaCovers, calderaGround } from './caldera.js';
+import { colosseumCovers } from './colosseum.js';
+import { calderaCovers } from './caldera.js';
 import { pitGround } from './boss-pit.js';
 import { exileCityCovers } from './exile-city.js';
 import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
-import { CUBE, cubeLevel, surfaces, ceilingAbove } from './columns.js';
-import { MATERIALS, LEGACY_FLOOR_BLOCKS } from './blocks.js';
-import { seatLevel } from './worldstate.js';
-import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
+import { CUBE, cubeLevel, ceilingAbove } from './columns.js';
+import { isTreasure, chestTier } from './chests.js';
 import { buildRegionMap, cellX, cellZ, RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from './region-map.js';
 import { REGION_ORDER } from './regions.js';
 import { layLands, landAt } from './lands.js';
-export { WORLD_HALF_X, WORLD_HALF_Z };
+import {
+  LIGHT_RADIUS, RUIN_RADIUS, groundBlock, applySiteGround, settledCellAt,
+  cacheForLandmark, cacheAtPoint, isLitNear,
+} from './world-sites.js';
+import {
+  UNDER_ROCK, CAVE_ROOF, KEEPER_WAKE, caveRoll, heartForCell,
+  heartAtTile, heartsNearPoint, seatNaturalForTile,
+} from './cave-features.js';
+export { WORLD_HALF_X, WORLD_HALF_Z, KEEPER_WAKE, LIGHT_RADIUS, RUIN_RADIUS };
 const REGION_MAPS = new Map(); // "seed:kind" -> region map, shared by every Worldgen of that world
 const NO_CLIMATE = Object.freeze({ frost: 0, heat: 0 });
 const EDGE_START = 0.86; // past this share of the way to the rim the land sinks toward the edge of the world
@@ -46,51 +52,11 @@ export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swu
 // Where the sea level, the mountain line and the size of the two harsh regions come from: see worldtypes.js.
 const SNOW_LINE = 18; // mountains this high are snow-capped (much lower inside the frozen region)
 const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles, inside the volcanic region
-// What still grows or lies on dry ground with rock overhead: no trees, bushes, grass or flowers.
-const UNDER_ROCK = new Set(['pebble', 'stick', 'boulder']);
-/**
- * Cave passage & chamber natural floor spawn tables.
- *
- * How: Adds `rock_silver` and `rock_gold` exclusively inside natural cave passages (`CAVE`) and
- * wider cave chambers (`CHAMBER`), while trimming cave loose stones/sticks/boulders slightly for
- * cleaner navigation. Surface biomes in `biomes.js` never spawn `rock_silver` or `rock_gold`.
- * Why: Keeps Silver and Gold ore veins exclusive to caves and multi-floor dungeons, rewarding
- * players who explore underground chambers.
- * Benefits:
- * - Immediate visual and gameplay payoff for exploring caves as well as dungeons.
- */
-const CAVE = [
-  ['glowcap', 0.07], ['rock_crystal', 0.025], ['rock_silver', 0.022], ['rock_gold', 0.011],
-  ['rock_coal', 0.015], ['rock_iron', 0.01], ['pebble', 0.015], ['stick', 0.005], ['boulder', 0.01],
-];
-const CAVE_ROOF = 4;
-const CHAMBER = [
-  ['cave_spire', 0.07], ['glowcap', 0.11], ['rock_crystal', 0.05], ['rock_silver', 0.04], ['rock_gold', 0.022],
-  ['rock_iron', 0.02], ['rock_copper', 0.02], ['rock_coal', 0.025], ['boulder', 0.01], ['pebble', 0.015],
-];
-const HEART_CELL = 64, HEART_CHANCE = 0.5, HEART_REACH = 14; // a chamber's heart: where one lies, in a square of this many tiles
-export const KEEPER_WAKE = 12; // tiles: a heart's keeper stirs when someone comes this close
-export const LIGHT_RADIUS = 28; // how far a lighthouse's light keeps the night's creatures off
-export const RUIN_RADIUS = 12; // and a restored tower's
 // one number per tile; good for about 33 million tiles in every direction (the key tile() caches under)
 export const tileKey = (x, z) => (x + 33554432) * 67108864 + (z + 33554432);
 const PREFILL_CAP = 65536; // natural tiles waiting to be used: a few hundred chunks' worth
-const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // The rock over open space as the world made it, before the player mined or laid anything.
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
-
-// Deterministic description of every tile: height, water, biome and natural object.
-// The block a planned ground floor becomes: its own material indoors (a roof or a storey over it),
-// and brown earth out in the open.
-function groundBlock(cell) {
-  const id = cell?.floor;
-  if (!id) return null;
-  const covered = !!cell.roof || Object.values(cell.up ?? {}).some((u) => u && (u.obj || u.floor || u.roof));
-  if (!covered) return 'earth';
-  if (id === 'stone_floor' || id === 'paving') return 'stone_bricks';
-  const block = LEGACY_FLOOR_BLOCKS[id] ?? id;
-  return MATERIALS[block] && !MATERIALS[block].slab ? block : 'stone_bricks';
-}
 
 export class Worldgen {
   // type: an id from WORLD_TYPES, the broad shape of the world (how much sea, how mountainous, ...)
@@ -339,68 +305,10 @@ export class Worldgen {
   // Works out a tile: the land as nature made it, levelled where people built, and as the player left it.
   build(x, z, landmarks) {
     const t = this.natural(x, z);
-    // the Caldera of the Unmade (caldera.js): its bowl, stair and throne, and nothing else built in it
-    const cal = this.calderaAt(x, z);
-    if (cal) Object.assign(t, { h: calderaGround(cal, x, z, t.h), bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // a village or castle stands on level, dry ground (or terraced mountainside for mountain_merge)
-    const st = cal ? null : this.settlementAt(x, z);
-    if (st) {
-      const h = settlementGround(st, x, z, t.h);
-      if (st.court || st.shape === 'mountain_merge') {
-        t.cliff = true;
-        if (t.water || t.lava || t.ice) t.biome = 'meadow';
-      }
-      Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-      // a castle's river town: its canals run sunk between paved quays
-      const canal = st.court ? castleWater(st, x, z, h) : null;
-      if (canal) Object.assign(t, { h: canal.h, bed: canal.bed, water: true });
-    }
-    // Hesper's camp: level, dry ground around her fire
-    const camp = st || cal ? null : this.campAt(x, z);
-    if (camp) Object.assign(t, { h: camp.approach?.get(`${x - camp.x},${z - camp.z}`) ?? camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // City of Beginning: sunlit octagonal starter city visited on Hesper's quest
-    const begin = st || camp || cal ? null : this.beginningCityAt(x, z);
-    if (begin) Object.assign(t, { h: begin.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // Great Exile Pardon City of Velaris: 5× star-shaped Gothic sanctuary metropolis
-    const exile = st || camp || begin || cal ? null : this.exileCityAt(x, z);
-    if (exile) Object.assign(t, { h: exile.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // remote Path Teacher hermitage: level dojo yard on its saved island site
-    const hermitage = st || camp || begin || exile || cal ? null : this.hermitageAt(x, z);
-    if (hermitage) Object.assign(t, { h: hermitage.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // the Sunken Colosseum: a deep round pit of terraces under a colonnade, with a pool in its floor
-    const col = st || camp || begin || exile || hermitage || cal ? null : this.colosseumAt(x, z);
-    if (col) {
-      const c = colosseumTile(col, x - col.x, z - col.z);
-      Object.assign(t, { h: c.h, bed: c.bed ?? null, water: !!c.water, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, paved: true, cliff: c.cliff, slabs: c.slabs, land: undefined, path: undefined, biome: t.biome === 'sand' || t.biome === 'winter' ? t.biome : 'meadow' });
-    }
-    // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
-    const seal = st || camp || begin || exile || hermitage || cal || col ? null : this.twelveAt(x, z);
-    if (seal?.sea) {
-      if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
-      t.settled = true;
-    } else if (seal) Object.assign(t, { h: seal.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || begin || exile || hermitage || cal || col || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
-    if (lm) {
-      if (lm.deck) {
-        if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
-      } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
-      t.settled = true;
-    }
-    // a dungeon entrance hall: leveled dry ground with 11x11 stone structure and central stairwell
-    const dg = st || camp || begin || exile || hermitage || cal || col || seal || lm ? null : this.dungeonAt(x, z);
-    if (dg) {
-      Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
-    }
-    // a continental 3D fortress: shaped dry stone plaza (or terraced mountain_merge stronghold)
-    const ft = st || camp || begin || exile || hermitage || cal || col || seal || lm || dg ? null : this.fortressAt(x, z);
-    if (ft) {
-      const fh = fortressGround(ft, x, z, t.h);
-      Object.assign(t, { h: fh, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
-    }
+    const { st, camp, cal, anySite } = applySiteGround(this, t, x, z, landmarks);
     // a highway between towns: a cobbled road kept clear, on the land as it lies (never under rock or up a
     // landform); where it crosses a river, a pond or a strait, a stone causeway raised out of the water
-    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !hermitage && !cal && !col && !seal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
+    if (!anySite && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: false, boiling: false });
       t.road = true;
     }
@@ -897,38 +805,10 @@ export class Worldgen {
     });
   }
 
-  // The buried treasure of a landmark: where its cache lies, { x, z }, or null. One a landmark, 10 to 24
-  // tiles from it in a hashed direction, on dry open ground. A pure function of the seed.
-  cacheFor(lm) {
-    if (lm.cache !== undefined) return lm.cache;
-    lm.cache = null;
-    for (let k = 0; k < 8 && !lm.cache; k++) {
-      const a = (hash2(lm.x, lm.z, this.seed + 640) + k / 8) * Math.PI * 2, r = 10 + hash2(lm.x, lm.z, this.seed + 641 + k) * 14;
-      const x = Math.round(lm.x + Math.cos(a) * r), z = Math.round(lm.z + Math.sin(a) * r), t = this.tile(x, z);
-      if (t.water || t.lava || t.ice || t.boiling || t.shore || t.land || t.settled || t.path || t.road || t.slabs) continue;
-      lm.cache = { x, z };
-    }
-    return lm.cache;
-  }
-
-  // The chest of a landmark's cache if it lies on this tile, as a world-grown object, or null.
-  cacheAt(x, z) {
-    for (const lm of this.landmarksNear(x, z, 26)) {
-      const c = this.cacheFor(lm);
-      if (c && c.x === x && c.z === z) return { t: 'treasure_chest', v: 0, tier: Math.min(CHEST_TIERS.length - 1, chestTier(this.seed, x, z) + 1) };
-    }
-    return null;
-  }
-
-  // Is this spot lit by a lighthouse, whose light keeps the night's creatures off the coast round it?
-  // A restored ruin (this.restored holds the keys of those the player has brought back) keeps a smaller circle.
-  litNear(x, z) {
-    for (const lm of this.landmarksNear(x, z, LIGHT_RADIUS)) {
-      const reach = lm.lit ? LIGHT_RADIUS : this.restored.has(lm.key) ? RUIN_RADIUS : 0;
-      if (reach && Math.hypot(lm.x - x, lm.z - z) <= reach) return true;
-    }
-    return false;
-  }
+  // Landmark buried treasures and safe light rings (delegated to world/world-sites.js).
+  cacheFor(lm) { return cacheForLandmark(this, lm); }
+  cacheAt(x, z) { return cacheAtPoint(this, x, z); }
+  litNear(x, z) { return isLitNear(this, x, z); }
 
   // Every landmark whose anchor is within `radius` tiles (none in a world saved before landmarks).
   landmarksNear(x, z, radius) {
@@ -970,31 +850,8 @@ export class Worldgen {
     return out;
   }
 
-  // One cell of a settlement's or landmark's plan ({ obj, floor, roof }), or null.
-  settledCell(x, z) {
-    const cal = this.calderaAt(x, z);
-    if (cal) return cal.cells.get((x - cal.x) + ',' + (z - cal.z)) ?? null;
-    const st = this.settlementAt(x, z);
-    if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
-    const camp = this.campAt(x, z);
-    if (camp) return camp.cells.get((x - camp.x) + ',' + (z - camp.z)) ?? null;
-    const begin = this.beginningCityAt(x, z);
-    if (begin) return begin.cells.get((x - begin.x) + ',' + (z - begin.z)) ?? null;
-    const exile = this.exileCityAt(x, z);
-    if (exile) return exile.cells.get((x - exile.x) + ',' + (z - exile.z)) ?? null;
-    const hermitage = this.hermitageAt(x, z);
-    if (hermitage) return hermitage.cells.get((x - hermitage.x) + ',' + (z - hermitage.z)) ?? null;
-    const col = this.colosseumAt(x, z);
-    if (col) return col.cells.get((x - col.x) + ',' + (z - col.z)) ?? null;
-    const seal = this.twelveAt(x, z);
-    if (seal) return seal.cells.get((x - seal.x) + ',' + (z - seal.z)) ?? null;
-    const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
-    if (lm) return lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null;
-    const dg = this.dungeonAt(x, z);
-    if (dg) return dg.cells.get((x - dg.x) + ',' + (z - dg.z)) ?? null;
-    const ft = this.fortressAt(x, z);
-    return ft ? ft.cells.get((x - ft.x) + ',' + (z - ft.z)) ?? null : null;
-  }
+  // One cell of a settlement's or site's plan ({ obj, floor, roof, up }), or null (delegated to world/world-sites.js).
+  settledCell(x, z) { return settledCellAt(this, x, z); }
 
   // settledCell, worked out once per tile and kept beside the cached tile. Drawing a chunk asks it for
   // every storey of every tile, and each answer meant searching the camps, cities, landmarks, dungeons
@@ -1257,100 +1114,10 @@ export class Worldgen {
     return obj;
   }
 
-  // The heart of the cave in one square of the heart grid: { x, z }, the chamber tile nearest its middle
-  // (within HEART_REACH), or null. Where the keeper is, and the hoard it keeps. A pure function of the seed.
-  heartFor(cellX, cellZ) {
-    const key = cellX + ',' + cellZ;
-    if (!this.hearts.has(key)) {
-      let heart = null;
-      if (hash2(cellX, cellZ, this.seed + 660) < HEART_CHANCE) {
-        const mx = cellX * HEART_CELL + 16 + Math.floor(hash2(cellX, cellZ, this.seed + 661) * (HEART_CELL - 32));
-        const mz = cellZ * HEART_CELL + 16 + Math.floor(hash2(cellX, cellZ, this.seed + 662) * (HEART_CELL - 32));
-        let best = Infinity;
-        for (let dz = -HEART_REACH; dz <= HEART_REACH; dz++) for (let dx = -HEART_REACH; dx <= HEART_REACH; dx++) {
-          const d = Math.hypot(dx, dz);
-          if (d >= best || d > HEART_REACH) continue;
-          const t = this.tile(mx + dx, mz + dz);
-          if (t.cave === 'chamber' && !t.water && !t.lava && !t.settled) {
-            // in the body of a chamber, not on a thin edge of one: most of the ground round it is chamber too
-            let room = 0;
-            for (let oz = -2; oz <= 2; oz++) for (let ox = -2; ox <= 2; ox++) {
-              const n = this.tile(mx + dx + ox, mz + dz + oz);
-              if (n.cave === 'chamber' && !n.water && Math.abs(n.h - t.h) <= 1) room++;
-            }
-            if (room < 15) continue;
-            best = d;
-            heart = { x: mx + dx, z: mz + dz };
-          }
-        }
-      }
-      this.hearts.set(key, heart);
-    }
-    return this.hearts.get(key);
-  }
-
-  // The hoard of a cave's heart if it lies on this tile, a chest of tier three or better, or null.
-  heartAt(x, z) {
-    const h = this.heartFor(Math.floor(x / HEART_CELL), Math.floor(z / HEART_CELL));
-    return h && h.x === x && h.z === z ? { t: 'treasure_chest', v: 0, tier: 3 + (hash2(x, z, this.seed + 663) < 0.3 ? 1 : 0) } : null;
-  }
-
-  // Every heart within `radius` tiles of a spot: [{ x, z }].
-  heartsNear(x, z, radius) {
-    const out = [];
-    for (let cz = Math.floor((z - radius) / HEART_CELL); cz <= Math.floor((z + radius) / HEART_CELL); cz++) {
-      for (let cx = Math.floor((x - radius) / HEART_CELL); cx <= Math.floor((x + radius) / HEART_CELL); cx++) {
-        const h = this.noChambers ? null : this.heartFor(cx, cz);
-        if (h && Math.hypot(h.x - x, h.z - z) <= radius) out.push(h);
-      }
-    }
-    return out;
-  }
-
-  // What the dice leave on the floor of a natural cave here, or null.
-  caveFind(x, z, chamber = false) {
-    let r = hash2(x, z, this.seed + 31);
-    for (const [id, chance] of chamber ? CHAMBER : CAVE) {
-      if (r < chance) return { t: id, v: (hash2(x, z, this.seed + 32) * 4) | 0 };
-      r -= chance;
-    }
-    return null;
-  }
-
-  // What grows on the tops of rock over open space (arches, overhangs, ledges), as { '@4': object }, or
-  // null: a thinner version of the biome's own plants, only on a top with open sky over it and a floor
-  // at the same height on at least three sides, so a thin crest stays bare. A tree wants all four.
-  seatNatural(x, z) {
-    const t = this.tile(x, z);
-    if (t.seatObjs !== undefined) return t.seatObjs;
-    if (t.stair || this.arenaAt?.(x, z)) {
-      t.seatObjs = null;
-      return null;
-    }
-    let out = null;
-    const nat = naturalSlabs(t);
-    if (nat && !t.settled && !t.path && !t.water && !t.lava && !t.ice && !t.boiling && BIOMES[t.biome]) {
-      const floors = surfaces(t);
-      nat.forEach(([, top], k) => {
-        if (nat.some(([lo]) => lo >= top - 1e-6)) return; // rock over it
-        if (!floors.some((f) => Math.abs(f - top) < 0.05)) return; // dug away, or laid over, since
-        let level = 0;
-        for (const [dx, dz] of SIDES4) if (surfaces(this.tile(x + dx, z + dz)).some((f) => Math.abs(f - top) < 0.05)) level++;
-        if (level < 3) return;
-        let r = hash2(x, z, this.seed + 21 + k);
-        for (const [id, chance] of BIOMES[t.biome].spawn) {
-          const tree = id.startsWith('tree_');
-          if (tree && level < 4) continue;
-          const p = chance * (tree ? 0.4 : 0.7);
-          if (r < p) {
-            (out ??= {})[seatLevel(top)] = { t: id, v: (hash2(x, z, this.seed + 22 + k) * 4) | 0 };
-            return;
-          }
-          r -= p;
-        }
-      });
-    }
-    t.seatObjs = out;
-    return out;
-  }
+  // Underground cave hearts, cave rolls, and rock-seat flora (delegated to world/cave-features.js).
+  heartFor(cellX, cellZ) { return heartForCell(this, cellX, cellZ); }
+  heartAt(x, z) { return heartAtTile(this, x, z); }
+  heartsNear(x, z, radius) { return heartsNearPoint(this, x, z, radius); }
+  caveFind(x, z, chamber = false) { return caveRoll(this.seed, x, z, chamber); }
+  seatNatural(x, z) { return seatNaturalForTile(this, x, z); }
 }

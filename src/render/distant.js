@@ -42,8 +42,13 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
     const tile = gen.tile(x, z), px = x + 0.5, pz = z + 0.5;
     const roof = world.getRoof(x, z);
     if (roof) add(roofItem(roof), px, tile.h + STOREY, pz, roofTurn(roof));
-    const first = world.cell(x, z, 1);
-    if (first?.obj && !SMALL.test(first.obj.t)) addPlaced(first.obj, x, tile.h + STOREY, z, 1);
+    // Include up to 3 unit layers (matching the old 1.5-2 storey distant silhouette) on the 1x1x1 grid.
+    for (const l of [1, 2, 3]) {
+      const up = world.cell(x, z, l);
+      if (!up) continue;
+      if (up.obj && !SMALL.test(up.obj.t)) addPlaced(up.obj, x, tile.h + l * STOREY, z, l);
+      if (up.roof) add(roofItem(up.roof), px, tile.h + (l + 1) * STOREY, pz, roofTurn(up.roof));
+    }
     const obj = world.get(x, z);
     if (!obj || obj.t === 'empty' || SMALL.test(obj.t)) continue;
     const y = tile.water ? tile.bed : tile.h;

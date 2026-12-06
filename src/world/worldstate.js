@@ -2,9 +2,21 @@ import { cropFor } from './crops.js';
 import { ceilingAbove, surfaces } from './columns.js';
 import { isOpaqueMaterial } from './materials.js';
 
-export const TOP_LEVEL = 18; // ground plus eighteen upper storeys: enough for a castle's tallest tower
+/**
+ * Vertical layer constants for Emberglade's true `1 × 1 × 1` block grid.
+ *
+ * How: Sets `STOREY = 1` (one layer equals one whole `1 × 1 × 1` Minecraft block) and `TOP_LEVEL = 36`
+ * so grand castle towers still reach 36 blocks high while players stack walls, logs, stairs, and
+ * blocks one single cube at a time.
+ * Why: Eliminates tall `1 × 2 × 1` rectangular wall pillars so every crafted building material matches
+ * its `1 × 1 × 1` cube size in world placement, previews, and icons.
+ * Benefits:
+ * - Zero floating gaps when stacking `1 × 1 × 1` blocks (hay bales, logs, walls, stairs, bookshelves).
+ * - Preserves full 36-block vertical build height across villages, castles, and cities.
+ */
+export const TOP_LEVEL = 36; // ground plus thirty-six 1x1x1 layers: matches a castle's tallest tower
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
-export const STOREY = 2; // height of one storey: two whole blocks, the same as a wall
+export const STOREY = 1; // height of one layer: one whole 1x1x1 block
 
 // A level is a storey (a whole number from 0, counted up from the tile's surface) or a seat: any
 // other floor that can be stood on, such as the floor of a dug hollow or the top of rock over open
@@ -43,6 +55,7 @@ export class WorldState {
     }
     this.roofs = new Map(Object.entries(savedRoofs ?? {}));
     this.seats = new Map(); // "x,z" -> the seats built on in that tile, for finding them quickly
+    this.upperByTile = new Map(); // "x,z" -> Set<number> of numeric upper layers present in `this.upper`
     // Storeys above the ground: "x,z,level" -> { obj, floor, roof }, for level 1 up to TOP_LEVEL. The ground
     // storey stays in the maps it always used, so worlds saved before upper storeys load unchanged.
     this.upper = new Map();
@@ -52,6 +65,7 @@ export class WorldState {
       if (!Number.isInteger(x) || !Number.isInteger(z) || !level || !cell || typeof cell !== 'object') continue; // malformed: skipped, never a crash
       this.upper.set(key, { obj: cell.obj ?? null, floor: cell.floor ?? null, roof: cell.roof ?? null });
       if (isSeat(l)) this.indexSeat(x, z, l, true);
+      else this.indexUpper(x, z, l, true);
     }
     this.gen = gen;
     this.over = new Map(saved ? Object.entries(saved) : []);
@@ -71,7 +85,61 @@ export class WorldState {
     if (!make) return made;
     this.upper.set(key, (c = made ? { obj: made.obj ? { ...made.obj } : null, floor: made.floor, roof: made.roof } : { obj: null, floor: null, roof: null }));
     if (isSeat(level)) this.indexSeat(x, z, level, true);
+    else this.indexUpper(x, z, level, true);
     return c;
+  }
+
+  /**
+   * Maintains the sparse per-tile index of numeric upper layers (`1..TOP_LEVEL`) stored in `this.upper`.
+   *
+   * How: Adds or removes numeric `level` from `this.upperByTile.get("x,z")`, deleting empty sets.
+   * Why: With `TOP_LEVEL = 36` on the `1 × 1 × 1` grid, scanning all 36 layers on empty tiles would
+   * waste thousands of Map lookups per chunk build.
+   * Benefits: Keeps chunk meshing O(populated layers) with zero memory overhead on untouched terrain.
+   *
+   * @param {number} x - Tile X coordinate.
+   * @param {number} z - Tile Z coordinate.
+   * @param {number} level - Numeric layer (`1..TOP_LEVEL`).
+   * @param {boolean} on - True to add, false to remove.
+   * @returns {void}
+   */
+  indexUpper(x, z, level, on) {
+    const key = x + ',' + z;
+    if (on) {
+      let set = this.upperByTile.get(key);
+      if (!set) this.upperByTile.set(key, (set = new Set()));
+      set.add(level);
+    } else {
+      const set = this.upperByTile.get(key);
+      set?.delete(level);
+      if (set && !set.size) this.upperByTile.delete(key);
+    }
+  }
+
+  /**
+   * Returns all numeric upper layer indices (`1..TOP_LEVEL`) populated at tile `(x, z)` from either
+   * player edits (`this.upperByTile`) or generated site blueprints (`gen.settledAt(x, z)?.up`).
+   *
+   * How: Checks the sparse `upperByTile` set and `settledAt(x, z)?.up` keys, returning an empty array
+   * immediately when neither exists so empty terrain tiles skip all 36 layer probes.
+   * Why: Eliminates wasted `1..TOP_LEVEL` inner-loop probes during chunk object generation.
+   * Benefits: Faster chunk builds even after doubling `TOP_LEVEL` from `18` to `36`.
+   *
+   * @param {number} x - Tile X coordinate.
+   * @param {number} z - Tile Z coordinate.
+   * @returns {number[]} Populated numeric layer indices at `(x, z)`.
+   */
+  upperLevelsAt(x, z) {
+    const stored = this.upperByTile.get(x + ',' + z);
+    const planned = this.gen.settledAt?.(x, z)?.up;
+    if (!stored && !planned) return [];
+    if (!planned) return [...stored];
+    const out = stored ? new Set(stored) : new Set();
+    for (const k of Object.keys(planned)) {
+      const n = Number(k);
+      if (n >= 1 && n <= TOP_LEVEL) out.add(n);
+    }
+    return [...out];
   }
 
   indexSeat(x, z, level, on) {
@@ -102,6 +170,7 @@ export class WorldState {
         if (l !== undefined && isSeat(SEAT.test(l) ? l : Number(l))) continue; // what is built in rock stays
         if (where(Number(x), Number(z))) {
           map.delete(key);
+          if (map === this.upper && l !== undefined) this.indexUpper(Number(x), Number(z), Number(l), false);
           n++;
         }
       }
@@ -132,6 +201,7 @@ export class WorldState {
     if (!c.obj && !c.floor && !c.roof && !made) {
       this.upper.delete(x + ',' + z + ',' + level);
       if (isSeat(level)) this.indexSeat(x, z, level, false);
+      else this.indexUpper(x, z, level, false);
     }
     this.changed(x, z);
   }

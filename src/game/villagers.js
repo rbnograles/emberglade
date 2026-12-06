@@ -797,9 +797,9 @@ export class Villagers {
     const here = g.gen.tile(x, z);
     if (here.water) return null;
     if (l > 0) {
-      if (!g.world.getFloor(x, z, l)) return null;
+      if (!g.world.getFloor(x, z, l) && !this.rise(x, z, l)) return null;
       const o = g.world.getAt(x, z, l), od = o && OBJECTS[o.t];
-      if (od && !od.door && (od.block || od.solid)) return null;
+      if (od && !od.door && !od.stairs && (od.block || od.solid)) return null;
       return here.h + l * STOREY;
     }
     const y = floorFor(here, fromY, STEP);
@@ -817,9 +817,21 @@ export class Villagers {
   stepsFrom(v, n, judge) {
     const out = [], up = this.rise(n.x, n.z, n.l);
     if (up) {
-      const [dx, dz] = up, low = judge(n.x - dx, n.z - dz, n.l, n.y), high = judge(n.x + dx, n.z + dz, n.l + 1, n.y + STOREY);
-      if (low !== null) out.push({ x: n.x - dx, z: n.z - dz, l: n.l, y: low, cost: 1 });
-      if (high !== null) out.push({ x: n.x + dx, z: n.z + dz, l: n.l + 1, y: high, cost: 1.5 });
+      const [dx, dz] = up;
+      const prevStair = n.l > 0 ? this.rise(n.x - dx, n.z - dz, n.l - 1) : null;
+      if (prevStair && prevStair[0] === dx && prevStair[1] === dz) {
+        out.push({ x: n.x - dx, z: n.z - dz, l: n.l - 1, y: n.y - STOREY, cost: 1.2 });
+      } else {
+        const low = judge(n.x - dx, n.z - dz, n.l, n.y);
+        if (low !== null) out.push({ x: n.x - dx, z: n.z - dz, l: n.l, y: low, cost: 1 });
+      }
+      const nextStair = this.rise(n.x + dx, n.z + dz, n.l + 1);
+      if (nextStair && nextStair[0] === dx && nextStair[1] === dz) {
+        out.push({ x: n.x + dx, z: n.z + dz, l: n.l + 1, y: n.y + STOREY, cost: 1.2 });
+      } else {
+        const high = judge(n.x + dx, n.z + dz, n.l + 1, n.y + STOREY);
+        if (high !== null) out.push({ x: n.x + dx, z: n.z + dz, l: n.l + 1, y: high, cost: 1.5 });
+      }
       for (const s of [-1, 1]) {
         const x = n.x + dz * s, z = n.z + dx * s, side = this.rise(x, z, n.l) ? null : judge(x, z, n.l, n.y);
         if (side !== null) out.push({ x, z, l: n.l, y: side, cost: 1.3 });
