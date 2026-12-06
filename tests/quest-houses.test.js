@@ -66,13 +66,16 @@ describe('quest buildings', () => {
     }
   });
 
-  it('uses uniform eighth-unit stair risers across materials', () => {
+  it('uses authentic Minecraft 2-step L-shaped stair risers across all stair materials', () => {
     const models = buildModels();
-    for (const id of ['stairs', 'stone_stairs', 'brick_stairs', 'blossom_stairs', 'frost_stairs', 'verdigris_stairs', 'stone_steps']) {
+    for (const id of [
+      'stairs', 'acacia_stairs', 'deepslate_stairs', 'cut_copper_stairs',
+      'stone_stairs', 'brick_stairs', 'blossom_stairs', 'frost_stairs', 'verdigris_stairs', 'stone_steps',
+    ]) {
       const { pos, norm } = models.get(id);
-      const heights = [...new Set(pos.filter((v, i) => i % 3 === 1 && norm[i] === 1))].sort((a, b) => a - b);
-      const steps = id === 'stone_steps' ? 6 : 12;
-      expect(heights, id).toEqual(Array.from({ length: steps }, (_, i) => (i + 1) / 8));
+      const heights = [...new Set(pos.filter((v, i) => i % 3 === 1 && norm[i] === 1).map((h) => Number(h.toFixed(6))))].sort((a, b) => a - b);
+      const rise = id === 'stone_steps' ? 0.75 : 1.5;
+      expect(heights, id).toEqual([rise / 2, rise]);
     }
   });
 

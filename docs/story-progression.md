@@ -1,38 +1,117 @@
-# Emberglade Story Progression
+# Emberglade Story Progression (Unified Multi-Track Blueprint)
 
-Emberglade builds its story around one rule: **fire holds back the dusk**. Long before the hearths and keepers existed, a guild of smiths and wardens built the **Unmade Titan** to carry the world's fire. They stopped before they finished it, could not destroy it, and bound it with **twelve seals**. Each seal went to the greatest creature of one country: **the Twelve**.
+> [!IMPORTANT]
+> **Design Status:** Unified multi-track blueprint awaiting approval before code implementation.
+> This blueprint weaves **Main Story Acts 0–III** with **every parallel system** from **Level 1 to Level 1000**. It connects Guild Ranks, 13 Paths, 180 Chronicles, 3 Mercenary Sagas, Dungeons, Hearths, Vehicles, Velaris, and Low Ember Breakouts.
 
-Now the seals fail and evenings draw in early. **Hesper**, founder of the Seal-Watchers, guides the player from a single campfire in the Green Meadow to the throne of the Unmade Titan. Along the way, **the Unbound Choir** tries to break the remaining seals to wake the Titan.
+Emberglade builds its story around one rule: **fire holds back the dusk**. Long before the hearths and keepers existed, smiths and wardens built the **Unmade Titan** to carry the world's fire. They stopped before they finished it, could not destroy it, and bound it with **twelve seals** guarded by **the Twelve**.
+
+Now the seals fail and evenings draw in early. **Hesper**, founder of the Seal-Watchers, trains the player through 12 quest-driven stages and **12 Legendary bosses** before opening the **12 Mythical Seals** at Level 200. Along the way, every side system feeds gear, travel tools, skills, and army command back into the main campaign.
 
 ---
 
-## End-to-End Story Flow
+## Interlocking Multi-Track Campaign Flow
 
 ```mermaid
 flowchart TD
-    Start["Act 0: Arrival and Opening Scene"] --> Mode{"World Start Mode"}
-    Mode -->|Story Mode| Camp["Wake 10 tiles south of Hesper's camp"]
-    Mode -->|Exploration Mode| Wild["Wake 300 to 700 tiles away and follow rumours or smoke"]
-    Camp --> P1["Prologue Day 1: Meet Hesper, place campfire, live until dawn"]
-    Wild --> P1
-    P1 --> P2["Prologue Day 2: Stone tools, shelter, sleep in bed"]
-    P2 --> P3["Prologue Day 3: Reach City of Beginning, speak to a citizen, return to Hesper"]
-    P3 --> Reveal["Prologue Finish: 14-beat Titan revelation and map marks"]
+    subgraph P0["Band 0: Arrival and First Fires (Lv 1 to 10)"]
+        S0["Act 0 Opening + Act I Stages 1 to 3 (Campfire, Shelter, City of Beginning)"]
+        U0["Unlocks: Chronicle (Lv 3), Skills (Lv 5), Mercs and Guild F (Lv 7), Vehicles (Lv 8)"]
+        G0["Guided Goals 1 to 18: Tools, Smelting, Farming, Torch, First Night"]
+        S0 --> U0
+        G0 --> S0
+    end
 
-    Reveal --> Ch1["Act II: Chapter I - Claim all 12 Seals (Lv 35 to 940)"]
-    Reveal --> Chron["Parallel: 180 World Chronicles chapters (12 regions and 3 Mercenary Sagas)"]
-    Reveal --> Paths["Parallel: 13 Progression Paths and Guild Ranks F to EX"]
-    Reveal --> LowEmber["World Pressure: Low Ember breakouts every 15 days"]
+    subgraph P1["Band 1: Early Frontier - Meadow and Blossom (Lv 10 to 95)"]
+        S1["Act I Stages 4 to 7: Slay Legendaries 1 to 6 (Cockatrice Lv 24 to Qilin Lv 88)"]
+        Gu1["Guild Ranks E (Lv 10), D (Lv 25), C (Lv 50)"]
+        Pa1["Paths Open: Forge (Lv 20), Loom (Lv 36), Beast Hunter (Lv 60)"]
+        Du1["Known Dungeons 1 and 2 (Ironhollow Lv 10, Silvervein Lv 28) + Hearths 1 and 2"]
+        Ch1["World Chronicles (Meadow, Blossom) + Merc Saga I: Iron Company (Lv 15 to 150)"]
+        Gu1 --> S1
+        Pa1 --> S1
+        Du1 --> S1
+        Ch1 --> S1
+    end
 
-    LowEmber -->|20 unstopped breakouts| Crumble["World Crumble: Game Over in 3 days"]
+    subgraph P2["Band 2: Midgame Ascent - Autumn and Pine (Lv 96 to 226)"]
+        S2["Act I Stages 8 to 11: Slay Legendaries 7 to 12 (Barghest Lv 120 to Webmother Lv 220)"]
+        Gu2["Guild Ranks B (Lv 100) and A (Lv 175)"]
+        Pa2["Paths Open: Arcanist (Lv 96), Hearths (Lv 100), Kindled Will (Lv 100), Vanguard (Lv 161)"]
+        Du2["12 Calamity Dungeons Open (Lv 100+) + Sanctum of Ambrel + Hearths 3 and 4"]
+        Ch2["World Chronicles (Autumn, Pine) + Merc Saga II: Warlords Starts (Lv 160 to 500)"]
+        S2Gate["Act I Stage 12: Return to Hesper (Lv 200+) - Unlocks Act II Seals and Low Ember"]
+        Gu2 --> S2
+        Pa2 --> S2
+        Du2 --> S2
+        Ch2 --> S2
+        S2 --> S2Gate
+    end
 
-    Ch1 --> Report12["Report all 12 seals to Hesper"]
-    Report12 --> Caldera["Act III: Hesper reveals the Caldera of the Unmade"]
-    Caldera --> Oswin["Defeat Oswin Lastlight at the caldera stair (Lv 990, EX Trial)"]
-    Oswin --> Titan["Enter the hall and defeat the Unmade Titan (Lv 1000)"]
-    Titan --> Bound["Bind the Titan to its throne and report to Hesper"]
-    Bound --> Post["Post-Finale: Long dusk lifts and Path of the Last Vigil completes"]
+    subgraph P3["Band 3: Early Mythical and Authority (Lv 200 to 500)"]
+        S3["Act II Seals 1 to 6: Griffin (Lv 200) to Minotaur (Lv 500)"]
+        Gu3["Guild Rank S (Lv 300): Unlocks Paragon 6-Piece Flight Armor and Rank Arts"]
+        Pa3["Path of Sovereign (Lv 250): Hero (Lv 300) and King (Lv 400) Army Command"]
+        Ve3["Velaris Sanctuary + Path of Absolute Pardon (Lv 350): Clears Bounties"]
+        Le3["15-Day Low Ember Breakouts Active (20 Unstopped = World Crumble)"]
+        Gu3 --> S3
+        Pa3 --> Le3
+        Pa3 --> S3
+        Ve3 --> S3
+    end
+
+    subgraph P4["Band 4: Harsh Frontiers and High Mythical (Lv 500 to 940)"]
+        S4["Act II Seals 7 to 12: Cyclops (Lv 570), Kraken (Lv 640) to Dragon Lord (Lv 940)"]
+        Tr4["Travel Gates: Boat or Sub (Ocean), Fur Gear (Peaks and Wastes), Crystal Gear (Ash and Volcano)"]
+        Gu4["Guild Rank SS (Lv 500) and Rank SSS (Lv 800): Opens Aegis, Eclipse, Tempest EX Paths"]
+        Ch4["Merc Saga III: Velaris Pact vs Tier 6 Unbound Citadels (Lv 520 to 960) + All 12 Hearths"]
+        S4End["Report 12 Seals to Hesper: Reveals Caldera of the Unmade"]
+        Tr4 --> S4
+        Gu4 --> S4
+        Ch4 --> S4
+        S4 --> S4End
+    end
+
+    subgraph P5["Band 5: Apex Endgame and Finale (Lv 950 to 1000)"]
+        Ab5["Abominations (Lv 950 to 980) + Kindled Will Step 10 (Kaien Lv 1000) + 3 Guild EX Suits"]
+        Os5["Oswin Lastlight at Caldera Stair (Lv 990): Yields -> Completes Guild EX Trial + Opens Last Vigil Path"]
+        Ti5["Unmade Titan on Throne (Lv 1000): Defeat and Bind with 12 Seals -> Long Dusk Lifts"]
+        Ep5["Hesper 7-Beat Epilogue + Oswin Rekindles Ember Vigil Helm"]
+        Ab5 --> Os5
+        Os5 --> Ti5
+        Ti5 --> Ep5
+    end
+
+    U0 --> P1
+    S1 --> P2
+    S2Gate --> P3
+    S3 --> P4
+    S4End --> P5
 ```
+
+---
+
+## Master Level-by-Level Synergy Matrix (`Lv 1` to `Lv 1000`)
+
+This table shows what the player does in **every system at the same time** during each progression band, and how side tracks unlock main-story power.
+
+| Band | Main Story (`story.js`, `twelve.js`, `finale.js`) | Guild & Law (`guild.js`, `law.js`) | Progression Paths (`questlines.js`) | Chronicles & Fortresses (`world-story.js`) | Dungeons, Hearths & Travel (`dungeons.js`, `keepers.js`) | How Parallel Tracks Feed Main Story |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Band 0** (`Lv 1–10`) | Act 0 Opening; Act I Stages 1–3 (Campfire, Shelter, City of Beginning) | Join Guild **Rank F**; first Village Jobs & Elder 4-step chains | None yet (Chronicle `J` opens Lv 3; Skills `K` open Lv 5) | Unlocked at end of Stage 3 | Guided Goals 1–18 (campfire smelting, workbench, farm, flask, torch) | Teaches food, water, firelight safety, and first weapon crafting |
+| **Band 1** (`Lv 10–95`) | Act I Stages 4–7: Slay **Legendaries 1–6** across Meadow & Blossom (`Lv 24–88`) | **Rank E** (Lv 10) → **Rank D** (Lv 25) → **Rank C** (Lv 50) | **Forge** (Lv 20), **Loom & Rune** (Lv 36), **Beast Hunter** (Lv 60) | `arc_meadow` & `arc_blossom`; **Merc Saga I** (`Lv 15–150`, Ring 1 Palisades & Keeps) | **Ironhollow** (`Lv 10`, silver) & **Silvervein** (`Lv 28`, gold); Hearths: **Briarhart**, **Petalveil**; Boat & Glider | Dungeons supply silver/gold bars; Forge & Loom unlock enchants; Guild armor boosts defense for Legendaries |
+| **Band 2** (`Lv 96–226`) | Act I Stages 8–11: Slay **Legendaries 7–12** across Autumn & Pine (`Lv 120–226`) → **Stage 12 Reveal** | **Rank B** (Lv 100, `b_greatsword`) → **Rank A** (Lv 175, `a_runeblade`) | **Arcanist** (Lv 96), **Hearths** (Lv 100), **Kindled Will** (Lv 100), **Vanguard** (Lv 161) | `arc_autumn` & `arc_pine`; finish **Saga I**; start **Merc Saga II** (`Lv 160–500`, Ring 2 Iron Bastions) | **Sanctum of Ambrel** (`Lv 55`); **12 Calamity Dungeons open at Lv 100**; Hearths: **Acornback**, **Conecrest** | **Kindled Will** awakens Observation, Armament & Conqueror's Will needed for Lv 200+ Mythical boss gates |
+| **Band 3** (`Lv 200–500`) | **Act II Opens:** Claim **Seals 1–6** (`Griffin` Lv 200 → `Minotaur` Lv 500) | **Rank S** (Lv 300, **Paragon** flight armor & Rank Arts); **Velaris** clears bounties | **Sovereign & Hero** (Lv 250: `Hero` Lv 300, `King` Lv 400); **Absolute Pardon** (Lv 350) | `arc_sand` & `arc_canyon`; finish **Merc Saga II** across Ring 3 Warlord Strongholds (`Lv 350`) | **Obsidian Dreadvault** (`Lv 85`); Tier 5 Abyssal Labyrinths (`Lv 240`, diamonds); Hearths: **Dunepincer**, **Cliffbell** | **Rank S Flight** speeds continental seal hunts; **`Hero` & `King`** let you command allies in **15-day Low Ember** sieges |
+| **Band 4** (`Lv 500–940`) | Claim **Seals 7–12** (`Cyclops` Lv 570 → `Dragon Lord` Lv 940); report all 12 to Hesper | **Rank SS** (Lv 500, 3 Mythic quests) → **Rank SSS** (Lv 800, 6 Mythic quests) | Teacher Paths hit **Step 6 Avatars** (`Lv 600–800`); SSS opens **Aegis, Eclipse, Tempest** Paths | `arc_mountain` through `arc_volcano` (up to 180 chapters); **Merc Saga III: Velaris Pact** (`Lv 520–960`, Tier 6 Unbound Citadels) | Tier 6 Sovereign Spires (`Lv 500`, starmetal); Ocean/Frost/Volcano Hearths (12/12); **Submarine**, **Fur**, **Crystal** gear | Boats/Subs wake **Kraken**; Fur & Crystal gear prevent freezing/burning in Snow, Wastes, Ashlands, and Volcano |
+| **Band 5** (`Lv 950–1000`) | **Act III Finale:** Beat **Oswin** (Lv 990) → Wake & bind **Unmade Titan** (Lv 1000) → Epilogue | **Rank EX** (Lv 1000, 10 Mythic quests, 150k fee, Oswin trial → **Transcendent** set + **8 EX Arts**) | Complete **Aegis, Eclipse, Tempest** EX suits; `Kindled Will` Step 10 (`Lv 1000`); **Path of the Last Vigil** (`Ember Vigil`) | **180/180 Chronicles** (`Eternal Witness of the Watch`) | Slay Abominations (`Cinder Wyrm` 950, `Storm Giant` 960, `Ashen Archon` 970, `Behemoth` 980) | **Oswin** serves as both the **Guild EX Trial** and the gatekeeper to the **Unmade Titan**; EX suits + EX Arts carry the Titan fight |
+
+---
+
+## Core Pacing and Tier Rules
+
+1. **Quest-Driven Progression (No Forced Day Waits):** Finishing Stage `N` opens Stage `N + 1` at once. Fast players never stall waiting for calendar days to roll over.
+2. **Region Level Bands Stay Fixed (`Lv 1–940`):** All 12 countries keep their non-overlapping regular mob bands from Green Meadow (`Lv 1–35`) to Volcano (`Lv 881–940`). Early exploration stays fair and readable.
+3. **Legendary Tier Bridges Act I (`Lv 24–226`):** Act I uses 12 regional Legendary bosses across the first four countries as trial targets. Mythical fights stay locked until all 12 fall.
+4. **Mythical Tier Starts at Level 200 (`Lv 200–940`):** All twelve Seal Guardians scale from **Griffin (Lv 200)** up to **Dragon Lord (Lv 940)**. Seal sites stay locked until Act I finishes.
 
 ---
 
@@ -47,208 +126,112 @@ Every fresh world plays a one-time 4-act opening scene before control starts (`s
 | **Story** | 10 tiles (±2) south of Hesper's camp | Hesper drags the player from gloomlings into her firelight | Camp is marked (`seen: true`) from frame 1 |
 | **Exploration** | 300 to 700 tiles from Hesper's camp | Player wakes alone in the tall grass of the Green Meadow | Camp smoke appears at 200 tiles; villagers give rumours rounded to 50 tiles; `BigMap` shows an amber `?` |
 
-Hesper's camp stands in the Green Meadow (`7×7` ground with campfire, tent, and chairs). Every new game shares the same fixed map (`WORLD_SEED = 6`, `22,464 × 10,560` tiles).
+---
+
+## Act I: Hesper's Watch and The Twelve Trials (Stages 1 to 12 · Lv 1 to 200)
+
+Source files: [story.js](../src/game/story.js), [mythics.js](../src/game/mythics.js), [beginning-city.js](../src/world/beginning-city.js).
+
+Act I replaces the old 3-day-only prologue with **12 continuous quest stages**. Each stage hooks directly into the parallel systems that unlock at that level band.
+
+### Part A — First Fires (Stages 1 to 3 · Lv 1 to 10)
+
+| Stage | Title | Story Objectives | Parallel Systems Active |
+| --- | --- | --- | --- |
+| **Stage 1** | First Light | Speak to Hesper; craft and place a campfire; live through one night without fainting | Field Guide; Guided Goals 1–5 (sticks, stones, stone axe, campfire) |
+| **Stage 2** | Fire, Roof, and Bed | Craft stone axe and pickaxe; build a shelter (4 walls, 1 door, 1 floor); sleep in a bed | Guided Goals 6–15 (copper smelting, workbench, farming, flask); **Chronicle (`J`) opens at Lv 3** |
+| **Stage 3** | The City of Beginning | Travel to the City of Beginning; speak to Elder Rowan, the Guildmaster, or a citizen; return to Hesper | **Skill Tree (`K`) opens at Lv 5**; **Guild Rank F** & Village Jobs; **Mercenaries bar opens at Lv 7** |
+
+> [!NOTE]
+> At the end of Stage 3, Hesper no longer sends a low-level player straight to Mythical Seal Guardians. She awards 30 glade coins and opens the Adventurers' Guild and World Chronicles. She then assigns **The Twelve Trials** against 12 Legendary beasts first.
+
+### Part B — The Twelve Trials (Stages 4 to 12 · Lv 10 to 200)
+
+Stages 4 through 11 pair each Legendary boss hunt with the exact Guild Rank, Keeper Hearth, Dungeon, Fortress, and Teacher Path of that country.
+
+| Stage | Country & Band | Required Legendary Boss(es) | Interlocking Parallel Milestones |
+| --- | --- | --- | --- |
+| **Stage 4: Hearth and Steel** | Green Meadow (`Lv 10–25`) | **1. Cockatrice** (Lv 24) | Promote to **Guild Rank E** (Lv 10); restore **Briarhart's Hearth** (`Clover Ring`); start **Path of the Forge** (Lv 20) & **Merc Saga I** (Lv 15) |
+| **Stage 5: Beasts of the Meadow** | Green Meadow (`Lv 25–35`) | **2. Manticore** (Lv 28), **3. Stormmare** (Lv 32) | Promote to **Guild Rank D** (Lv 25); delve Floor 3+ of **Ironhollow Bastion** (silver ore); finish `arc_meadow` early chapters |
+| **Stage 6: Into the Blossom** | Blossom Grove (`Lv 36–70`) | **4. Peryton** (Lv 65) | Start **Path of the Loom & Rune** (Lv 36); storm a Ring 1 Outpost Palisade; promote to **Guild Rank C** (Lv 50); start **Beast Hunter** (Lv 60) |
+| **Stage 7: Petals and Spirit-Fire** | Blossom Grove (`Lv 70–95`) | **5. Bloom Wyrm** (Lv 80), **6. Qilin** (Lv 88) | Restore **Petalveil's Hearth** (`Orchid Bower`); complete 1 Teacher Trial (`trials.js`); build first **Boat** and **Glider** |
+| **Stage 8: Shadows of Autumn** | Autumn Woods (`Lv 96–130`) | **7. Barghest** (Lv 120) | Promote to **Guild Rank B** (Lv 100); restore **Acornback's Hearth** (`Amber Hollow`); open **Arcanist** (Lv 96), **Hearths** (Lv 100), **Kindled Will** (Lv 100), & **Calamity Dungeons** (Lv 100) |
+| **Stage 9: Hunger Under the Leaves** | Autumn Woods (`Lv 130–160`) | **8. Wendigo** (Lv 140), **9. Harvest Wraith** *(or **Hydra**)* (Lv 150) | Delve **Silvervein Catacombs** (gold ore); liberate a Ring 2 **Iron Bastion** fortress; complete **Mercenary Saga I** (Lv 150) |
+| **Stage 10: Deep Timber and Vanguard** | Pine Forest (`Lv 161–190`) | **10. Werewolf** (Lv 185) | Open **Path of the Vanguard** (Lv 161) & **Mercenary Saga II** (Lv 160); promote to **Guild Rank A** (Lv 175); restore **Conecrest's Hearth** (`Needle Roost`) |
+| **Stage 11: Terrors of the Pines** | Pine Forest (`Lv 190–226`) | **11. Dire Bear** (Lv 210), **12. Webmother** *(or **Green Dragon**, Lv 226)* | Delve **Gilded Sanctum of Ambrel**; awaken **Armament & Observation Will** with Master Kaien |
+| **Stage 12: Ready for the Twelve** | Hesper's Camp (`Lv 200+`) | **12/12 Legendaries Slain** | Hesper delivers the 14-beat Titan reveal, unlocks **Act II: The Twelve Seals**, and starts the **15-day Low Ember** clock |
 
 ---
 
-## Act I: Hesper's 3-Day Prologue
+## Act II: The Twelve Seals and Mid-to-Late Synergy (Lv 200 to 940)
 
-Source files: [story.js](../src/game/story.js), [beginning-city.js](../src/world/beginning-city.js).
+Source files: [twelve.js](../src/game/twelve.js), [mythics.js](../src/game/mythics.js), [world-story.js](../src/game/world-story.js).
 
-Each prologue day runs three steps in strict order. Completing a day with `dawn` or `sleep` opens the next day at once. Other completions open the next day at the next dawn.
+Once Stage 12 finishes, **Mythical Seal Guardians (`Lv 200–940`)** wake across all 12 countries. Notice how each Seal links to the parallel gear, travel, Guild, and Chronicle milestones of its level:
 
-| Day | Step | Objective | Trigger | Step XP |
+| # | Guardian & Seal | Guardian Lv | Country (Regular Band) | Parallel System Hook at This Step |
 | --- | --- | --- | --- | --- |
-| **Day 1** | 1 | Speak to Hesper at her camp | `talk:hesper` (1) | 8 XP |
-| **Day 1** | 2 | Make a campfire and place it before dark | `place:campfire` (1) | 15 XP |
-| **Day 1** | 3 | Live through the night | `dawn` (1) without fainting | 25 XP |
-| **Day 2** | 1 | Craft a stone axe and a stone pickaxe | `craft:stone_axe` (1), `craft:stone_pickaxe` (1) | 25 XP |
-| **Day 2** | 2 | Build a shelter with 4 walls, a door, and a building block | `place:wall` (4), `place:door` (1), `place:floor` (1) | 35 XP |
-| **Day 2** | 3 | Sleep in a bed | `sleep` (1) | 35 XP |
-| **Day 3** | 1 | Travel to the City of Beginning (fallback: nearest village) | `reach` within 30 tiles (or radius + 8) | 45 XP |
-| **Day 3** | 2 | Speak to anyone in the City of Beginning | `talk:village` (1) | 30 XP |
-| **Day 3** | 3 | Go back to Hesper | `talk:hesper` (1) | 0 XP |
+| 1 | **Griffin** — Seal of Sight | **200** | Green Meadow (1–35) | Return to starter country; finishes `arc_meadow` Chapter 12 |
+| 2 | **Kitsune** — Seal of Guile | **260** | Blossom Grove (36–95) | **Path of the Sovereign** opens at Lv 250; Tier 5 Abyssal Labyrinths open at Lv 240 |
+| 3 | **Leshy** — Seal of Roots | **320** | Autumn Woods (96–160) | **Guild Rank S** at Lv 300 grants **6-piece Paragon Flight**; `Hero` title at Sovereign Step 2 (Lv 300) |
+| 4 | **Troll** — Seal of Hunger | **380** | Pine Forest (161–230) | **Velaris** & **Path of Absolute Pardon** open at Lv 350; Ring 3 Warlord Strongholds (`Lv 350`) |
+| 5 | **Sphinx** — Seal of Silence | **440** | Sandy Flats (231–310) | `King` title at Sovereign Step 4 (Lv 400); restore **Dunepincer** (`Ochre Bowl`); Regional Legendaries (`Lv 255–305`) |
+| 6 | **Minotaur** — Seal of Ways | **500** | Canyon Lands (311–400) | **Guild Rank SS** at Lv 500 (requires 3 Mythic Guild quests); **Mercenary Saga II** ends at Lv 500 |
+| 7 | **Cyclops** — Seal of Strength | **570** | Mountains (401–500) | Restore **Cliffbell** (`Bellstone Ledge`); **Tier 6 Sovereign Spire** dungeons (starmetal); **Merc Saga III** starts (Lv 520) |
+| 8 | **Kraken** — Seal of the Depths | **640** | Open Ocean (501–600) | Requires **Boat, Galleon, Submarine**, or **Rank S+ Flight**; Sea Keepers **Brinewheel** & **Lampfin** |
+| 9 | **Jotun** — Seal of Stillness | **710** | Snowy Peaks (601–700) | Requires **Fur / Frost Gear**; Teacher Paths hit **Step 6 Avatar Duels** (`Lv 600–700`) |
+| 10 | **Elder Mammoth** — Seal of Memory | **790** | Frozen Wastes (701–800) | Frost Keepers **Rimewing** & **Driftmuzzle**; **Guild Rank SSS** at Lv 800 opens **Aegis, Eclipse, Tempest** EX Suit Paths |
+| 11 | **Cerberus** — Seal of the Gate | **870** | Ashlands (801–880) | Requires **Crystal / Heat Gear**; Ring 4 **Tier 6 Unbound Citadels** (`Lv 650–900`); Abominations spawn in Ashlands |
+| 12 | **Dragon Lord** — Seal of the Heart | **940** | Volcano (881–940) | Volcanic Keepers **Cindercoil** & **Kilncrown** (**12/12 Hearths Restored**); **Merc Saga III** ends at Lv 960 |
 
-> [!IMPORTANT]
-> If the player faints during Day 1 Step 3 (`Live through the night`), night survival resets. The player must survive the next night without fainting.
-
-### Prologue Completion Rewards and Unlocks
-
-Returning to Hesper on Day 3 triggers her 14-beat **ENDING** speech. She explains the Unmade Titan, the Twelve Seals, the keeper hearths, and the 15-day Low Ember. She also introduces her Watch, the Unbound Choir, and the Path of the Sovereign.
-
-Completion grants and unlocks the following:
-
-- **Rewards:** 30 glade coins, 75% of a level of XP (`END_SHARE = 0.75`), and title unlock checks (including `Voice of the Crown`).
-- **World Map:** Marks all 12 Seal sites across the twelve countries as `? <Country>`.
-- **Systems Opened:** Chapter I (**The Twelve**), **World Chronicles**, **Creature Breakouts** (with a 5-day grace period), and the **Seals** and **World Story** tabs in Your Chronicle.
+Reporting all 12 seals to Hesper pays **120 glade coins**, **1 full level of XP**, and `Seal-Bearer`, then opens Act III.
 
 ---
 
-## Progressive Early Unlocks and Guided Onboarding
+## Act III: Apex Endgame Convergence (Lv 950 to 1000)
 
-Source files: [unlocks.js](../src/game/unlocks.js), [goals.js](../src/game/goals.js), [guide-story.js](../src/game/guide-story.js).
+Source files: [finale.js](../src/game/finale.js), [guild.js](../src/game/guild.js), [questlines.js](../src/game/questlines.js).
 
-Core RPG panels and lore notes open step by step so Level 1 stays focused on basic survival.
+Every parallel track converges at the **Caldera of the Unmade** between Level 950 and Level 1000:
 
-| Milestone | Unlocks | Chronicle Tabs Opened |
-| --- | --- | --- |
-| **Level 1** | Field Guide, basic survival, Hesper's Prologue, 33 Guided Goals | None yet |
-| **Level 3** (or Prologue done) | **Your Chronicle (`J`)** | `lore` (6 starter notes), `world`, `creatures`, `items` |
-| **Level 5** | **Skill Tree (`K`)**, active skills | `skills` |
-| **Guild Rank D** (or quest unlock) | **Fear Aura** (100 tiles) | — |
-| **Level 7** (or bounty/kill/Prologue done) | **Mercenaries & Bounties** bar and Guild notes | — |
-| **Level 8** (or mount/vehicle found) | Mount and vehicle tracking | `vehicles` |
-| **Prologue done** (or **Level 15**) | **World Chronicles**, **Creature Breakouts**, **The Twelve** | `worldstory`, `seals` |
-| **First Path Unlocked** | Progression Path tracking | `paths` |
-
-Alongside Hesper's Prologue, **33 Guided Goals** (`goals.js`) walk new players through core survival systems. They cover gathering, smelting, farming, combat, armor, housing, sea vehicles, harsh-climate gear, and all 12 Keeper hearths.
+1. **Abomination Hunts (`Lv 950–980`):** Slay **Cinder Wyrm** (950), **Storm Giant** (960), **Ashen Archon** (970), and **Behemoth** (980). Those kills advance the **Aegis**, **Eclipse**, and **Tempest** EX Suit Paths and finish **Kindled Will** Step 10 (`Lv 1000`).
+2. **Oswin Lastlight, the Last Warden (`Lv 990`):** Guards the caldera stair in **Ember Vigil**. When beaten, he kneels and yields. That single duel does three things at once:
+   - Opens the stair down to the Unmade Titan's throne.
+   - Completes the **Adventurers' Guild Rank EX Promotion Trial** (allowing promotion to **Rank EX** at Lv 1000 for the **Transcendent** set and **8 EX Arts**).
+   - Unlocks Oswin's **Path of the Last Vigil** (`vigil`), rekindling fallen wardens' plate into a wearable **Ember Vigil** EX suit.
+3. **The Unmade Titan (`Lv 1000`):** Wakes only when the player enters the hall holding **all 12 seals** after **Oswin has yielded**. Defeating it binds it (`finale.bound = true`), awards `Savior of Emberglade`, and lifts the long dusk. It also triggers **Hesper's 7-beat Epilogue** and finishes **Path of the Last Vigil Step 6**.
 
 ---
 
-## Act II: Chapter I — The Twelve Seals
-
-Source files: [twelve.js](../src/game/twelve.js), [mythics.js](../src/game/mythics.js), [regions.js](../src/world/regions.js).
-
-Twelve Mythical guardians hold the twelve seals across Emberglade's twelve countries. Sites sit outward from Hesper's camp, starting with the gentlest land.
-
-### The 12-Country Progression Ladder
-
-| # | Country | Region Level Band | Guardian | Guardian Level | Seal and What It Holds | Keeper Hearth(s) |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | Green Meadow | 1–35 | Griffin | 35 | Seal of Sight (its eyes) | Briarhart (`Clover Ring`) |
-| 2 | Blossom Grove | 36–95 | Kitsune | 95 | Seal of Guile (its cunning) | Petalveil (`Orchid Bower`) |
-| 3 | Autumn Woods | 96–160 | Leshy | 160 | Seal of Roots (its walking) | Acornback (`Amber Hollow`) |
-| 4 | Pine Forest | 161–230 | Troll | 230 | Seal of Hunger (its appetite) | Conecrest (`Needle Roost`) |
-| 5 | Sandy Flats | 231–310 | Sphinx | 310 | Seal of Silence (its voice) | Dunepincer (`Ochre Bowl`) |
-| 6 | Canyon Lands | 311–400 | Minotaur | 400 | Seal of Ways (its way out) | None |
-| 7 | Mountains | 401–500 | Cyclops | 500 | Seal of Strength (its might) | Cliffbell (`Bellstone Ledge`) |
-| 8 | Open Ocean | 501–600 | Kraken | 600 | Seal of the Depths (where it sank) | Brinewheel (`Pearl Basin`), Lampfin (`Lantern Trench`) |
-| 9 | Snowy Peaks | 601–700 | Jotun | 700 | Seal of Stillness (its stillness) | None |
-| 10 | Frozen Wastes | 701–800 | Elder Mammoth | 800 | Seal of Memory (its memory) | Rimewing (`Rime Perch`), Driftmuzzle (`Snow Lanterns`) |
-| 11 | Ashlands | 801–880 | Cerberus | 880 | Seal of the Gate (the way back up) | None |
-| 12 | Volcano | 881–940 | Dragon Lord | 940 | Seal of the Heart (its burning heart) | Cindercoil (`Cinder Kiln`), Kilncrown (`Basalt Hearth`) |
-
-### Seal Site Rules and Rewards
-
-1. **Discovery:** Walking within 60 tiles (`TWELVE_REVEAL`) reveals a site even before the Prologue ends.
-2. **Waking:** Approaching within 32 tiles (`TWELVE_WAKE`) wakes the guardian. The Kraken only rises when the player floats on salt water, stands on its stone ring, or flies within 32 tiles above `WATER_Y`.
-3. **Persistence:** A slain guardian never respawns. Partial wounds heal at dawn (`newDay()`).
-4. **Taking the Seal:** The seal stone changes from `lit` to `open` when the guardian dies (or when the world disables enemies). Using the open stone turns it `dark`, records the seal in `twelve.taken`, and pays **35% of a level of XP** (`SEAL_XP_SHARE`).
-5. **Reporting to Hesper:** Speak to Hesper after taking seals to hear a unique lore line per seal. Each newly reported seal pays **20% of a level of XP** (`REPORT_SEAL_XP_SHARE`).
-6. **Chapter I Close:** Reporting all 12 seals awards **120 glade coins**, **1 full level of XP**, and the `Seal-Bearer` title. Hesper then reveals where the Unmade Titan sleeps.
-
----
-
-## Parallel Campaign Tracks (Levels 15 to 1000)
-
-Three major systems run beside the Twelve Seals so the player grows from Level 15 to Level 1000 with full narrative context.
-
-### 1. World Chronicles (180 Chapters Across 15 Arcs)
-
-Source file: [world-story.js](../src/game/world-story.js).
-
-Regional arcs unlock in Your Chronicle country by country as the player visits each biome (Green Meadow opens first).
-
-- **12 Regional Main Arcs (144 chapters):** Each country has 12 linked chapters tracing Hesper's Watchers against the Unbound Choir. Each arc visits a Watch cairn, ambushes scouts, briefs an Elder or Guildmaster, and duels 2 sellsword captains. It also storms 4 fortresses (or fills missing slots with a second keeper hearth or Unbound camp). Finally, it restores the country's hearth (or checks a cairn), delves Floor 3+ of the regional dungeon, and claims the Seal.
-- **3 Mercenary Sagas (36 chapters):** Claim these in the Mercenaries & Bounties menu.
-  - **Saga I — The Iron Company Betrayal (Lv 15–150):** Hunt Free-Company captains who broke Hesper's truce across 6 inner fortresses.
-  - **Saga II — Blood & Banner of the Warlords (Lv 160–500):** Break the Warlord coalition across canyons, peaks, and frozen passes, and expose their Unbound masters.
-  - **Saga III — Velaris Pact & Hesper's Guard (Lv 520–960):** Unite High Arbiter Morvain of Velaris, Tier 1 Apex Legends, and Hesper's Watchers against the Unbound Citadels.
-- **9 Hesper Milestones:** Milestones trigger at 5, 15, 30, 50, 75, 100, 125, 150, and 180 chapters done. Together they pay 120,300 coins, stat and skill points, XP, and titles up to `Eternal Witness of the Watch`.
-
-### 2. The 13 Progression Paths
-
-Source files: [questlines.js](../src/game/questlines.js), [teachers.js](../src/game/teachers.js).
-
-Nine teachers wait in hermitages (or in Velaris for Arch-Confessor Vaelen), and four endgame Paths award the EX armor suits piece by piece.
-
-| Path | Steps | Quest Giver / Teacher | Unlock Gate | Key Progression Rewards |
-| --- | --- | --- | --- | --- |
-| **Path of the Forge** (`forge`) | 6 | Mistress Orelda Emberforge | Level 20 | 7,640 coins, 17.5 levels XP, 2 arts |
-| **Path of the Loom & Rune** (`artisan`) | 6 | Matriarch Sable Threadweaver | Level 36 | 14,570 coins, 20 levels XP, crafting relics |
-| **Path of the Beast Hunter** (`hunter`) | 6 | Warden Thorne Greystalk | Level 60 | 12,445 coins, 19.5 levels XP, 2 arts |
-| **Path of the Arcanist** (`arcanist`) | 6 | Archmage Ottilie Starweave | Level 96 | 16,220 coins, 20.5 levels XP, 2 arts |
-| **Path of the Hearths** (`hearths`) | 6 | Keeper Elowen Mossmantle | Level 100 | 14,810 coins, 20 levels XP, 2 arts |
-| **Path of the Kindled Will** (`invocations`) | 10 | Master Kaien Arashi | Level 100 | 182,240 coins, 89 levels XP, Will (Haki) & Invocation arts |
-| **Path of the Vanguard** (`vanguard`) | 6 | Commander Rael Ironward | Level 161 | 22,150 coins, 20.5 levels XP, 1 art |
-| **Path of the Sovereign & Hero** (`sovereign`) | 6 | Ex-Marshal Caelen Highwall | Level 250 | 14,330 coins, 20.5 levels XP, `Hero` (Step 2) and `King` (Step 4) authority titles |
-| **Path of Absolute Pardon** (`pardon`) | 6 | Arch-Confessor Vaelen (Velaris) | Level 350 + clue | 28,400 coins, 22.5 levels XP, 6-piece Sovereign's Absolution set |
-| **Path of the Aegis** (`aegis`) | 6 | Guild Master | Guild Rank SSS | 51,000 coins, 22.5 levels XP, 6-piece **Aegis Prime** EX suit |
-| **Path of the Eclipse** (`eclipse`) | 6 | Guild Master | Guild Rank SSS | 51,000 coins, 22.5 levels XP, 6-piece **Eclipse Reaver** EX suit |
-| **Path of the Tempest** (`tempest`) | 6 | Guild Master | Guild Rank SSS | 51,000 coins, 22.5 levels XP, 6-piece **Tempest Zero** EX suit |
-| **Path of the Last Vigil** (`vigil`) | 6 | Oswin Lastlight | Oswin has yielded | 91,000 coins, 14 levels XP, 6-piece **Ember Vigil** EX suit (cannot be crafted) |
-
-### 3. The Adventurers' Guild (Ranks F to EX)
-
-Source file: [guild.js](../src/game/guild.js).
-
-Every rank above F adds `+5%` XP from all sources and unlocks its rank armor set. Wearing all 6 pieces of a rank set from **Rank S** upward grants flight.
-
-| Rank | Min Level | Merit Quests | Mythical Quests | Promotion Fee | Promotion Trial |
-| --- | --- | --- | --- | --- | --- |
-| **F** | 1 | 0 | 0 | 0 coins | Starting rank |
-| **E** | 10 | 8 | 0 | 60 coins | Slay 6 Common creatures |
-| **D** | 25 | 10 | 0 | 200 coins | Common lair hunt (or 10 Common) |
-| **C** | 50 | 14 | 0 | 500 coins | Rare lair hunt (or 4 Rare) |
-| **B** | 100 | 18 | 0 | 1,200 coins | Unique lair hunt (or 10 Rare) |
-| **A** | 175 | 22 | 0 | 3,000 coins | Legendary territory hunt (or 1 Legendary) |
-| **S** | 300 | 28 | 0 | 8,000 coins | Legendary III hunt (unlocks flight armor & Rank Arts) |
-| **SS** | 500 | 34 | 3 | 20,000 coins | Slay 2 Mythical+ creatures |
-| **SSS** | 800 | 42 | 6 | 50,000 coins | Slay 4 Mythical+ creatures (opens Aegis, Eclipse, Tempest Paths) |
-| **EX** | 1000 | 50 | 10 | 150,000 coins | Beat **Oswin Lastlight** at the Caldera stair (grants EX Arts) |
-
----
-
-## Act III: Finale — The Caldera of the Unmade
-
-Source files: [finale.js](../src/game/finale.js), [caldera.js](../src/world/caldera.js).
-
-Once all 12 seals sit in the player's keeping, none remains on its stone to hold the Titan down. Hesper delivers a 6-beat speech revealing the **Caldera of the Unmade** in the Volcano and marks it on the map and compass.
-
-### Stage 1: Oswin Lastlight, the Last Warden (Level 990)
-
-- **Location:** Head of the great stair descending into the Caldera of the Unmade.
-- **Role:** The last surviving member of the Twelve's wardens (an order Kaien once fought beside). He wears the soot-black and gold **Ember Vigil** EX suit.
-- **Outcome:** Oswin never dies. At his last blow he kneels and yields, opening the stair down. Yielding completes the **Guild EX Promotion Trial** and opens the **Path of the Last Vigil**. On that Path, Oswin rekindles a suit of Ember Vigil for the player piece by piece.
-
-### Stage 2: The Unmade Titan (Level 1000)
-
-- **Location:** Seated on its makers' throne at the foot of the caldera stair.
-- **Wake Condition:** The Titan stays seated and unharmed until the player enters the hall holding **all 12 seals** AND after **Oswin has yielded**. Without both, the Titan does not stir.
-- **Combat:** When both conditions hold, the twelve seals burn. The Titan rises from its throne over `RISE_TIME` for the hardest boss fight in the game.
-- **Resolution:** Defeating the Titan binds it back to its throne with the twelve seals (`finale.bound = true`). The player receives **1 full level of XP**, the Titan's drops, and qualifies for `Savior of Emberglade` (`title_world_saver`). The HUD announces: *"The long dusk lifts"*.
-
-### Stage 3: Hesper's Epilogue
-
-Returning to Hesper after binding the Titan triggers her final 7-beat speech. She reveals the last truth of the canon:
-
-- No gods made the Titan. A guild of smiths and wardens built it from the first fire so nobody had to tend a flame again.
-- The Titan woke wanting more, so the makers stopped and bound it.
-- The keepers lit the twelve hearths from embers of the Titan's own fire.
-- **Bound is not ended.** Fragments (such as **The Sundered**) still slip out, so the world remains playable, but the days grow longer instead of shorter.
-
----
-
-## World Pressure and Fail State: The Low Ember
+## World Pressure Across Act II and Act III: The Low Ember
 
 Source files: [disasters.js](../src/game/disasters.js), [raids.js](../src/game/raids.js).
 
 > [!WARNING]
-> Standard 3-day raids never cause World Crumble. Only unstopped **15-day Low Ember breakouts** add to `raids.breaks`.
+> Standard 3-day village raids never cause World Crumble. Only unstopped **15-day Low Ember breakouts** add to `raids.breaks`.
 
-1. **Every 15 Days (`BREAKOUT_EVERY = 15`):** The sleeping Titan draws a breath. Every hearthward dims for a night called **the Low Ember**.
-2. **3-Day Warning (`WARN_DAYS = 3`):** Hesper's Watch reads the tremor charts and warns which great creature will break loose and which castle it will attack.
-3. **The March (4 to 6 Days):** At dusk, the creature leaves its pool, wrecks villages on its path, and batters the target castle. Defeating it pays its bounty, clears local castle bounty, and grants King's gold.
-4. **World Crumble (`MAX_RAID_BREAKS = 20`):** Leaving a breakout unstopped increments `raids.breaks`. Reaching **20 unstopped breakouts** triggers **World Crumble**: nearby great creatures break loose within 160 tiles and **Game Over** arrives after **3 days** (`CRUMBLE_DAYS = 3`).
+- **Starts After Act I Stage 12:** Low Ember starts 5 days after the 12 Legendary Trials finish. Every **15 days** (`WARN_DAYS = 3`), the sleeping Titan's breath dims every hearthward.
+- **Cross-System Defense:** Players use **Rank S+ Flight** or vehicles to intercept the marching Great Creature. They rally garrisons and mercenaries with **`Hero` and `King` Command** (`command.js`). Victory pays bounties, clears castle heat, grants King's gold, and advances **Path of the Aegis**.
+- **World Crumble (`MAX_RAID_BREAKS = 20`):** Leaving 20 breakouts unstopped unleashes nearby bosses within 160 tiles and triggers **Game Over** in **3 days**.
 
 ---
 
-## Planned Story Expansion
+## Planned Code Implementation Checklist (On Approval)
+
+| Module | Planned Code Changes |
+| --- | --- |
+| [story.js](../src/game/story.js) | Expand `PROLOGUE` into 12 quest-driven `ACT_I` stages (Stages 1–12) with zero forced day-waits; wire Legendary kills, Guild ranks, hearths, and dungeon milestones into Stages 4–11; move the 14-beat Titan reveal to Stage 12 |
+| [mythics.js](../src/game/mythics.js) | Rescale `TWELVE` levels to `200, 260, 320, 380, 440, 500, 570, 640, 710, 790, 870, 940`; update `GRADES.mythical` to `[200, 320, 440, 640, 870]` |
+| [twelve.js](../src/game/twelve.js) | Gate guardian waking and seal taking behind `story.done` (Act I Stage 12 cleared); show a dormant-stone toast if approached early |
+| [unlocks.js](../src/game/unlocks.js) | Open `world_story` after Stage 3 (or Lv 15); gate `seals` tab, `the_twelve`, and `breakout` behind Act I Stage 12 completion |
+| [world-story.js](../src/game/world-story.js) | Keep early regional arc Chapter 12 completable via its existing 12-regional-kills option while Seals wait for Act II |
+| [ui/story.js](../src/ui/story.js) & [bigmap.js](../src/ui/bigmap.js) | Show `Act I · Stage X/12` badge, 12-Legendary trial tracker strip, and dormant seal marker states |
+| `tests/` | Update Prologue, Twelve, Mythics, and Unlocks Vitest suites; add coverage for immediate stage transitions, parallel milestone hooks, and Lv 200 Mythical scaling |
+
+---
+
+## Planned Future Expansion
 
 Source files: [quest-registry.md](quest-registry.md), [world-lore.md](world-lore.md).
 
-One major story arc sits in canon design as planned content (`UNB-LEAD`): confronting the three Cantors who lead **the Unbound Choir**:
-
-- **Corwen Dray, the Voice:** Believes finishing the Titan will end the dusk forever without hearths.
-- **Morrow Gaunt, the Wall:** Holds the Unbound Citadels and uses Corwen's faith to seize the old Hearthcrown's lordships.
-- **Ilse Varrow, the Quiet Hand:** Runs the spies and seal thefts, trusting neither of the other two.
+One major story arc remains planned in canon (`UNB-LEAD`): confronting the three Cantors of **the Unbound Choir**. They are **Corwen Dray, the Voice**, **Morrow Gaunt, the Wall**, and **Ilse Varrow, the Quiet Hand**.

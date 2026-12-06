@@ -41,7 +41,12 @@ export function doorTurn(world, x, z, door, level = 0) {
 export { CHUNK };
 // Built pieces that press flat against their neighbours, so the faces between them can be left out
 // (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
-const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'chimney_cap', 'coral_wall', 'battlement']);
+const FILLS_TILE = new Set([
+  'wood_wall', 'spruce_wall', 'birch_wall', 'blossom_wall', 'acacia_wall', 'dark_oak_wall',
+  'stone_wall', 'cobblestone_wall', 'stone_brick_wall', 'deepslate_wall', 'sandstone_wall',
+  'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'dark_oak_log',
+  'stucco_wall', 'fieldstone_wall', 'chimney_cap', 'coral_wall', 'battlement',
+]);
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
@@ -163,9 +168,32 @@ export class Chunks {
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.30, 0.08), amount * 0.85);
             }
           }
-          vec3 cell = floor(mod(vPlace, 64.0) * 8.0 + 0.001);
-          float grain = grainAt(cell), blotch = grainAt(floor(cell / 4.0));
-          diffuseColor.rgb *= 0.95 + 0.07 * grain + 0.035 * blotch;`);
+          // Minecraft 16x16 procedural pixel-art surface texture for grass, soil, stone, sand & cliffs
+          vec3 faceNorm = normalize(cross(dFdx(vPlace), dFdy(vPlace)));
+          vec3 cell = floor(mod(vPlace, 64.0) * 16.0 + 0.001);
+          float px = grainAt(cell);
+          float coarse = grainAt(floor(cell / 4.0));
+          if (abs(faceNorm.y) > 0.5) {
+            // Horizontal ground/rock tops: crisp 16x16 pixel blade/pebble dither & subtle tile highlights
+            float micro = (px < 0.18) ? 0.86 : (px > 0.82) ? 1.12 : (0.95 + 0.08 * px);
+            diffuseColor.rgb *= micro * (0.96 + 0.07 * coarse);
+          } else {
+            // Vertical faces: Minecraft Grass-Block overhanging turf lip on earthy banks + cobble/soil pixel strata
+            float fracY = fract(vPlace.y);
+            float colJagger = 0.72 + 0.18 * grainAt(vec3(cell.x, 19.0, cell.z));
+            if (vRock < 0.5 && fracY > colJagger && diffuseColor.r > diffuseColor.b * 1.12) {
+              // Overhanging turf lip pixels at the top 2..4 rows of a grass/autumn bank
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.88, 1.32, 0.78), 0.65);
+            } else if (vRock < 0.5 && diffuseColor.r > diffuseColor.b * 1.12) {
+              // Textured soil pebbles & root flecks in dirt banks
+              float pebble = step(0.89, px);
+              diffuseColor.rgb = mix(diffuseColor.rgb * (0.90 + 0.16 * px), diffuseColor.rgb * 1.22, pebble * 0.45);
+            } else {
+              // Stone / masonry cliff strata crevices on 16x16 grid
+              float seam = step(0.75, fract(cell.y * 0.25)) * step(0.65, px);
+              diffuseColor.rgb *= (0.90 + 0.16 * px) * (1.0 - 0.14 * seam);
+            }
+          }`);
     };
 
     // Lava: slow bright veins crawling through it, and a pulse like breathing.
@@ -446,31 +474,33 @@ export class Chunks {
         pane(obj, px, y, pz, level);
         return;
       }
-      if (obj.t === 'gate') out.push({ m: M.get(obj.open ? 'gate_open' : 'gate'), x: px, y, z: pz });
-      else if (obj.t === 'door') {
-        const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
+      const od = OBJECTS[obj.t];
+      if (obj.t === 'gate' || od?.gate) out.push({ m: M.get(obj.t + (obj.open ? '_open' : '')), x: px, y, z: pz, rot: obj.t === 'gate' ? 0 : turnOf(obj) });
+      else if (obj.t === 'door' || od?.door) {
+        const model = M.get(obj.t + (obj.open === true ? '_open' : '_closed'));
         out.push({ m: model, x: px, y, z: pz, rot: doorTurn(this.world, x, z, obj, level) });
-      } else if (obj.t === 'fence') out.push({ m: M.get('fence_post'), x: px, y, z: pz });
+      } else if (obj.t === 'fence' || od?.fence) out.push({ m: M.get(obj.t + '_post'), x: px, y, z: pz });
       else if (M.has(obj.t)) {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
         pane(obj, px, y, pz, level);
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
-        if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
+        if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true });
         if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
         if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
       }
     };
-    // What the world grew: a stable random turn, size and (if small) nudge. Glowcaps give light.
+    // What the world grew: Minecraft block-grid structures (trees, cubic ores, boulders, spires)
+    // stay at exact scale 1 so trunks and ore blocks align 1:1 with the tile grid; small flora keeps gentle variation.
     const natural = (obj, x, z, y) => {
       const px = x + 0.5, pz = z + 0.5;
       const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
       const j = small ? 0.25 : 0;
-      const tall = obj.t.startsWith('tree_');
+      const blockAligned = obj.t.startsWith('tree_') || obj.t.startsWith('rock_') || obj.t === 'boulder' || obj.t === 'cave_spire';
       const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
       const placed = {
         m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
         x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
-        rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
+        rot: (hash2(x, z, 91) * 4) | 0, scale: blockAligned ? 1 : 0.9 + hash2(x, z, 92) * 0.2,
         ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
       };
       list.push(placed);
@@ -486,7 +516,7 @@ export class Chunks {
           if (!v) continue;
           const [dx, dz] = SIDES[dir], rot = VINE_TURN[dir];
           for (let k = 0; k * 3 < v.len; k++) {
-            list.push({ m: M.get('vine'), x: x + 0.5 + dx * 0.57, y: Math.max(v.foot, v.top - 3 * (k + 1)), z: z + 0.5 + dz * 0.57, rot });
+            list.push({ m: M.get('vine'), x: x + 0.5 + dx * 0.505, y: Math.max(v.foot, v.top - 3 * (k + 1)), z: z + 0.5 + dz * 0.505, rot });
           }
         }
         const obj = this.world.get(x, z);
@@ -537,18 +567,20 @@ export class Chunks {
         const add = (key, extra = {}) => list.push({ m: M.get(key), x: px, y, z: pz, ...extra });
         if (floor && surface(floor)) list.push({ m: surface(floor), x: px, y, z: pz, sides: tile.water ? undefined : sidesOf(x, z, 0, true) });
         if (!obj) continue;
+        const od = OBJECTS[obj.t];
         if (obj.t === 'soil') {
           add(obj.wet ? 'soil_wet' : 'soil');
           if (obj.crop >= 0) add((!obj.species || obj.species === 'wheat' ? 'crop' : obj.species) + obj.crop, { y: y + 0.07, sway: 1.2, stem: 0.15 });
-        } else if (obj.t === 'gate') {
-          add(obj.open ? 'gate_open' : 'gate');
-        } else if (obj.t === 'fence') {
-          add('fence_post');
+        } else if (obj.t === 'gate' || od?.gate) {
+          add(obj.t + (obj.open ? '_open' : ''), { rot: obj.t === 'gate' ? 0 : turnOf(obj) });
+        } else if (obj.t === 'fence' || od?.fence) {
+          add(obj.t + '_post');
           [[1, 0], [0, -1], [-1, 0], [0, 1]].forEach(([dx, dz], rot) => {
-            if (this.world.get(x + dx, z + dz)?.t === 'fence') add('fence_arm', { rot });
+            const nt = this.world.get(x + dx, z + dz)?.t;
+            if (nt === 'fence' || OBJECTS[nt]?.fence) add(obj.t + '_arm', { rot });
           });
-        } else if (obj.t === 'door') {
-          add(obj.open === true ? 'door_open' : 'door_closed', { rot: doorTurn(this.world, x, z, obj) });
+        } else if (obj.t === 'door' || od?.door) {
+          add(obj.t + (obj.open === true ? '_open' : '_closed'), { rot: doorTurn(this.world, x, z, obj) });
         } else if (obj.t === 'lostbag') {
           // the dropped pack is the bag that was worn, standing where it fell
           add(M.has('lostbag@' + obj.bag) ? 'lostbag@' + obj.bag : 'lostbag', { rot: (hash2(x, z, 91) * 4) | 0 });
@@ -563,7 +595,7 @@ export class Chunks {
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
           if (!tile.water) pane(obj, px, y, pz, 0);
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
-          if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
+          if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true });
           if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
           if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
         } else natural(obj, x, z, y);

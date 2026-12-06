@@ -31,13 +31,17 @@ function placements(models, world, piece, x, z) {
   if (piece.kind === 'roof') return at(roofItem(piece.roof), { rot: roofTurn(piece.roof), y: y + STOREY });
   if (piece.kind === 'floor') return at(piece.floor);
   const obj = piece.obj, t = obj.t, ground = level === 0;
-  if (t === 'gate') return at(obj.open ? 'gate_open' : 'gate');
-  if (t === 'door') {
-    return at(obj.open === true ? 'door_open' : 'door_closed', { rot: doorTurn(world, x, z, obj, level) });
+  const od = OBJECTS[t];
+  if (t === 'gate' || od?.gate) return at(t + (obj.open ? '_open' : ''), { rot: t === 'gate' ? 0 : turnOf(obj) });
+  if (t === 'door' || od?.door) {
+    return at(t + (obj.open === true ? '_open' : '_closed'), { rot: doorTurn(world, x, z, obj, level) });
   }
-  if (t === 'fence') {
-    const arms = ground ? [[1, 0], [0, -1], [-1, 0], [0, 1]].flatMap(([dx, dz], rot) => (world.get(x + dx, z + dz)?.t === 'fence' ? at('fence_arm', { rot }) : [])) : [];
-    return [...at('fence_post'), ...arms];
+  if (t === 'fence' || od?.fence) {
+    const arms = ground ? [[1, 0], [0, -1], [-1, 0], [0, 1]].flatMap(([dx, dz], rot) => {
+      const nt = world.get(x + dx, z + dz)?.t;
+      return nt === 'fence' || OBJECTS[nt]?.fence ? at(t + '_arm', { rot }) : [];
+    }) : [];
+    return [...at(t + '_post'), ...arms];
   }
   if (t === 'soil') {
     const crop = obj.crop >= 0 ? at((!obj.species || obj.species === 'wheat' ? 'crop' : obj.species) + obj.crop, { y: y + 0.07 }) : [];
@@ -47,12 +51,13 @@ function placements(models, world, piece, x, z) {
     return at(t, { rot: OBJECTS[t]?.stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
   }
   // something that grew here: the same turn, size and nudge the chunk mesh gives it
-  const small = t === 'flower' || t === 'tallgrass' || t === 'stick' || t === 'pebble' || t === 'clam';
+  const small = t === 'flower' || t === 'tallgrass' || t === 'stick' || t === 'pebble' || t === 'clam' || t === 'glowcap';
   const j = small ? 0.25 : 0, alt = t + '#' + ((hash2(x, z, 95) * 3) | 0);
+  const blockAligned = t.startsWith('tree_') || t.startsWith('rock_') || t === 'boulder' || t === 'cave_spire';
   const key = t === 'flower' ? 'flower' + (obj.v ?? 0) : models.has(alt) ? alt : t;
   return models.has(key) ? [{
     m: models.get(key), x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
-    rot: (hash2(x, z, 91) * 4) | 0, scale: t.startsWith('tree_') ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
+    rot: (hash2(x, z, 91) * 4) | 0, scale: blockAligned ? 1 : 0.9 + hash2(x, z, 92) * 0.2,
   }] : [];
 }
 
