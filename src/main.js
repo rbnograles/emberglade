@@ -50,7 +50,7 @@ import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK, ceilingAbove } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot, rockAt } from './world/caveview.js';
 import { CHARGE_MAX } from './game/actives.js';
-import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW } from './render/follow-camera.js';
+import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW, SEE_THROUGH } from './render/follow-camera.js';
 import { MATERIALS, blockHeight } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
@@ -362,8 +362,9 @@ const bossLook = new THREE.Vector3(), bossBounds = new THREE.Box3();
 let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
-const followFocus = new THREE.Vector3(), followAim = new THREE.Vector3(), raisedCamera = new THREE.Vector3();
+const followFocus = new THREE.Vector3(), followAim = new THREE.Vector3();
 let cameraInset = 0;
+let seeThrough = 0; // 0 to 1: how far scenery in front of the character is cut away (see addSeeThrough)
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
@@ -3620,10 +3621,14 @@ function step(dt, realDt = dt) {
       );
       const arm = closeDir.length();
       closeDir.divideScalar(arm);
-      const room = cameraSpot(game.gen, pivot, closeDir, arm).reach;
-      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, realDt)); // in at once, out gently
-      const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
-      closePos.set(spot.x, spot.y, spot.z);
+      // Rock in the way brings the camera in quickly but not in one frame, so tight passages and
+      // bumpy walls do not jolt the view; it eases back out as the room opens.
+      const spot = cameraSpot(game.gen, pivot, closeDir, arm);
+      closePos.set(spot.x - pivot.x, spot.y - pivot.y, spot.z - pivot.z);
+      const room = closePos.length();
+      closeReach += (room - closeReach) * ease(room < closeReach ? 18 : 6, realDt);
+      if (room > 1e-4) closePos.multiplyScalar(closeReach / room);
+      closePos.add(closePivot);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
       // A shaft can leave room above the player but none behind them. Keep some forward aim
@@ -3733,27 +3738,30 @@ function step(dt, realDt = dt) {
       followAim.set(p.x, playerY + 0.8 * bodySize, p.z);
       followFocus.copy(followAim);
       if (under > 0.5) followFocus.set(closePivot.x, Math.min(closePivot.y, followAim.y), closePivot.z);
-      const obstacles = chunks.nearMeshes(p.x, p.z, false, true);
+      // Only the ground stops the camera. Trees, walls, props and roofs are seen through instead
+      // (see addSeeThrough below), so the camera never bumps in and out among them. The camera
+      // never jumps up over the head to look down, at any zoom.
+      const obstacles = chunks.nearTerrain(p.x, p.z);
       const clearance = Math.max(0.25, camera.near * 1.8);
       const distance = camera.position.distanceTo(followFocus);
       cameraInset = followCameraInset(followFocus, camera.position, obstacles, cameraInset, realDt, clearance);
-      if (cameraInset > 0 && distance > 0) {
-        camera.position.lerp(followFocus, cameraInset / distance);
+      if (cameraInset > 0.001 && distance > 0) {
+        camera.position.lerp(followFocus, Math.min(1, cameraInset / distance));
         lookAt.lerp(followAim, Math.min(1, cameraInset));
-        // When a wall leaves no room behind the player, check for space above them.
-        const framingDistance = 1.8 * bodySize;
-        if (distance - cameraInset < framingDistance) {
-          raisedCamera.set(followFocus.x + Math.sin(camYaw) * 0.7, followFocus.y + Math.max(3, 2 * bodySize), followFocus.z + Math.cos(camYaw) * 0.7);
-          const raisedDistance = raisedCamera.distanceTo(followFocus);
-          const raisedInset = followCameraInset(followFocus, raisedCamera, obstacles, 0, realDt, clearance);
-          if (raisedDistance - raisedInset > framingDistance) {
-            camera.position.copy(raisedCamera).lerp(followFocus, raisedInset / raisedDistance);
-            lookAt.copy(followAim);
-          }
-        }
       }
       if (under > 0.5 && camera.position.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else cameraInset = 0;
+  }
+  {
+    const want = !view.active && !descentActive && playerModel.group.visible ? 1 : 0;
+    seeThrough += (want - seeThrough) * ease(want ? SEE_THROUGH.rateOn : SEE_THROUGH.rateOff, realDt);
+    const u = chunks.seeThrough;
+    u.uSeeAmount.value = seeThrough < 0.01 ? 0 : seeThrough;
+    u.uSeeFrom.value.copy(camera.position);
+    u.uSeeTo.value.set(p.x, playerY + 0.9 * bodySize, p.z);
+    u.uSeeFloor.value = playerY + SEE_THROUGH.floorLift;
+    u.uSeeRadius.value = SEE_THROUGH.radius * bodySize;
+    u.uSeeStop.value = SEE_THROUGH.stop * bodySize;
   }
   // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)
   if (!view.active) camera.lookAt(lookAt);
