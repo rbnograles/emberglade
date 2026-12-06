@@ -1,8 +1,6 @@
 import { Vox } from './voxel.js';
 import { addAnimalModels } from './animals.js';
 import { addCreatureModels } from './creatures.js';
-import { minecraftOreCube } from './models.js';
-import { hash2 } from '../core/noise.js';
 
 const shale = 0x4b4954, bone = 0xf5e7cd, eye = 0x282338, bark = 0x73472f;
 
@@ -32,25 +30,29 @@ export function addFieldModels(m) {
   addAnimalModels(m);
   addCreatureModels(m);
   buttonModels(m);
+  const oreBase = () => new Vox().blob(0,1,0,3.7,1.7,3.4,0x80858a,0.17);
+  m.set('rock_coal',oreBase().blob(-2,2,-1,2.4,2.5,2.2,0x343842).blob(1,2,1,2.9,2,2.3,0x494955).build(0.19));
+  m.set('rock_copper',oreBase().box(-3,2,-1,-1,3,1,0xc17645).box(-1,3,-2,1,5,0,0xe29659)
+    .box(1,2,1,3,3,2,0xb06342).set(0,5,1,0x78a496).build(0.19));
+  m.set('rock_iron',oreBase().box(-3,2,-2,2,3,-1,0x785750).box(-2,4,-2,1,4,-1,0xbab3a9)
+    .box(-1,2,0,3,2,2,0x875c50).box(0,3,0,2,3,2,0xb2acaa).build(0.21));
   /**
-   * Minecraft-sized `1 × 1 × 1` cubic ore blocks for overworld, cave, and harsh-biome deposits.
+   * Cave- and dungeon-exclusive Silver & Gold ore outcrop voxel models, plus physical 3D dungeon
+   * stairwells (`dungeon_gate`, `dungeon_stairs_down`, `dungeon_stairs_up`), return brazier (`dungeon_exit`),
+   * and checkpoint obelisk (`dungeon_waystone`).
    *
-   * How: Builds `rock_coal`, `rock_copper`, `rock_iron`, `rock_silver`, and `rock_gold` via
-   * `minecraftOreCube()` (`8×8×8` at `0.125` = exact `1.0 × 1.0 × 1.0` cube) using stone or
-   * deep-slate matrices with distinct mineral vein patterns, plus `rock_rime` (packed blue ice
-   * block + 2-voxel frost spire) and `rock_ember` (blackstone magma cube + glowing fissures).
-   * Why: Replaces non-grid rounded ore blobs (`0.19..0.21`) with true Minecraft ore block sizes
-   * and unmistakable mineral readability across surface biomes, caves, and dungeons.
+   * How: Uses low-profile sunken stairwell rims for walkable descent tiles (`dungeon_gate`,
+   * `dungeon_stairs_down`) and distinct vertical silhouettes for `dungeon_stairs_up`, `dungeon_exit`,
+   * and `dungeon_waystone`.
+   * Why: Players physically walk onto stairwells to descend floor-by-floor like entering a real cave,
+   * while easily spotting upward stairs, surface return braziers, and checkpoint waystones in dark caverns.
    * Benefits:
-   * - Exact `1.0 × 1.0` cubic footprints matching `MC_DIMENSIONS` and terrain block grids.
-   * - Consistent mineral color coding across overworld outcrops and underground vein blocks.
+   * - Clean visual readability in both overworld dungeon halls and underground cave floors.
    */
-  const deepSlate = [0x4c4f57, 0x585c65, 0x40434a];
-  m.set('rock_coal', minecraftOreCube(0x25262e, { seed: 11 }));
-  m.set('rock_copper', minecraftOreCube(0xe07e3c, { accent2: 0x5ca38f, seed: 12 }));
-  m.set('rock_iron', minecraftOreCube(0xc99c7c, { accent2: 0x8a523e, seed: 13 }));
-  m.set('rock_silver', minecraftOreCube(0xe2ebf5, { base: deepSlate, accent2: 0xffffff, seed: 14 }));
-  m.set('rock_gold', minecraftOreCube(0xf2c94c, { base: deepSlate, accent2: 0xfff099, seed: 15 }));
+  m.set('rock_silver',oreBase().box(-3,2,-1,-1,4,1,0xc6d0dc).box(-1,3,-2,1,5,0,0xdfe6ee)
+    .box(1,2,1,3,3,2,0xb8c4d4).set(0,5,0,0xffffff).set(-2,4,0,0xffffff).build(0.2));
+  m.set('rock_gold',oreBase().box(-3,2,-2,-1,3,0,0xd9a82a).box(-1,3,-1,1,5,1,0xf2c94c)
+    .box(1,2,1,3,4,2,0xe6b83a).set(0,5,0,0xfff2a8).set(2,4,1,0xffe27a).build(0.2));
   // Sunken stone stairwell descending into Floor 1 (walkable rim + descending dark steps + rune glow)
   const stairwellVox = (glow, rim = 0x585d6b) => new Vox()
     .box(-4,0,-4,4,2,-3,rim).box(-4,0,3,4,2,4,rim).box(-4,0,-3,-3,2,3,rim)
@@ -89,18 +91,10 @@ export function addFieldModels(m) {
     .box(-3,0,-3,3,1,3,0x585d6b).box(-2,2,-2,2,6,2,0x6b7182).box(-1,7,-1,1,11,1,0x7b8294)
     .box(0,8,-2,0,10,2,0xf2c94c).box(-2,8,0,2,10,0,0x5ce1e6).set(0,12,0,0xffd24a)
     .build(0.11));
-  // Minecraft Packed Blue Ice & Blackstone Magma ore cubes (1x1x1 base + crisp frost/ember crest)
-  m.set('rock_rime', new Vox()
-    .box(-4, 0, -4, 3, 7, 3, (x, y, z) => (hash2(x * 7 + y, z * 5, 81) < 0.28 ? 0xcdf6ff : (x + y + z) & 1 ? 0x8fd2e8 : 0x72b6d6))
-    .box(-2, 8, -2, 0, 9, 0, 0xbfefff).box(1, 8, 1, 2, 8, 2, 0xd8fbff)
-    .build(0.125, { center: false, bottom: true }));
-  m.set('rock_ember', new Vox()
-    .box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
-      const fissure = ((x + y * 2) & 3) === 0 && hash2(x * 5 + y, z * 7, 83) < 0.55;
-      return fissure ? (hash2(x, y + z, 84) < 0.45 ? 0xffb03a : 0xf06424) : (x + z) & 1 ? 0x3b353c : 0x4c444e;
-    })
-    .box(-2, 8, -2, 1, 8, 1, (x, y, z) => ((x + z) & 1 ? 0xff8c32 : 0x4c444e))
-    .build(0.125, { center: false, bottom: true }));
+  m.set('rock_rime',oreBase().box(-2,1,-1,-1,6,0,0x94d6e8).box(-1,7,0,-1,8,0,0xd1f8ff)
+    .box(1,1,1,2,3,2,0x70b4d3).set(2,4,1,0xbbe8f3).build(0.19));
+  m.set('rock_ember',oreBase().box(-3,2,-2,-1,4,0,shale).box(0,2,-1,1,6,0,0x7c4343)
+    .box(0,4,-1,0,5,-1,0xff9845).box(1,2,1,3,3,2,0xb95d40).build(0.2));
   m.set('weather_cairn',new Vox().box(-4,0,-3,4,1,3,0x75878c).box(-3,2,-2,3,4,2,0x9eafb0)
     .box(-2,5,-2,2,7,2,0x82979f).box(-2,8,-1,1,9,1,bone).box(-1,10,0,0,14,0,bark)
     .box(0,12,0,4,14,0,0x63a9c1).box(4,12,0,5,12,0,bone).build(0.19));

@@ -624,18 +624,6 @@ export function homesteadModels(m) {
     .box(-1, 1, 2, 5, 1, 2, iron).box(2, 1, -1, 2, 1, 5, iron));
   for (const [id, days, color] of [['turnip', 2, 0xdfc5ae], ['pumpkin', 5, 0xdb813f]]) {
     for (let stage = 0; stage <= days; stage++) {
-      if (id === 'pumpkin' && stage > 0) {
-        // Minecraft Pumpkin: grows into an exact 1x1x1 ribbed orange pumpkin cube (8x8x8 at 0.125)
-        const span = stage === days ? 8 : Math.min(7, 2 + stage);
-        const lo = -Math.floor(span / 2), hi = lo + span - 1;
-        const p = new Vox().box(lo, 0, lo, hi, span - 1, hi, (x, y, z) => {
-          const rib = ((x + 4) & 1) === 0 || ((z + 4) & 1) === 0;
-          if (stage < days) return rib ? 0x6b9448 : 0x7eab56;
-          return y === span - 1 && x >= -1 && x <= 0 && z >= -1 && z <= 0 ? 0x566e34 : rib ? 0xc96e2c : color;
-        });
-        m.set(id + stage, p.build(0.125, { center: false, bottom: true }));
-        continue;
-      }
       const plant = new Vox().box(-1, 0, 0, 1, 0, 0, 0x628749).set(-1, 1, 0, 0x80a35b);
       if (stage > 0) {
         const radius = 1 + stage / days * 1.8;

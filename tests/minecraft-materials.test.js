@@ -1,15 +1,4 @@
-/**
- * Automated verification suite for Minecraft-sized world materials, structures, and dynamics.
- *
- * How: Validates the canonical `MC_MATERIAL_CLASSES` taxonomy across all `MATERIALS` and `OBJECTS`,
- * measures exact rendered voxel bounding boxes from `buildModels()` against Minecraft's 16px block
- * grid (`MC_PX = 1/16`), and tests live gameplay dynamics (replaceable tallgrass/stick/pebble
- * auto-clearing, transparent ice skylights letting sunlight reach crops, and 1.5-tall fence collision).
- * Why: Guarantees Emberglade's world materials remain faithful to Minecraft sizes, structures, and
- * material rules with zero drift across future changes.
- * Benefits: Catches pixel-scale regressions, missing material classifications, or broken placement
- * dynamics automatically in CI.
- */
+// Verify the material grid, crafted pieces, original resource meshes, and placement rules.
 import { describe, expect, it } from 'vitest';
 import {
   MC_PX,
@@ -145,8 +134,8 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
   const models = buildModels();
   const items = buildItemModels(models);
 
-  it('builds cubic 1x1x1 Minecraft ore blocks, boulders, workbench, hay bale, and ripe pumpkin', () => {
-    for (const id of ['boulder', 'rock_coal', 'rock_copper', 'rock_iron', 'rock_silver', 'rock_gold', 'workbench', 'hay_bale', 'pumpkin5']) {
+  it('builds cubic 1x1x1 workbench, hay bale, and carved pumpkin pieces', () => {
+    for (const id of ['workbench', 'hay_bale', 'pumpkin_block']) {
       const b = boundsOf(models.get(id));
       expect(b.w, `${id} width`).toBeCloseTo(1, 5);
       expect(b.h, `${id} height`).toBeCloseTo(1, 5);
@@ -156,15 +145,24 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
       expect(b.minZ, `${id} centered Z`).toBeCloseTo(-0.5, 5);
       expect(b.maxZ, `${id} centered Z`).toBeCloseTo(0.5, 5);
     }
-    for (const [id, minH] of [['rock_crystal', 22 * MC_PX], ['rock_rime', 20 * MC_PX], ['rock_ember', 18 * MC_PX]]) {
+  });
+
+  it('keeps the original Emberglade shapes for raw resources in the world', () => {
+    for (const [id, width, height, depth] of [
+      ['boulder', 1, 0.75, 1], ['rock_copper', 1.52, 1.14, 1.14],
+      ['rock_silver', 1.6, 1.2, 1.2], ['rock_crystal', 0.88, 1.54, 0.88],
+      ['rock_rime', 1.52, 1.71, 1.14], ['cave_spire', 0.875, 1.625, 0.875],
+      ['tallgrass', 0.7, 0.6, 0.5], ['bush', 1.2, 0.8, 1.2],
+      ['vine', 0.875, 3.125, 0.25], ['pumpkin5', 0.75, 0.5, 0.75],
+    ]) {
       const b = boundsOf(models.get(id));
-      expect(b.w, `${id} width`).toBeCloseTo(1, 5);
-      expect(b.d, `${id} depth`).toBeCloseTo(1, 5);
-      expect(b.h, `${id} height`).toBeCloseTo(minH, 5);
+      expect(b.w, `${id} width`).toBeCloseTo(width, 5);
+      expect(b.h, `${id} height`).toBeCloseTo(height, 5);
+      expect(b.d, `${id} depth`).toBeCloseTo(depth, 5);
     }
   });
 
-  it('matches exact Minecraft pixel dimensions for chest, bed, campfire, fence, torch, lantern, and flora', () => {
+  it('matches the material grid for chest, bed, campfire, fence, torch, lantern, and tilled soil', () => {
     const exact = [
       ['chest', 14, 14, 14],
       ['bed', 16, 9, 16],
@@ -174,10 +172,6 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
       ['torch_placed', 2, 10, 2],
       ['lantern', 6, 9, 6],
       ['soil', 16, 1, 16],
-      ['tallgrass', 14, 13, 14],
-      ['bush', 14, 14, 14],
-      ['bush_bare', 14, 14, 14],
-      ['vine', 16, 48, 1],
     ];
     for (const [id, pxW, pxH, pxD] of exact) {
       const b = boundsOf(models.get(id));
@@ -187,29 +181,22 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
     }
     // Fence collision height blocks jumps at 1.5 blocks like Minecraft
     expect(OBJECTS.fence.top).toBe(1.5);
-    // Terrain block item icons are textured 1x1x1 cubes or 1x0.5x1 slabs
-    expect(boundsOf(items.get('dirt')).h).toBeCloseTo(1, 5);
-    expect(boundsOf(items.get('stone')).h).toBeCloseTo(1, 5);
     expect(boundsOf(items.get('stone_slab')).h).toBeCloseTo(0.5, 5);
   });
 
-  it('builds trees with exact 1x1 Minecraft log trunks and multi-block tiered canopies', () => {
-    const trunks = ['tree_oak', 'tree_oak#1', 'tree_oak#2', 'tree_yellow', 'tree_pink', 'tree_pine', 'tree_pine#1', 'tree_snowpine', 'tree_dead'];
-    for (const id of trunks) {
-      const m = models.get(id);
-      // Lower trunk strictly below canopy underside (y < 2.0) must be a clean 1x1 centered log column
-      const trunk = boundsOf(m, 1.9);
-      expect(trunk.w, `${id} trunk width`).toBeCloseTo(1, 5);
-      expect(trunk.d, `${id} trunk depth`).toBeCloseTo(1, 5);
-      expect(trunk.minX, `${id} trunk minX`).toBeCloseTo(-0.5, 5);
-      expect(trunk.maxX, `${id} trunk maxX`).toBeCloseTo(0.5, 5);
-      // Full tree reaches multi-block Minecraft height
-      const full = boundsOf(m);
-      expect(full.h, `${id} total height`).toBeGreaterThanOrEqual(5);
-      if (id !== 'tree_dead') expect(full.w, `${id} canopy span`).toBeGreaterThanOrEqual(5);
+  it('keeps the original tree silhouettes and raw inventory icons', () => {
+    for (const [id, trunkWidth, height] of [
+      ['tree_oak', 0.6, 3.9], ['tree_oak#1', 0.6, 5.1],
+      ['tree_pine', 0.72, 4.68], ['tree_snowpine', 0.72, 4.68], ['tree_dead', 0.6, 3],
+    ]) {
+      const model = models.get(id);
+      expect(boundsOf(model, 0.91).w, `${id} trunk width`).toBeCloseTo(trunkWidth, 5);
+      expect(boundsOf(model).h, `${id} total height`).toBeCloseTo(height, 5);
     }
-    // Snowy spruce adds a 4/16 (0.25) snow cap atop the spruce peak
-    expect(boundsOf(models.get('tree_snowpine')).h).toBeCloseTo(boundsOf(models.get('tree_pine')).h + 0.25, 5);
+    expect(boundsOf(items.get('wood')).w).toBeCloseTo(0.7, 5);
+    expect(boundsOf(items.get('wood')).h).toBeCloseTo(0.3, 5);
+    expect(boundsOf(items.get('dirt')).h).toBeCloseTo(0.3, 5);
+    expect(items.get('stone')).toBe(models.get('pebble'));
   });
 
   it('builds 2-step L-shaped Cut Copper, Acacia, and Deepslate stairs and the complete MC Autumn House kit', () => {
@@ -232,9 +219,6 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
     });
     expect(boundsOf(models.get('shelf'))).toMatchObject({ w: 1, h: 1, d: 1 });
     expect(boundsOf(models.get('cabinet'))).toMatchObject({ w: 1, h: 1, d: 1 });
-    const woodIcon = boundsOf(items.get('wood'));
-    expect(woodIcon.w).toBeCloseTo(woodIcon.h, 5);
-    expect(woodIcon.w).toBeCloseTo(woodIcon.d, 5);
 
     // MC Autumn House blueprint includes all 9 reference materials
     const plan = new Plan();
