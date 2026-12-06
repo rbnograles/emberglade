@@ -13,17 +13,17 @@ import { limb, shade } from './mythic-rigs.js';
 // Faces +x and is symmetric about z = 0, like every other rig. Voxel units throughout.
 
 // scales in staggered rows: three tones of one colour, every third scale of a row a shade darker
-const scales = (c, seed) => (x, y, z) => {
+export const scales = (c, seed) => (x, y, z) => {
   const h = hash2(x * 7 + y * 3, z * 5 - y, seed);
   if ((((x + 2 * (y & 1) + (z & 1)) % 3) + 3) % 3 === 0 && h > 0.35) return shade(c, 0.86);
   return h < 0.33 ? shade(c, 0.94) : h < 0.66 ? c : shade(c, 1.06);
 };
 
 // the Dragon Lord's hide: cracked here and there through to the fire underneath
-const veins = (base, vein, seed) => (x, y, z) => (hash2(x * 3 + z * 7, y * 5 - z, seed + 99) > 0.93 ? vein : base(x, y, z));
+export const veins = (base, vein, seed) => (x, y, z) => (hash2(x * 3 + z * 7, y * 5 - z, seed + 99) > 0.93 ? vein : base(x, y, z));
 
 // a round tube along points [x, y, r] in the middle plane, as overlapping blobs
-function tube(v, pts, color, seed) {
+export function tube(v, pts, color, seed) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0, r0] = pts[i], [x1, y1, r1] = pts[i + 1];
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.5));
@@ -36,7 +36,7 @@ function tube(v, pts, color, seed) {
 }
 
 // the underside of a sculpture in pale plates: the lowest two voxels of each column near the middle
-function paintBelly(v, belly, half = 2) {
+export function paintBelly(v, belly, half = 2) {
   const low = new Map();
   for (const [x, y, z] of v.m.values()) {
     const k = x + ',' + z;
@@ -50,7 +50,7 @@ function paintBelly(v, belly, half = 2) {
 }
 
 // the top of the middle of a sculpture at each x: the spine
-function spineTops(v) {
+export function spineTops(v) {
   const top = new Map();
   for (const [x, y, z] of v.m.values()) if ((z === 0 || z === -1) && y > (top.get(x) ?? -Infinity)) top.set(x, y);
   return top;
@@ -58,7 +58,7 @@ function spineTops(v) {
 
 // a line of voxels through points [x, y, z], every step sharing a face with the one before (so a
 // diagonal never shows as loose dots); the last `tipLen` voxels in the tip colour; mirrored if `both`
-function path(v, pts, c, tip, tipLen = 2, both = true) {
+export function path(v, pts, c, tip, tipLen = 2, both = true) {
   const cells = [];
   const push = (x, y, z) => {
     const last = cells[cells.length - 1];
@@ -84,7 +84,7 @@ function path(v, pts, c, tip, tipLen = 2, both = true) {
 }
 
 // a row of plates down the spine, swept back, each tipped in the accent colour
-function ridge(v, xs, P, height) {
+export function ridge(v, xs, P, height) {
   const top = spineTops(v);
   for (const x of xs) {
     const t = top.get(x);

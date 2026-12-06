@@ -28,7 +28,10 @@ Generated quests (World Chronicles chapters, Elder chains, villager jobs, guild 
 |----------|------|------|-----------------|------------------|-------------------|-----------------|---------------|-----------|
 | PRO-1 | Day one: speak to Hesper, make a campfire before dark, live through the night (`src/game/story.js:35-37`) | Main | Hesper | Hesper's camp, Green Meadow | Hesper's Watch | none until the prologue ends | A Story world, or finding Hesper's camp in an Exploration world (`src/game/story.js:13-14`) | Hesper's Prologue |
 | PRO-2 | Day two: stone axe and pickaxe, a shelter with 4 walls, a door and a floor, sleep in a bed (`src/game/story.js:43-45`) | Main | Hesper | Hesper's camp | Hesper's Watch | none until the prologue ends | PRO-1 | Hesper's Prologue |
-| PRO-3 | Day three: walk to the City of Beginning, speak to anyone there, go back to Hesper and hear of the Titan (`src/game/story.js:51-65`) | Main | Hesper; in the city, Elder Rowan, the Guildmaster or any citizen | City of Beginning, then Hesper's camp | Hesper's Watch, Villages, the Unbound (first named) | 30 coins and half a level of XP (`src/game/story.js:22-23`); the title Voice of the Crown (`src/game/titles-data.js:6625`) | PRO-2 | Hesper's Prologue |
+| DEW-1 | The Outer Wards: restore Northwatch Totem and Eastbrook Totem in Dewhaven, repel Dewhaven Raid I, report to Hesper (`src/game/story.js`) | Main | Hesper | Dewhaven (Northwatch & Eastbrook Totems) | Hesper's Watch | 73 XP across steps, plus raid defense coins and XP | PRO-2 | Hesper's Prologue |
+| DEW-2 | The Gathering Dusk: restore Westvale Totem in Dewhaven, repel Dewhaven Raid II, report to Hesper (`src/game/story.js`) | Main | Hesper | Dewhaven (Westvale Totem) | Hesper's Watch | 69 XP across steps, plus raid defense coins and XP | DEW-1 | Hesper's Prologue |
+| DEW-3 | The Fifth Totem: defeat Duskmaw (unique, one-time Legendary, Lv 10), restore Duskhollow Totem (5/5 with Hesper's house totem), report to Hesper (`src/game/story.js`) | Main (boss) | Hesper | Dewhaven (Duskhollow Totem) | Hesper's Watch | 100 XP across steps, plus Duskmaw's one-time trophy drops | DEW-2 | Hesper's Prologue |
+| PRO-3 | The City of Beginning: walk to the City of Beginning, speak to anyone there, go back to Hesper (`src/game/story.js`) | Main | Hesper; in the city, Elder Rowan, the Guildmaster or any citizen | City of Beginning, then Hesper's camp | Hesper's Watch, Villages, the Unbound (first named) | 30 coins and 0.45 of a level of XP (`src/game/story.js:23-24`); opens World Chronicles | DEW-3 | Hesper's Prologue |
 | TW-01 | The Seal of Sight | Boss | Hesper (points the way after PRO-3) | Griffin's seal site, Green Meadow | The Twelve, the Unbound | the seal | none: a site found before PRO-3 can be taken (`src/game/twelve.js:14`) | The Twelve |
 | TW-02 | The Seal of Guile | Boss | Hesper | Kitsune's seal site, Blossom Grove | The Twelve, the Unbound | the seal | as TW-01 | The Twelve |
 | TW-03 | The Seal of Roots | Boss | Hesper | Leshy's seal site, Autumn Woods | The Twelve, the Unbound | the seal | as TW-01 | The Twelve |
@@ -105,7 +108,10 @@ One row per registered quest. The twelve seal quests share a row, as do the gene
 |----------|----------------|-------------|------------------------|
 | PRO-1 | 0 | none | first days |
 | PRO-2 | 0 | none (the player crafts their own tools) | first days |
-| PRO-3 | 30 coins, plus half a level of XP | none | first days |
+| DEW-1 | raid defense reward (22 coins) | none | 3–6 |
+| DEW-2 | raid defense reward (28 coins) | none | 5–8 |
+| DEW-3 | Duskmaw drop (24–34 coins) | Duskmaw drops (gloom shards, hide, bone) | 8–10 |
+| PRO-3 | 30 coins, plus 0.45 of a level of XP | none | first days |
 | TW-01 to TW-12 | 0 | the seal (a story item) | the guardian's level: 35, 95, 160, 230, 310, 400, 500, 600, 700, 800, 880, 940 |
 | TW-CH | 120 coins, plus one level of XP | none | about 940 (the last guardian's level) |
 | KEEP | 0 | a carving recipe and the keeper's drops, per keeper | by the keeper's country |
@@ -140,7 +146,7 @@ One row per registered quest. The twelve seal quests share a row, as do the gene
 
 | Arc | Theme | Quests |
 |-----|-------|--------|
-| Hesper's Prologue | Fire, roof and bed against the first nights; then the truth of the Titan | PRO-1, PRO-2, PRO-3, GOALS |
+| Hesper's Prologue | Fire, roof and bed against the first nights; the five Dewhaven totems and Duskmaw; then the City of Beginning | PRO-1, PRO-2, DEW-1, DEW-2, DEW-3, PRO-3, GOALS |
 | The Twelve | Reach the seals before the Unbound do, then bind the Titan again | TW-01 to TW-12, TW-CH, EX-WARDEN, vigil, TW-FIN, UNB-LEAD (planned) |
 | The Hearths | Win the keepers' hearths back and push the dusk away | KEEP, hearths |
 | World Chronicles | Hesper's Watch against the Unbound Choir, country by country | arc_meadow to arc_ocean, WS-MS |

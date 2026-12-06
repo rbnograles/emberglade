@@ -213,6 +213,7 @@ export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, uncommon: { hp: 1, hit: 1
 const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 }, unmade: { level: 1000, hp: 168000, hit: 3720 } };
 const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
 setLevel('behemoth', 980);
+setLevel('duskmaw', 10);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
 // The level a creature is a fair fight at, as the hover tip and the journal show it.
 export const levelOf = (kind, tier) => KIND_MIGHT[kind]?.level ?? TIER_LEVEL[tier] ?? 1;
@@ -388,9 +389,20 @@ const WANDER_ROWS = [
   // the caldera and rises only for the finale (game/finale.js), so it is left out of WANDERER_OF below.
   ['unmade', 'The Unmade Titan', 'absolute', 1.4, 8, 8, 'keen', 'ember', 0x221d28, '', [['golem_core', 3, 4], ['crystal', 8, 12], ['emberglass', 6, 8], ['rimeglass', 6, 8], ['coin', 200, 260]],
     'Twelve parts of it, and every one awake', 'It has sat on its throne since before the hearths were lit, and the seals no longer hold it there.'],
+  // Duskmaw: one-of-a-kind Legendary beast of Dewhaven that stole the fifth ward totem's light.
+  // Excluded from WANDERER_OF via STORY_ONLY so once defeated it never appears anywhere in the game again.
+  ['duskmaw', 'Duskmaw', 'legendary', 2.6, 2.5, 2.2, 'ember', 'gloom', 0x2d243b, '', [['gloom_shard', 3, 5], ['hide', 3, 5], ['bone', 2, 4], ['coin', 24, 34]],
+    'Hunts in the dusk and swallows ward-light', 'A horned, black-furred beast that crept into Dewhaven when the outer totems went dark. There is only one; once brought down, it never returns.'],
 ];
 // kinds of WANDER_ROWS that never wander, nor stand for their tier: they come only where the story puts them
-const STORY_ONLY = new Set(['unmade']);
+const STORY_ONLY = new Set(['unmade', 'duskmaw']);
+/**
+ * Creature IDs that are strictly one-time unique encounters: once slain in a world,
+ * they never spawn again in Dewhaven or any other part of the game.
+ * @type {ReadonlySet<string>}
+ */
+export const ONE_TIME_MONSTERS = Object.freeze(new Set(['duskmaw']));
+export const DEWHAVEN_BOSS_KIND = 'duskmaw';
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
   hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp * (isGreat(tier) ? greatToughness(levelOf(id, tier)) : 1)), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}), ...(STORY_ONLY.has(id) ? { story: true } : {}),
 }]));

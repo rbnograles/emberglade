@@ -382,6 +382,7 @@ const OBJECT_MATERIAL_OVERRIDES = Object.freeze({
   portcullis: 'metal',
   portcullis_r: 'metal',
   ward_totem: 'stone',
+  dewhaven_totem: 'barrier',
   seal_stone: 'barrier',
   standing_stone: 'barrier',
   dungeon_gate: 'barrier',

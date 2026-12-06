@@ -3,6 +3,7 @@ import { EYE, BONE, WHITE, coat, pair, legs, part, buildRigs, addWholeModels } f
 import { MYTHIC_RIGS, WANDERER_RIGS } from './mythic-rigs.js';
 import { DRAGON_RIGS } from './dragon-rigs.js';
 import { titanRig } from './titan-rig.js';
+import { duskmawRig } from './duskmaw-rig.js';
 import { DENIZEN_RIGS } from './denizen-rigs.js';
 import { REGIONAL_RIGS } from './regional-rigs.js';
 import { DENIZENS, MYTHICS, REGIONALS, WANDERERS } from '../game/mythics.js';
@@ -210,6 +211,7 @@ const RIGS = {
   // The already-polished dragon family and finale Titan are the reference for the other creatures.
   ...Object.fromEntries(Object.entries(DRAGON_RIGS).map(([id, rig]) => [id, { ...rig, keepSurface: true }])),
   unmade: { ...titanRig(), keepSurface: true },
+  duskmaw: { ...duskmawRig(), keepSurface: true },
 };
 
 const SPECS = { ...MYTHICS, ...DENIZENS, ...WANDERERS, ...REGIONALS };

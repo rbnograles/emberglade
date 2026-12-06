@@ -207,7 +207,7 @@ export function getGuideStep(game, hints = {}) {
   const goalIdx = game.goals.index ?? 0;
   const p = game.player ?? {};
 
-  if (story.done || (story.day >= 3 && lv >= 12)) return null;
+  if (story.done || (story.day >= 6 && lv >= 12)) return null;
 
   // Urgent early survival callout if food or water drops below 6 during the early levels
   const canAutoEat = (p.hunger ?? 10) < 6 && (game.foodSlot?.() ?? -1) >= 0;
@@ -256,8 +256,8 @@ export function getGuideStep(game, hints = {}) {
     return CHAPTER_BY_ID.day2_shelter;
   }
 
-  // 9. Hesper Day 3 (City of Beginning & Return)
-  if (!story.done && story.met && story.day === 2) {
+  // 9. Hesper City of Beginning & Return (after Dewhaven 5-totem ward stages 2..4)
+  if (!story.done && story.met && story.day === 5) {
     return CHAPTER_BY_ID.day3_city;
   }
 
@@ -267,5 +267,5 @@ export function getGuideStep(game, hints = {}) {
   }
 
   // Hand off to the Twelve Trials after the city report.
-  return story.day >= 3 ? CHAPTER_BY_ID.wider_world : null;
+  return story.day >= 6 ? CHAPTER_BY_ID.wider_world : null;
 }

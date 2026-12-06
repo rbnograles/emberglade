@@ -231,7 +231,7 @@ Each country's lines below are sorted by how the skill's three Jenkins modes del
 
 ### Settlements
 
-**Hesper's camp.** "one to a world, a lone tent and fire out in the wild where the story begins" (`src/world/camp.js:5`) [comment]. It is always in the Green Meadow (`src/world/camp.js:9`).
+**Hesper's camp.** "one to a world, a lone tent and fire out in the wild where the story begins" (`src/world/camp.js:5`) [comment]. It is always in the Green Meadow (`src/world/camp.js:9`), in the starting region of Dewhaven. Her house holds the first of Dewhaven's **five ward totems** (`ward_totem`); four outlying totems (Northwatch, Eastbrook, Westvale, and Duskhollow) stand across Dewhaven so Hesper can regain control over the region and protect it before the player leaves for the City of Beginning (`src/world/camp.js`, `src/game/story.js`). **Duskmaw** (`duskmaw`, Legendary, Lv 10) is a one-of-a-kind dusk beast guarding the Duskhollow Totem; once defeated, it never appears in Dewhaven or any other part of the game again (`src/game/mythics.js`).
 
 **The City of Beginning.** The starter city in the 1–35 meadow (`src/world/beginning-city.js:2,37`). "every traveller in this country begins their journey within its walls." (`src/game/story.js:51`) [UI] Inside (`src/world/beginning-city.js:10-14`):
 

@@ -1723,6 +1723,15 @@ export class BigMap {
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const camp = g.story.campPlace();
     if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
+    // 4 outlying Dewhaven ward totems (shown once Hesper is met during Dewhaven stages or once lit)
+    const activeTotemId = g.story?.activeTotemTarget?.()?.id ?? null;
+    for (const t of g.gen?.dewhavenTotems ?? []) {
+      const lit = g.story?.totemsLit?.includes(t.id);
+      const active = activeTotemId === t.id;
+      if (!lit && !active && (g.story?.day ?? 0) < 2) continue;
+      if (lit) this.marker(t.x + 0.5, t.z + 0.5, '#78e8d8', `✦ ${t.name} ✓`, true);
+      else if (active) this.marker(t.x + 0.5, t.z + 0.5, t.boss && !g.story?.dewhavenBossSlain ? '#d96bff' : '#ffd24a', t.boss && !g.story?.dewhavenBossSlain ? `⚔ ${t.name} (Duskmaw)` : `◈ ${t.name}`, true, true);
+    }
     const begin = g.gen?.beginningCity;
     if (begin) this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true);
     const exile = g.gen?.exileCity;

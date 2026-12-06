@@ -120,6 +120,8 @@ export class Worldgen {
     this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
     this.starterOres = new Map(); // "x,z" -> { t, v } guaranteed surface coal/copper near spawn (see camp.js)
+    this.dewhavenTotems = []; // 4 outlying ward totems in Dewhaven (see camp.js)
+    this.dewhavenTotemMap = new Map(); // "x,z" -> totem descriptor
     this.beginningCity = null; // City of Beginning (see beginning-city.js), Hesper's prologue destination
     this.exileCity = null; // Great Exile Pardon City of Velaris (see exile-city.js)
     this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
@@ -496,6 +498,26 @@ export class Worldgen {
       if (!o || !Number.isInteger(o.x) || !Number.isInteger(o.z)) continue;
       if (o.t !== 'rock_coal' && o.t !== 'rock_copper') continue;
       this.starterOres.set(o.x + ',' + o.z, { t: o.t, v: Number.isInteger(o.v) ? (o.v & 3) : 0 });
+    }
+    this.cache.clear();
+  }
+
+  /**
+   * Registers the 4 outlying Dewhaven ward totems on this worldgen instance and clears tile cache.
+   *
+   * How: Stores the ordered totem array on `this.dewhavenTotems`, indexes each by `"x,z"` in
+   * `this.dewhavenTotemMap`, and clears `this.cache` so `object(x, z)` returns them immediately.
+   * Why: Keeps Dewhaven's 4 outlying totems deterministic and lightweight with zero terrain edits.
+   * Benefits: Clean invalidation matching `setStarterOres` and `setCamp`.
+   *
+   * @param {Array<{ id: string, index: number, name: string, x: number, z: number, h: number }>} totems
+   * @returns {void}
+   */
+  setDewhavenTotems(totems) {
+    this.dewhavenTotems = Array.isArray(totems) ? totems.map((t) => ({ ...t })) : [];
+    this.dewhavenTotemMap.clear();
+    for (const t of this.dewhavenTotems) {
+      if (Number.isInteger(t.x) && Number.isInteger(t.z)) this.dewhavenTotemMap.set(t.x + ',' + t.z, t);
     }
     this.cache.clear();
   }
@@ -1228,6 +1250,11 @@ export class Worldgen {
     if (buried) return (t.obj = buried);
     const hoard = this.noChambers || t.cave !== 'chamber' ? null : this.heartAt(x, z);
     if (hoard) return (t.obj = hoard);
+    // 4 outlying Dewhaven ward totems (Hesper's 5-totem ward mission before the City of Beginning)
+    const dewTotem = this.dewhavenTotemMap.size && !t.water && !t.lava && !t.ice && !t.boiling && !t.slabs
+      ? this.dewhavenTotemMap.get(x + ',' + z)
+      : null;
+    if (dewTotem) return (t.obj = { t: 'dewhaven_totem', totemId: dewTotem.id, fixed: true });
     // guaranteed starter coal and copper surface rocks near a new player's spawn
     const starter = this.starterOres.size && !t.water && !t.lava && !t.ice && !t.boiling && !t.slabs
       ? this.starterOres.get(x + ',' + z)

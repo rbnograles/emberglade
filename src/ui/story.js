@@ -22,7 +22,7 @@
 
 import { windowed } from './guild.js';
 import { TWELVE_ORDER } from '../game/mythics.js';
-import { ACT_I, LEGENDARY_TRIALS } from '../game/story.js';
+import { ACT_I, LEGENDARY_TRIALS, DEWHAVEN_STAGES, TRIALS_START } from '../game/story.js';
 import { isFeatureUnlocked } from '../game/unlocks.js';
 import { createNpcBanner, createQuestPlaque, el } from './npc-dialogue.js';
 
@@ -254,7 +254,16 @@ export function openHesper(game, hesper, said) {
 
     if (game.story?.done && game.twelve) {
       body.append(createTrackerStrip('Twelve Seals', TWELVE_ORDER.map((id) => game.twelve.taken.includes(id))));
-    } else if (game.story.day >= 3) {
+    } else if (DEWHAVEN_STAGES.includes(game.story?.day)) {
+      const lit = game.story.totemsLit ?? [];
+      body.append(createTrackerStrip('Dewhaven Totems', [
+        true, // Hesper's house totem (1/5)
+        lit.includes('totem_1'),
+        lit.includes('totem_2'),
+        lit.includes('totem_3'),
+        lit.includes('totem_4'),
+      ]));
+    } else if ((game.story?.day ?? 0) >= TRIALS_START) {
       body.append(createTrackerStrip('Legendary Trials', LEGENDARY_TRIALS.map((ids) => game.story.trialDone(ids))));
     }
 

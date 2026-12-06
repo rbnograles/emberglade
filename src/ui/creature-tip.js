@@ -213,7 +213,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
   if (spec.ranged) flags.push('Ranged');
   if (enemy.disaster) flags.push('Raid');
   else if (enemy.home) flags.push(enemy.home.startsWith('twelve:') ? 'Guards a seal' : 'Territory');
-  else if (spec.story) flags.push('Caldera of the Unmade');
+  else if (spec.story) flags.push(enemy.kind === 'duskmaw' ? 'Dewhaven · One-of-a-kind' : 'Caldera of the Unmade');
   else if (spec.wanderer) flags.push('Wanderer');
 
   const stats = [

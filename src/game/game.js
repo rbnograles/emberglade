@@ -34,7 +34,7 @@ import { Law, TOWERS_AT } from './law.js';
 import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite, ONE_TIME_MONSTERS, DEWHAVEN_BOSS_KIND } from './mythics.js';
 import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt, castleRebuiltAt } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
@@ -59,7 +59,7 @@ import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
-import { campFor, campAtSpot, campWardContains, campWardCrosses, campWardBodyLimit, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { campFor, campAtSpot, campWardContains, campWardCrosses, campWardBodyLimit, friendlyGround, planStarterOres, planDewhavenTotems, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { planBeginningCity, beginningCityAtSpot } from '../world/beginning-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
@@ -553,6 +553,8 @@ export class Game {
     this.gen.setCamp(Number.isInteger(spot?.x) && Number.isInteger(spot?.z)
       ? campAtSpot(this.gen, spot.x, spot.z)
       : campFor(this.gen, (x, z) => this.clearOfGreatCreatures(x, z)));
+    // 4 outlying Dewhaven ward totems (1 at Hesper's house + 4 in Dewhaven = 5 totems)
+    this.gen.setDewhavenTotems(planDewhavenTotems(this.gen, this.gen.camp));
     // City of Beginning: sunlit starter metropolis inside the Lv 1–35 country visited on Hesper's quest
     const beginSpot = save?.beginningCity;
     this.gen.setBeginningCity(Number.isInteger(beginSpot?.x) && Number.isInteger(beginSpot?.z)
@@ -5642,8 +5644,11 @@ export class Game {
       this.emit('inv');
       return true;
     }
-    if (obj.t === 'ward_totem' || obj.t === 'camp_flag' || obj.t === 'fortress_banner') {
+    if (obj.t === 'ward_totem' || obj.t === 'dewhaven_totem' || obj.t === 'camp_flag' || obj.t === 'fortress_banner') {
       if (!this.inReach(tx, tz)) return false;
+      if (obj.t === 'dewhaven_totem') {
+        return this.story.interactTotem(tx, tz, obj);
+      }
       if (obj.t === 'ward_totem') {
         const x = tx + 0.5, z = tz + 0.5;
         this.emit('wardbeam', { x, y: this.ground(x, z), z });
@@ -5907,6 +5912,7 @@ export class Game {
 
   // y: the floor to appear on; left out, the surface (or submerged depth for sea creatures)
   spawnEnemy(x, z, kind = 'gloomling', y = null) {
+    if (ONE_TIME_MONSTERS.has(kind) && (this.story?.dewhavenBossSlain || (this.journal?.slain?.[kind] ?? 0) > 0)) return null;
     const spec = ENEMY_KINDS[kind];
     const startY = y ?? (spec?.sea ? seaSubmergeY(kind, this.gen.tile(Math.floor(x), Math.floor(z)).bed ?? -6) : this.ground(x, z));
     const e = { id: this.nextEnemyId++, kind, x, z, y: startY, hp: spec.hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
@@ -7069,6 +7075,7 @@ export class Game {
     if (extraXp > 0) this.gainXp(extraXp);
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
+    if (e.kind === DEWHAVEN_BOSS_KIND) this.story?.onDewhavenBossSlain?.();
     this.stats.slain += 1;
     if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${tierName(e.kind, fallen.tier)})`);
     this.quests.slain(e);
