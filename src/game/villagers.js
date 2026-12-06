@@ -9,6 +9,7 @@ import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit
 import { STEPS, dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
 import { exileCityFolk } from '../world/exile-city.js';
 import { beginningCityFolk, BEGINNING_CITY_KEY } from '../world/beginning-city.js';
+import { colosseumFolk, COLOSSEUM_PLACE_KEY } from '../world/colosseum.js';
 import { TEACHERS } from './teachers.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
@@ -101,6 +102,8 @@ ROLES.exile_innkeeper = {
 };
 ROLES.exile_warden = { title: 'Sanctuary Warden', buys: [], sells: [] };
 ROLES.exile_citizen = { title: 'Velaris Citizen', buys: [], sells: [] };
+ROLES.colosseum_master = { title: 'Arena Master', buys: [], sells: [] };
+ROLES.colosseum_challenger = { title: 'Pit Challenger', buys: [], sells: [] };
 ROLES.teacher = { title: 'Retired Master', buys: [], sells: [] };
 const EXILE_MERCHANT_ROLES = new Set(['exile_merchant', 'exile_smith', 'exile_alchemist', 'exile_innkeeper']);
 export const HESPER_ID = 'camp:hesper';
@@ -1085,6 +1088,21 @@ export class Villagers {
           for (const npc of exileCityFolk(exile)) {
             if (!ids.has(npc.id)) this.list.push(npc);
           }
+        }
+      }
+      // Sunken Colosseum resident Arena Master and challengers standing on the pit floor.
+      const col = g.gen.colosseum;
+      const nearColosseum = !!col && Math.hypot(col.x + 0.5 - p.x, col.z + 0.5 - p.z) <= RANGE + (col.radius ?? 90) + 24;
+      if (nearColosseum) {
+        keys.add(COLOSSEUM_PLACE_KEY);
+        this.known.add(COLOSSEUM_PLACE_KEY);
+        const fightingNpcId = g.colosseum?.bout?.npcId ?? null;
+        if (fightingNpcId) {
+          this.list = this.list.filter((v) => v.id !== fightingNpcId);
+        }
+        const ids = new Set(this.list.map((v) => v.id));
+        for (const npc of colosseumFolk(col)) {
+          if (npc.id !== fightingNpcId && !ids.has(npc.id)) this.list.push(npc);
         }
       }
       // Remote Path Teachers appear with their hermitage and remain peaceful outside authored duels.

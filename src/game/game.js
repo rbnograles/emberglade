@@ -68,7 +68,7 @@ import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js'
 import { planHermitage, hermitageAtSpot } from '../world/hermitage.js';
 import { calderaFor } from '../world/caldera.js';
 import { Finale } from './finale.js';
-import { planColosseum } from '../world/colosseum.js';
+import { planColosseum, COLOSSEUM_LAYOUT_VERSION } from '../world/colosseum.js';
 import { Colosseum } from './colosseum.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
@@ -1049,7 +1049,7 @@ export class Game {
       settlementLayoutVersion: SETTLEMENT_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
       hermitages: this.gen.hermitages?.map(({ x, z, pathId, teacherId }) => ({ x, z, pathId, teacherId })),
-      colosseum: this.gen.colosseum ? { site: { x: this.gen.colosseum.x, z: this.gen.colosseum.z, h: this.gen.colosseum.h }, ...this.colosseum.toJSON() } : undefined,
+      colosseum: this.gen.colosseum ? { site: { x: this.gen.colosseum.x, z: this.gen.colosseum.z, h: this.gen.colosseum.h, layoutVersion: COLOSSEUM_LAYOUT_VERSION }, ...this.colosseum.toJSON() } : undefined,
       caldera: this.gen.caldera ? { x: this.gen.caldera.x, z: this.gen.caldera.z } : undefined, finale: this.finale.toJSON(),
       worldStory: this.worldStory.toJSON(),
       disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),

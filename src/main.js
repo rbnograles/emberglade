@@ -1865,6 +1865,26 @@ function villagerUse(v) {
       },
     };
   }
+  if (v.role === 'colosseum_master') {
+    const busy = !!game.colosseum?.bout;
+    return {
+      label: busy ? 'Bout in progress' : `Enter ${game.colosseum?.rankName ?? 'Sand'} Bout`,
+      run: () => {
+        game.colosseum?.strike();
+        hud.refresh();
+      },
+    };
+  }
+  if (v.role === 'colosseum_challenger') {
+    const busy = !!game.colosseum?.bout;
+    return {
+      label: busy ? 'Bout in progress' : `Challenge ${v.name}`,
+      run: () => {
+        game.colosseum?.challengeNpc(v);
+        hud.refresh();
+      },
+    };
+  }
   if (v.role === 'exile_warden') {
     return {
       label: 'Talk',

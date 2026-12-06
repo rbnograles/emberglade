@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { ARENA_RANKS, boutPlan, purseFor, SITE_KEY } from '../src/game/colosseum.js';
-import { colosseumTile, colosseumCovers, DEPTH, FLOOR_R, GONG, TOP_R } from '../src/world/colosseum.js';
+import {
+  colosseumTile,
+  colosseumCovers,
+  COLOSSEUM_LAYOUT_VERSION,
+  COLOSSEUM_PLACE_KEY,
+  FIXED_MOSSMARCH_COLOSSEUM,
+  DEPTH,
+  FLOOR_R,
+  GONG,
+  TOP_R,
+} from '../src/world/colosseum.js';
+import { WORLD_SEED } from '../src/world/worldtypes.js';
 
 const game = new Game({ seed: 1 });
 const site = game.gen.colosseum;
@@ -22,7 +33,18 @@ describe('the Sunken Colosseum site', () => {
     const again = new Game({ seed: 1, save: undefined }).gen.colosseum;
     expect([again.x, again.z]).toEqual([site.x, site.z]);
     const saved = game.serialize().colosseum.site;
-    expect(saved).toEqual({ x: site.x, z: site.z, h: site.h });
+    expect(saved).toEqual({ x: site.x, z: site.z, h: site.h, layoutVersion: COLOSSEUM_LAYOUT_VERSION });
+  }, 60000);
+
+  it('places the canonical world colosseum at the fixed southeast Mossmarch coordinates and migrates legacy saves', () => {
+    const canon = new Game({ seed: WORLD_SEED });
+    const s = canon.gen.colosseum;
+    expect(s).toBeTruthy();
+    expect([s.x, s.z]).toEqual([FIXED_MOSSMARCH_COLOSSEUM.x, FIXED_MOSSMARCH_COLOSSEUM.z]);
+    expect(canon.gen.regionAt(s.x, s.z)?.name).toBe('Mossmarch');
+    // Legacy save without layoutVersion relocates to southeast Mossmarch instead of staying on starter island
+    const legacy = new Game({ seed: WORLD_SEED, save: { colosseum: { site: { x: 400, z: 400, h: 2 } } } });
+    expect([legacy.gen.colosseum.x, legacy.gen.colosseum.z]).toEqual([FIXED_MOSSMARCH_COLOSSEUM.x, FIXED_MOSSMARCH_COLOSSEUM.z]);
   }, 60000);
 
   it('sinks a floor sixty tiles below the rim, with ten terraces and a colonnade as tall again', () => {
@@ -109,5 +131,30 @@ describe('colosseum bouts', () => {
     g.tick(0.02);
     expect(g.colosseum.bout).toBe(null);
     expect(g.colosseum.losses).toBe(2);
+  }, 60000);
+
+  it('populates the pit with resident NPCs and lets the player challenge them directly', () => {
+    const g = new Game({ seed: 3 });
+    const s = g.gen.colosseum, p = g.player;
+    Object.assign(p, { x: s.x + 2.5, z: s.z - 8.5, y: s.floor, health: g.maxHealth });
+    for (let i = 0; i < 40; i++) g.tick(0.05);
+    const pitNpcs = g.villagers.list.filter((v) => v.place === COLOSSEUM_PLACE_KEY);
+    expect(pitNpcs.some((v) => v.role === 'colosseum_master')).toBe(true);
+    const challengers = pitNpcs.filter((v) => v.role === 'colosseum_challenger');
+    expect(challengers.length).toBeGreaterThanOrEqual(4);
+
+    const target = challengers[0];
+    expect(g.colosseum.challengeNpc(target)).toBe(true);
+    expect(g.villagers.list.some((v) => v.id === target.id)).toBe(false);
+    const fighters = g.colosseum.fighters();
+    expect(fighters).toHaveLength(1);
+    expect(fighters[0].shortName).toBe(target.name);
+
+    const coins = g.inv.coins;
+    g.mercenaries.struck(fighters[0], fighters[0].hp + 1);
+    expect(g.inv.coins).toBeGreaterThan(coins);
+    expect(g.colosseum.toJSON()).toMatchObject({ wins: 1, streak: 1, totalWins: 1 });
+    for (let i = 0; i < 40; i++) g.tick(0.05);
+    expect(g.villagers.list.some((v) => v.id === target.id)).toBe(true);
   }, 60000);
 });
