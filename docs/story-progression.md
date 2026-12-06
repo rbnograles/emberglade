@@ -134,16 +134,19 @@ Source files: [story.js](../src/game/story.js), [mythics.js](../src/game/mythics
 
 Act I replaces the old 3-day-only prologue with **12 continuous quest stages**. Each stage hooks directly into the parallel systems that unlock at that level band.
 
-### Part A — First Fires (Stages 1 to 3 · Lv 1 to 10)
+### Part A — First Fires and the Dewhaven Wards (Stages 1 to 6 · Lv 1 to 10)
 
 | Stage | Title | Story Objectives | Parallel Systems Active |
 | --- | --- | --- | --- |
 | **Stage 1** | First Light | Speak to Hesper; craft and place a campfire; live through one night without fainting | Field Guide; Guided Goals 1–5 (sticks, stones, stone axe, campfire) |
 | **Stage 2** | Fire, Roof, and Bed | Craft stone axe and pickaxe; build a shelter (4 walls, 1 door, 1 floor); sleep in a bed | Guided Goals 6–15 (copper smelting, workbench, farming, flask); **Chronicle (`J`) opens at Lv 3** |
-| **Stage 3** | The City of Beginning | Travel to the City of Beginning; speak to Elder Rowan, the Guildmaster, or a citizen; return to Hesper | **Skill Tree (`K`) opens at Lv 5**; **Guild Rank F** & Village Jobs; **Mercenaries bar opens at Lv 7** |
+| **Stage 3** | The Outer Wards | Restore Northwatch Totem and Eastbrook Totem in Dewhaven (2/5 and 3/5 with Hesper's house totem); repel **Dewhaven Raid I**; report to Hesper | Early combat, campfire safety, and ward exploration inside Dewhaven |
+| **Stage 4** | The Gathering Dusk | Restore Westvale Totem in Dewhaven (4/5); repel **Dewhaven Raid II**; report to Hesper | **Skill Tree (`K`) opens at Lv 5**; upgraded copper tools and weapons |
+| **Stage 5** | The Fifth Totem | Defeat **Duskmaw** (Lv 10, unique one-time Legendary — permanently removed from the game once defeated); restore Duskhollow Totem (5/5); report to Hesper | Completes Hesper's 5-totem ward over Dewhaven before leaving the starter region |
+| **Stage 6** | The City of Beginning | Travel to the City of Beginning; speak to Elder Rowan, the Guildmaster, or a citizen; return to Hesper | **Guild Rank F** & Village Jobs; **Mercenaries bar opens at Lv 7** |
 
 > [!NOTE]
-> At the end of Stage 3, Hesper no longer sends a low-level player straight to Mythical Seal Guardians. She awards 30 glade coins and opens the Adventurers' Guild and World Chronicles. She then assigns **The Twelve Trials** against 12 Legendary beasts first.
+> At the end of Stage 6, Hesper awards 30 glade coins and opens the Adventurers' Guild and World Chronicles. She then assigns **The Twelve Trials** against 12 Legendary beasts first.
 
 ### Part B — The Twelve Trials (Stages 4 to 12 · Lv 10 to 200)
 

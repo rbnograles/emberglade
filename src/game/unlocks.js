@@ -289,12 +289,12 @@ export const FEATURE_UNLOCKS = Object.freeze({
     id: 'world_story',
     name: 'World Chronicles',
     minLevel: FEATURE_UNLOCK_LEVELS.world_story,
-    unlockText: `Complete Act I Stage 3 or reach Level ${FEATURE_UNLOCK_LEVELS.world_story} to unlock World Chronicles.`,
+    unlockText: `Complete the City of Beginning report or reach Level ${FEATURE_UNLOCK_LEVELS.world_story} to unlock World Chronicles.`,
     toastText: "Hesper's World Chronicles are now open across the twelve countries!",
     unlocked: (game) => {
       if (!game) return false;
       if (game.arenaMode) return true;
-      return !!game.story?.done || (game.story?.day ?? 0) >= 3
+      return !!game.story?.done || (game.story?.day ?? 0) >= 6
         || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.world_story
         || (game.worldStory?.claimed?.size ?? 0) > 0
         || (game.worldStory?.liberated?.size ?? 0) > 0;

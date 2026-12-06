@@ -292,6 +292,11 @@ export function homesteadModels(m) {
     .box(2, 4, 2, 5, 15, 5, 0x506363).box(1, 8, 2, 6, 9, 5, 0x997446)
     .box(1, 15, 1, 6, 16, 6, 0xb69654)
     .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, 23, 4, 0xb3fff0));
+  add('dewhaven_totem', new Vox()
+    .box(0, 0, 0, 7, 1, 7, 0x5c6d6b).box(1, 2, 1, 6, 3, 6, 0x748a84)
+    .box(2, 4, 2, 5, 15, 5, 0x48585a).box(1, 8, 2, 6, 9, 5, 0x9c7b48)
+    .box(1, 15, 1, 6, 16, 6, 0xc29e56)
+    .box(2, 17, 2, 5, 21, 5, 0x58c4ba).box(3, 22, 3, 4, 23, 4, 0xffe49e));
   // A ridged roof and a full-storey stair in each of the three building materials.
   const families = [
     ['roof', 'stairs', [0x984d3e, 0xb5634f, 0xa85644], [oak, honey, edge]],

@@ -37,6 +37,7 @@ const RAW_OBJECTS = {
     },
   ])),
   ward_totem: { ...placed('Hesper’s ward totem', 0.46), pickR: 0.9 },
+  dewhaven_totem: { ...placed('Dewhaven ward totem', 0.46), pickR: 0.9 },
   camp_flag: { ...placed('Watcher flag', 0.3), pickR: 0.85 },
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { ...placed(carvingName(k), 0.22), item: carvingId(k) }])),
   rock_rime: { ...rock('Rimeglass seam', [['rimeglass', 2, 3]]), minPower: 2 },

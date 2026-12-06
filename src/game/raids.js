@@ -124,6 +124,9 @@ export class Raids {
     const cur = saved?.current;
     this.current = cur && typeof cur.targetName === 'string' && finite(cur.x, cur.z, cur.total, cur.timer, cur.duration)
       ? {
+          ...(typeof cur.storyRaidId === 'string' ? { storyRaidId: cur.storyRaidId } : {}),
+          ...(Number.isFinite(cur.minLv) ? { minLv: cur.minLv } : {}),
+          ...(Number.isFinite(cur.maxLv) ? { maxLv: cur.maxLv } : {}),
           targetName: cur.targetName,
           x: cur.x,
           z: cur.z,
@@ -314,6 +317,53 @@ export class Raids {
   }
 
   /**
+   * Starts a scripted story raid (such as the two Dewhaven ward totem raids) using the core raid system.
+   *
+   * How: Spawns `count` raiders around `(x, z)` clamped to `[minLv, maxLv]`, tags `this.current.storyRaidId`,
+   * and emits the standard `'raid'` event. On peaceful worlds (`rules.enemies <= 0`), marks the raid
+   * defended immediately so story progression never stalls.
+   * Why: Reuses raid HUD, banners, wave combat, and save/reload respawning without duplicating raid logic.
+   * Benefits:
+   * - Consistent player feedback for both periodic and story raids.
+   * - Safe retry on breach: failing a story raid never adds a world-crumble break and can be retriggered.
+   *
+   * @param {{ id: string, targetName: string, x: number, z: number, count: number, kinds: string[], minLv?: number, maxLv?: number }} plan
+   * @returns {object|null} Active raid state, or `null` if waived in peaceful mode.
+   */
+  startStoryRaid(plan) {
+    const g = this.game;
+    if (!plan || this.crumbled) return null;
+    if (g.rules.enemies <= 0) {
+      g.story?.onStoryRaidDefended?.(plan.id);
+      return null;
+    }
+    if (this.current?.storyRaidId === plan.id) return this.current;
+    if (this.current) {
+      for (const e of g.enemies.filter((x) => x.raid)) g.removeEnemy(e);
+      this.current = null;
+    }
+    const kinds = Array.isArray(plan.kinds) && plan.kinds.length ? plan.kinds : ['gloomling', 'spitter'];
+    const spawned = this.spawnWave(plan.x, plan.z, plan.count, kinds, plan.minLv, plan.maxLv);
+    this.current = {
+      storyRaidId: plan.id,
+      ...(Number.isFinite(plan.minLv) ? { minLv: plan.minLv } : {}),
+      ...(Number.isFinite(plan.maxLv) ? { maxLv: plan.maxLv } : {}),
+      targetName: plan.targetName,
+      x: plan.x,
+      z: plan.z,
+      total: spawned,
+      spawned,
+      timer: RAID_DURATION,
+      duration: RAID_DURATION,
+      kinds: [...kinds],
+    };
+    this.respawn = 0;
+    g.herald(`Raid on ${plan.targetName}! Repel ${spawned} raiders to secure the ward totem!`);
+    g.emit('raid', { state: 'start', raid: this.current, breaks: this.breaks, max: MAX_RAID_BREAKS });
+    return this.current;
+  }
+
+  /**
    * Spawns a wave of `count` raid creatures around `(tx, tz)` and marks each with `e.raid = true`.
    *
    * @param {number} tx - Target X coordinate.
@@ -322,10 +372,17 @@ export class Raids {
    * @param {string[]} kinds - Candidate creature kind IDs.
    * @returns {number} Actual number of creatures spawned.
    */
-  spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter']) {
+  spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter'], minLvOverride = null, maxLvOverride = null) {
     const g = this.game;
     const targetTile = g.gen.tile(Math.floor(tx), Math.floor(tz));
     const targetReg = regionOf(targetTile.water && targetTile.salt ? 'ocean' : targetTile.biome);
+    const pickLv = (kind, reg, i) => {
+      if (Number.isFinite(minLvOverride) && Number.isFinite(maxLvOverride)) {
+        return Math.max(1, Math.min(maxLvOverride, minLvOverride + (i % Math.max(1, maxLvOverride - minLvOverride + 1))));
+      }
+      const minLv = Math.max(reg.min, targetReg.min);
+      return Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+    };
     let spawned = 0;
     for (let i = 0; i < count; i++) {
       const kind = kinds[Math.floor(hash2(g.day + i, 17, g.seed) * kinds.length) % kinds.length];
@@ -340,9 +397,7 @@ export class Raids {
         e.raid = true;
         const tile = g.gen.tile(Math.floor(x), Math.floor(z));
         const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
-        const minLv = Math.max(reg.min, targetReg.min);
-        const lv = Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
-        scaleEnemyToLevel(e, lv);
+        scaleEnemyToLevel(e, pickLv(kind, reg, i));
         placed = true;
         spawned++;
         break;
@@ -355,9 +410,7 @@ export class Raids {
         e.raid = true;
         const tile = g.gen.tile(Math.floor(x), Math.floor(z));
         const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
-        const minLv = Math.max(reg.min, targetReg.min);
-        const lv = Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
-        scaleEnemyToLevel(e, lv);
+        scaleEnemyToLevel(e, pickLv(kind, reg, i));
         spawned++;
       }
     }
@@ -374,7 +427,7 @@ export class Raids {
     const g = this.game, cur = this.current;
     if (!cur) return;
     if (this.respawn > 0) {
-      this.spawnWave(cur.x, cur.z, this.respawn, cur.kinds ?? ['gloomling']);
+      this.spawnWave(cur.x, cur.z, this.respawn, cur.kinds ?? ['gloomling'], cur.minLv, cur.maxLv);
       this.respawn = 0;
     }
 
@@ -382,11 +435,13 @@ export class Raids {
     if (living.length === 0) {
       const coins = 10 + cur.total * 3;
       const xp = 25 + cur.total * 10;
+      const storyRaidId = cur.storyRaidId ?? null;
       g.give('coin', coins);
       g.gainXp(xp);
       g.toast(`Raid at ${cur.targetName} repelled! Earned ${coins} coins and ${xp} XP.`);
       g.emit('raid', { state: 'defended', raid: cur, coins, xp, breaks: this.breaks, max: MAX_RAID_BREAKS });
       this.current = null;
+      if (storyRaidId) g.story?.onStoryRaidDefended?.(storyRaidId);
       return;
     }
 
@@ -405,7 +460,11 @@ export class Raids {
     if (!cur) return;
     for (const e of g.enemies.filter((x) => x.raid)) g.removeEnemy(e);
     this.current = null;
-    g.toast(`The raiders broke through at ${cur.targetName}.`);
+    if (cur.storyRaidId) {
+      g.toast(`The raiders broke through at ${cur.targetName}. Touch the totem again to rally and repel the raid.`);
+    } else {
+      g.toast(`The raiders broke through at ${cur.targetName}.`);
+    }
     g.emit('raid', { state: 'breached', raid: cur, reason, breaks: this.breaks, max: MAX_RAID_BREAKS });
   }
 

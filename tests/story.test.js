@@ -5,7 +5,7 @@ import { LCELL } from '../src/world/landmarks.js';
 import { Game } from '../src/game/game.js';
 import { BLOCK } from '../src/world/columns.js';
 import { HESPER_ID } from '../src/game/villagers.js';
-import { ACT_I } from '../src/game/story.js';
+import { ACT_I, CITY_STAGE, TRIALS_START } from '../src/game/story.js';
 import { questMark } from '../src/render/characters.js';
 import { slotInfo } from '../src/game/save.js';
 
@@ -220,7 +220,7 @@ describe("Hesper's prologue", () => {
     expect(said[0]).toMatch(/slept by my fire/);
     expect(s.step).toBe(1);
     expect(s.progress).toEqual({});
-    expect(s.hudLine()).toMatchObject({ who: 'Act I · Stage 1/12' });
+    expect(s.hudLine()).toMatchObject({ who: `Act I · Stage 1/${ACT_I.length}` });
     g.record('place:campfire');
     expect(s.step).toBe(2);
     expect(s.current.night).toBe(true);
@@ -243,11 +243,11 @@ describe("Hesper's prologue", () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 2 });
     s.complete();
-    expect(s.current.need).toEqual({ reach: 1 });
+    expect(s.current.need).toEqual({ 'totem:totem_1': 1 });
     expect(s.fresh).toBe(true);
   });
 
-  it('goes through day 2, and opens day 3 on waking from the bed', () => {
+  it('goes through day 2, and opens the Dewhaven Outer Wards stage on waking from the bed', () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 0 });
     for (const key of ['craft:stone_axe', 'craft:stone_pickaxe', 'place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:floor']) g.record(key);
@@ -255,15 +255,17 @@ describe("Hesper's prologue", () => {
     g.time = 0.6;
     expect(g.sleep()).toBe(true);
     expect(s.day).toBe(2);
-    expect(s.current.need).toEqual({ reach: 1 });
-    expect(s.village).not.toBe(null);
+    expect(s.current.need).toEqual({ 'totem:totem_1': 1 });
+    expect(s.activeTotemTarget()?.id).toBe('totem_1');
   });
 
-  it('sends the player to the City of Beginning and back, and pays once at the end', () => {
-    const g = storyGame(), s = g.story, c = g.gen.camp;
-    Object.assign(s, { met: true, day: 1, step: 2 });
-    g.time = 0.6;
-    g.sleep();
+  it('sends the player to the City of Beginning after the 5 Dewhaven totems and pays once at the end', () => {
+    const g = storyGame(), s = g.story;
+    Object.assign(s, { met: true, day: CITY_STAGE - 1, step: ACT_I[CITY_STAGE - 1].steps.length - 1, dewhavenBossSlain: true });
+    s.totemsLit = ['totem_1', 'totem_2', 'totem_3', 'totem_4'];
+    s.dewhavenRaidsWon = ['dewhaven_1', 'dewhaven_2'];
+    s.talkedTo(hesper);
+    expect(s.day).toBe(CITY_STAGE);
     const v = s.village;
     expect(v.key).toBe(g.gen.beginningCity.key);
     expect(v.name).toBe('City of Beginning');
@@ -284,7 +286,7 @@ describe("Hesper's prologue", () => {
     expect(g.progress.level * 1e6 + g.progress.xp).toBeGreaterThan(before);
     s.talkedTo(hesper);
     expect(g.inv.count('coin')).toBe(coins + 30);
-    expect(s.hudLine().who).toBe('Act I · Stage 4/12');
+    expect(s.hudLine().who).toBe(`Act I · Stage ${TRIALS_START + 1}/${ACT_I.length}`);
     expect(s.mark()).toBe('');
   });
 

@@ -1975,6 +1975,27 @@ export class BigMap {
         revealLabel: true,
       });
     }
+    // 4 outlying Dewhaven ward totems (shown once Hesper is met during Dewhaven stages or once lit)
+    const activeTotemId = g.story?.activeTotemTarget?.()?.id ?? null;
+    for (const t of g.gen?.dewhavenTotems ?? []) {
+      const lit = g.story?.totemsLit?.includes(t.id);
+      const active = activeTotemId === t.id;
+      if (!lit && !active && (g.story?.day ?? 0) < 2) continue;
+      if (lit) {
+        this.marker(t.x + 0.5, t.z + 0.5, '#78e8d8', `✦ ${t.name} ✓`, true, false, {
+          category: 'Dewhaven Ward',
+          detail: 'Restored ward totem protecting Dewhaven.',
+          revealLabel: true,
+        });
+      } else if (active) {
+        const guarded = t.boss && !g.story?.dewhavenBossSlain;
+        this.marker(t.x + 0.5, t.z + 0.5, guarded ? '#d96bff' : '#ffd24a', guarded ? `⚔ ${t.name} (Duskmaw)` : `◈ ${t.name}`, true, true, {
+          category: 'Dewhaven Ward',
+          detail: guarded ? 'Duskmaw guards the fifth ward totem. Defeat it to restore the ward.' : 'Cold Dewhaven ward totem. Restore it for Hesper.',
+          revealLabel: true,
+        });
+      }
+    }
     const begin = g.gen?.beginningCity;
     if (begin && isSpotExplored(g, begin.x, begin.z, this.showFog)) {
       this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true, {

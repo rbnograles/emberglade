@@ -227,7 +227,25 @@ export function buildQuestDetail(game, key) {
 
       let mapAction = mapToCamp;
       const facts = [];
-      if ((step?.need?.reach || step?.need?.['talk:village']) && story.village) {
+      const activeTotem = story.activeTotemTarget?.();
+      if (activeTotem) {
+        const tx = activeTotem.x + 0.5, tz = activeTotem.z + 0.5;
+        const dist = distanceText(p, tx, tz);
+        facts.push(['Dewhaven Totems', `${story.totemsLitCount()} / 5 (1 at Hesper's house)`]);
+        facts.push(['Target Ward', `${activeTotem.name} · ${dist.text}`]);
+        mapAction = {
+          label: `Show ${activeTotem.name} on Map`,
+          run: () => game.emit('survey', {
+            name: activeTotem.name,
+            x: tx,
+            z: tz,
+            distance: dist.distance,
+            way: dist.way,
+            note: tale.what,
+            color: activeTotem.boss && !story.dewhavenBossSlain ? '#d96bff' : '#78e8d8',
+          }),
+        };
+      } else if ((step?.need?.reach || step?.need?.['talk:village']) && story.village) {
         const v = story.village;
         const dist = distanceText(p, v.x, v.z);
         facts.push(['Destination', `${v.name} · ${dist.text}`]);
@@ -248,7 +266,7 @@ export function buildQuestDetail(game, key) {
         tip: tip ? touchWords(tip) : undefined,
         checklist,
         facts,
-        reward: story.day < 3 ? `City report · ${END_COINS} coins · World Chronicles` : 'Complete Act I to reveal the Twelve Seals.',
+        reward: story.day < 6 ? `Dewhaven ward & City report · ${END_COINS} coins · World Chronicles` : 'Complete Act I to reveal the Twelve Seals.',
         mapAction,
       };
     }
