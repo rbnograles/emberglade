@@ -14,6 +14,7 @@ import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 import { CUBE, cubeLevel, surfaces, ceilingAbove } from './columns.js';
+import { MATERIALS, LEGACY_FLOOR_BLOCKS } from './blocks.js';
 import { seatLevel } from './worldstate.js';
 import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
 import { buildRegionMap, cellX, cellZ, RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from './region-map.js';
@@ -79,6 +80,18 @@ const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
 
 // Deterministic description of every tile: height, water, biome and natural object.
+// The block a planned ground floor becomes: its own material indoors (a roof or a storey over it),
+// and brown earth out in the open.
+function groundBlock(cell) {
+  const id = cell?.floor;
+  if (!id) return null;
+  const covered = !!cell.roof || Object.values(cell.up ?? {}).some((u) => u && (u.obj || u.floor || u.roof));
+  if (!covered) return 'earth';
+  if (id === 'stone_floor' || id === 'paving') return 'stone_bricks';
+  const block = LEGACY_FLOOR_BLOCKS[id] ?? id;
+  return MATERIALS[block] && !MATERIALS[block].slab ? block : 'stone_bricks';
+}
+
 export class Worldgen {
   // type: an id from WORLD_TYPES, the broad shape of the world (how much sea, how mountainous, ...)
   constructor(seed, type) {
@@ -307,6 +320,10 @@ export class Worldgen {
     if (t) return t;
     t = this.build(x, z, true);
     if (this._inLookup) return t;
+    if (t.planned !== undefined) {
+      this.settledOf.set(t, t.planned); // worked out already, to choose its top block
+      delete t.planned;
+    }
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(k, t);
     return t;
@@ -415,6 +432,13 @@ export class Worldgen {
     // Planned landings and terraces already have elevations matched to their built stair pieces.
     else if (!st && !camp && !cal) t.h = cubeLevel(t.h);
     if (t.slabs) t.slabs = t.slabs.map(([lo, hi]) => [cubeLevel(lo), Math.max(cubeLevel(lo) + CUBE, cubeLevel(hi))]);
+    // Built ground is made of blocks, not floors laid on it: the top block of a floored tile is the
+    // floor's own material under a roof or a storey, and brown earth in the open, as a road is.
+    if (landmarks && !t.water && !t.lava && !t.slabs) {
+      if (t.settled) t.planned = this.settledCell(x, z);
+      const paved = t.settled ? groundBlock(t.planned) : t.road ? (this.roads.at(x, z)?.causeway ? 'cobblestone' : 'earth') : null;
+      if (paved) t.put = [[t.h - CUBE, t.h, paved]];
+    }
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -984,7 +1008,10 @@ export class Worldgen {
     return s;
   }
 
-  floorAt(x, z) { return this.settledAt(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
+  // Nothing is laid on the ground any more: a planned floor is the tile's top block (see build).
+  floorAt() { return null; }
+  // The floor a plan has on the ground here, for the world map's picture of a town's streets.
+  plannedFloorAt(x, z) { return this.settledAt(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
   // What a settlement built on a storey above the ground here ({ obj, floor, roof }), or null.
   upperAt(x, z, level) { return this.settledAt(x, z)?.up?.[level] ?? null; }
   roofAt(x, z) { return this.settledAt(x, z)?.roof ?? null; }

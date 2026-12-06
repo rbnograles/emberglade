@@ -511,6 +511,67 @@ scene.add(marker);
 const blockMarker = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
 blockMarker.visible = false;
 scene.add(blockMarker);
+// The cracks on a block or piece being broken: ten stages, each a 16x16 picture, darker and wider
+// as the blows add up (as in Minecraft). The sides repeat the picture once per block of height.
+const CRACK_STAGES = 10;
+const crackTextures = (() => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // the crack lines: random walks out from near the middle, grown a little more at every stage
+  const walks = [];
+  for (let i = 0; i < 9; i++) {
+    let x = 6 + Math.floor(rnd() * 4), y = 6 + Math.floor(rnd() * 4);
+    const path = [];
+    for (let k = 0; k < 14; k++) {
+      path.push([x, y]);
+      x = Math.max(0, Math.min(15, x + Math.round(rnd() * 2 - 1)));
+      y = Math.max(0, Math.min(15, y + Math.round(rnd() * 2 - 1)));
+    }
+    walks.push(path);
+  }
+  const out = [];
+  for (let s = 0; s < CRACK_STAGES; s++) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d');
+    const reach = 2 + Math.round((s + 1) * 1.2), lines = Math.min(walks.length, 2 + s);
+    g.fillStyle = `rgba(20,16,12,${0.55 + s * 0.04})`;
+    for (let i = 0; i < lines; i++) for (const [x, y] of walks[i].slice(0, reach)) g.fillRect(x, y, 1, 1);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    out.push(tex);
+  }
+  return out;
+})();
+const crackMarker = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({
+  map: crackTextures[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+}));
+crackMarker.visible = false;
+crackMarker.renderOrder = 2;
+scene.add(crackMarker);
+const crackUv = crackMarker.geometry.attributes.uv.array.slice();
+let crackHeight = 1;
+// Shows the cracks over the box from (x0, y0, z0) to (x1, y1, z1) at progress f (0..1); f null hides them.
+function showCracks(f, x0, y0, z0, x1, y1, z1) {
+  crackMarker.visible = f != null && f > 0;
+  if (!crackMarker.visible) return;
+  crackMarker.material.map = crackTextures[Math.min(CRACK_STAGES - 1, Math.floor(f * CRACK_STAGES))];
+  crackMarker.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  crackMarker.scale.set(x1 - x0 + 0.01, y1 - y0 + 0.01, z1 - z0 + 0.01);
+  const h = Math.max(1, Math.round(y1 - y0));
+  if (h !== crackHeight) {
+    // the four sides (faces 0, 1, 4 and 5 of the box) repeat the picture once per block of height
+    const uv = crackMarker.geometry.attributes.uv;
+    for (let i = 0; i < 24; i++) {
+      const face = i >> 2, side = face !== 2 && face !== 3;
+      uv.array[i * 2 + 1] = side ? crackUv[i * 2 + 1] * h : crackUv[i * 2 + 1];
+    }
+    uv.needsUpdate = true;
+    crackHeight = h;
+  }
+}
 // White voxel-edge outline hugging whichever creature, animal, keeper, fish, or mount is hovered.
 const creatureMarker = createHoverMarker();
 scene.add(creatureMarker);
@@ -1644,7 +1705,7 @@ addEventListener('mouseup', (e) => {
   if (e.button === 0) lmb = false;
   if (!drag || e.button !== drag.button) return;
   if (drag.guard) game.katana.setGuard(false);
-  const wasClick = !drag.moved && drag.button === 2 && !drag.guard;
+  const wasClick = !drag.moved && drag.button === 2 && !drag.guard && !drag.placed;
   const stanceClick = !drag.moved && drag.button === 1;
   drag = null;
   if (stanceClick && !paused && !panels.open) changeKatanaStance();
@@ -1679,7 +1740,7 @@ function secondaryAction() {
     placeNote = 1.5;
     game.toast(problem);
   }
-  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? null);
+  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? target?.lay ?? null);
   hud.refresh();
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1737,6 +1798,7 @@ function objectUseVerb(obj) {
   if (obj.t === 'dungeon_stairs_up') return 'Ascend';
   if (obj.t === 'dungeon_exit') return 'Exit to surface';
   if (obj.t === 'dungeon_waystone') return 'Waystone checkpoints';
+  if (obj.raised) return 'Take flag';
   if (obj.t === 'fortress_banner') return 'Claim war banner';
   if (obj.t === 'ward_totem') return 'Inspect ward';
   if (obj.t === 'camp_flag') return 'Take flag';
@@ -2125,7 +2187,8 @@ function pickTarget() {
   // the tile under it is the one meant, however the camera is tilted. Storeys count up from what
   // is underfoot, which may be the top of an arch rather than the ground beneath it.
   const level = game.buildLevel;
-  if (typeof level === 'number' && level > 0) {
+  // a block of earth or stone is laid against whatever face the cursor is on, at any height
+  if (typeof level === 'number' && level > 0 && !ITEMS[game.held?.id]?.lay) {
     const ray = raycaster.ray, planeY = game.underfoot + level * STOREY + 0.05;
     if (Math.abs(ray.direction.y) < 1e-4) return null;
     const t = (planeY - ray.origin.y) / ray.direction.y;
@@ -2184,13 +2247,24 @@ function pickTarget() {
       ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK,
     };
   }
+  // On a solid built piece (a wall, a log, a block of a house) with a block in hand: the empty
+  // block just outside the face the cursor touches, so blocks go against walls and on top of them.
+  let lay = null;
+  if (!block && ITEMS[game.held?.id]?.lay && hit.object.material === chunks.objectMat) {
+    const obj = storey ? game.world.getAt(best[0], best[1], storey) : game.world.get(best[0], best[1]);
+    if (obj && OBJECTS[obj.t]?.block) {
+      const n = hit.face.normal, e = 0.01, size = blockHeight(game.held?.id);
+      const base = n.y > 0.5 ? pt.y : n.y < -0.5 ? pt.y - size : Math.floor((pt.y + e) / size) * size;
+      lay = { ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK };
+    }
+  }
   if (storey) {
     // a storey overhead is only in reach when the arm gets up to it, as with rock overhead
     const [x, z] = best, base = game.gen.tile(x, z).h + storey * STOREY;
     const reach = game.inReach(x, z) && game.blockInReach(x, z, base, base + STOREY);
-    return { x, z, reach, px: pt.x, pz: pt.z, block, level: storey };
+    return { x, z, reach, px: pt.x, pz: pt.z, block, lay, level: storey };
   }
-  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block };
+  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block, lay };
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
@@ -2956,6 +3030,7 @@ setWorldHover(({ x, y, hasPointer }) => {
 
 let last = performance.now();
 let placeRepeat = 0;
+const PLACE_HOLD = 0.25, PLACE_EVERY = 0.2; // seconds: hold before the right button repeats, and between repeats
 let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
 let bowCharge = 0; // seconds a bow has been drawn this hold
 let bowWasAiming = false; // was the strike held last frame, so a release can loose the arrow
@@ -3691,10 +3766,12 @@ function step(dt, realDt = dt) {
     marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : game.baseAt(target.x, target.z)) + 0.04, target.z + 0.5);
   }
   // the block outline: where a laid block would go, or the piece a swing would take
-  const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
+  const layHeld = !!ITEMS[game.held?.id]?.lay;
+  const aimed = layHeld ? target?.block ?? target?.lay : target?.block, laying = !!aimed && layHeld;
   const torching = !!aimed && game.held?.id === 'torch' && game.torchSpot(aimed);
   const digging = !!aimed && !laying && !torching && game.minesGround(aimed);
   blockMarker.visible = !hideTileBox && (laying || digging || !!torching);
+  let cracked = null; // [progress, x0, y0, z0, x1, y1, z1] of what is being broken
   if (torching) {
     // where the torch would stand or hang
     blockMarker.position.set(torching.x + 0.5, torching.y + 0.75, torching.z + 0.5);
@@ -3708,6 +3785,7 @@ function step(dt, realDt = dt) {
     blockMarker.scale.set(1.02, y1 - y0 + 0.02, 1.02);
     blockMarker.material.color.setHex(ok ? 0xffffff : 0xff6a5a);
     marker.visible = false; // the box says it all
+    if (digging) cracked = [game.breakProgress(aimed), aimed.x, y0, aimed.z, aimed.x + 1, y1, aimed.z + 1];
   } else if (target) {
     // what a swing would take there: a castle wall or window, a door, a floor, a roof piece, a rock,
     // on whichever storey is aimed at. A tree keeps the frame on the ground: its box would fill the view.
@@ -3719,8 +3797,10 @@ function step(dt, realDt = dt) {
       blockMarker.material.color.setHex(target.reach ? 0xffffff : 0xff6a5a);
       blockMarker.visible = true;
       marker.visible = false;
+      if (piece.kind === 'object') cracked = [game.breakProgress(null, target.x, target.z, target.level ?? game.levelAt(target.x, target.z) ?? 0), ...min, ...max];
     }
   }
+  showCracks(...(cracked ?? [null]));
   updateGhost();
   swingCooldown -= dt;
   // holding the Place button keeps building as you walk: floors and walls go down in a row
@@ -3729,6 +3809,20 @@ function step(dt, realDt = dt) {
   if (controllers.state.place && placeRepeat <= 0 && holdingBuildable() && !panels.open && !bigmap.open) {
     placeRepeat = 0.22;
     if (target && game.canPlace(target.x, target.z)) secondaryAction();
+  }
+  // Holding the right button with blocks or pieces in hand keeps placing, as in Minecraft: the
+  // first goes down after a short hold, then one every PLACE_EVERY s wherever the cursor points.
+  if (drag?.button === 2 && !drag.guard && !paused && !panels.open && !bigmap.open && (layHeld || holdingBuildable())) {
+    const looking = drag.moved && document.pointerLockElement !== canvas; // a drag that turns the view is not a hold
+    drag.held = (drag.held ?? 0) + dt;
+    if (!looking && drag.held >= PLACE_HOLD && placeRepeat <= 0) {
+      placeRepeat = PLACE_EVERY;
+      const spot = layHeld ? target?.block ?? target?.lay : null;
+      if (layHeld ? spot && !game.placeBlockProblem(spot) : target && game.canPlace(target.x, target.z)) {
+        secondaryAction();
+        drag.placed = true;
+      }
+    }
   }
   // A sword art holds the hands for about a second (game.actives.blade). A tap made then is not lost:
   // it is kept, and swings the moment the art lets go, if it came within the art's last USE_BUFFER s.

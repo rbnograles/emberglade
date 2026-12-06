@@ -9,8 +9,8 @@ import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 import { BUILDING_BLOCKS } from '../world/blocks.js';
 
 export const ITEMS = {
-  camp_flag: { name: 'Watcher flag', questItem: true, hint: 'A pennant from Hesper’s camp.' },
-  fortress_banner: { name: 'Fortress war banner', questItem: true, hint: 'A standard taken from a liberated fortress.' },
+  camp_flag: { name: 'Watcher flag', questItem: true, place: 'camp_flag', hint: 'A pennant from Hesper’s camp. RMB: plant it. F: take it back' },
+  fortress_banner: { name: 'Fortress war banner', questItem: true, place: 'fortress_banner', hint: 'A standard taken from a liberated fortress. RMB: plant it. F: take it back' },
   ...Object.fromEntries(Object.entries(BUILDING_BLOCKS).map(([id, { name }]) => [
     id, { name, lay: true, buildingBlock: true, hint: 'RMB: place against a block face' },
   ])),

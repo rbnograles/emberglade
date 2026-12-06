@@ -4,7 +4,7 @@ import { isOpaqueMaterial } from './materials.js';
 
 export const TOP_LEVEL = 18; // ground plus eighteen upper storeys: enough for a castle's tallest tower
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
-export const STOREY = 1.5; // height of one storey, the same as a wall
+export const STOREY = 2; // height of one storey: two whole blocks, the same as a wall
 
 // A level is a storey (a whole number from 0, counted up from the tile's surface) or a seat: any
 // other floor that can be stood on, such as the floor of a dug hollow or the top of rock over open

@@ -161,7 +161,7 @@ export function sampleChunk(gen, level, cx, cz) {
       // Render 5× Star Velaris, City of Beginning, and 3× shaped cities/castles/fortresses with crisp stone/roof silhouettes on the map
       if (!detailed && t.settled) {
         if (perTile) {
-          const roof = gen.roofAt?.(tx, tz), floor = roof ? null : gen.floorAt?.(tx, tz);
+          const roof = gen.roofAt?.(tx, tz), floor = roof ? null : (gen.plannedFloorAt ?? gen.floorAt)?.call(gen, tx, tz);
           if (roof) c = roofTint(roof);
           else if (floor) c = floorTint(floor);
         } else if (level >= -3) {

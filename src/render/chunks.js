@@ -50,7 +50,7 @@ const FILLS_TILE = new Set([
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
-const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : STOREY);
+const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : obj.t === 'fieldstone_wall' ? 1 : STOREY);
 const FLOOR_COVER = 0.07;
 // the lantern on a hoist beam hangs most of a tile out from its wall, the way the piece faces
 const hoistLight = (obj, px, pz) => {

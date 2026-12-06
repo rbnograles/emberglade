@@ -87,6 +87,7 @@ export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
 const GEN_VERSION = 11; // expanded camp clearing around the ward plaza
 export const REACH = 3.5;
+const BREAK_FORGET = 1.2; // seconds without a blow before a half-broken block or piece mends
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
 export const MOST_TURNED_ASIDE = 0.8; // the most of a blow armour, the guard pool and guard buffs turn aside together
@@ -728,7 +729,8 @@ export class Game {
       this.inv.slots[i] = left ? { id: s.id, n: left } : null;
     });
     this.damage = new Map();
-    this.mining = null; // the piece of ground being worked on, and with what: { key, left: blows still needed }
+    this.mining = null; // the piece of ground being worked on, and with what: { key, left: blows still needed, total, idle }
+    this.striking = null; // the built piece or thing last struck and not yet broken: { key, idle }
     this.wildlife = new Wildlife(this, this.relocated ? [] : save?.livestock);
     this.villagers = new Villagers(this);
     this.zones = new ZoneTracker(this);
@@ -4280,9 +4282,10 @@ export class Game {
 
   // Why the aimed piece cannot be mined, in words for the player; null when it can.
   mineProblem(block) {
-    if (this.gen.campAt(block.x, block.z)) return "Leave Hesper's camp be: the ground is hers";
     if (this.gen.twelveAt(block.x, block.z)) return 'This is the ground of a seal: it will not be dug';
     const { x, z } = block, [y0, y1] = this.pieceAt(block), t = this.gen.tile(x, z);
+    // in Hesper's camp only what the player laid there can be taken up again
+    if (this.gen.campAt(x, z) && y0 < (t.h0 ?? t.h) - 1e-6) return "Leave Hesper's camp be: the ground is hers";
     if (!this.blockInReach(x, z, y0, y1)) return 'Too far away: step closer';
     if (y1 <= BEDROCK) return 'This rock will not break';
     if (t.lava || t.ice) return 'The ground here cannot be worked';
@@ -4471,6 +4474,37 @@ export class Game {
     return items.every(([id, n]) => sim.add(id, n) === 0);
   }
 
+  // As in Minecraft, breaking only adds up while you keep at it: turning to another piece, or
+  // stopping for BREAK_FORGET s, lets the cracks close again.
+  struck(key) {
+    if (this.striking && this.striking.key !== key) this.damage.delete(this.striking.key);
+    this.striking = { key, idle: 0 };
+  }
+
+  forgetBreaking(dt) {
+    if (this.mining && (this.mining.idle = (this.mining.idle ?? 0) + dt) > BREAK_FORGET) this.mining = null;
+    if (this.striking && (this.striking.idle += dt) > BREAK_FORGET) {
+      this.damage.delete(this.striking.key);
+      this.striking = null;
+    }
+  }
+
+  // How far the aimed piece of ground, or the thing on a tile's storey, has been broken: 0..1,
+  // or null when no blow has landed on it. The cracks drawn on it follow this.
+  breakProgress(block, tx, tz, level = 0) {
+    if (block) {
+      const m = this.mining;
+      if (!m?.total) return null;
+      const lo = Math.max(this.pieceAt(block)[0], BEDROCK);
+      return m.key.startsWith(block.x + ',' + block.z + ',' + lo + ',') ? 1 - m.left / m.total : null;
+    }
+    if (typeof level !== 'number') return null;
+    const hp = this.damage.get(tx + ',' + tz + (level ? ',' + level : ''));
+    const obj = hp === undefined ? null : this.world.getAt(tx, tz, level);
+    const max = obj ? OBJECTS[obj.t]?.hp ?? 1 : 0;
+    return max ? Math.max(0, Math.min(1, 1 - hp / max)) : null;
+  }
+
   // One blow at the aimed piece. Returns true when it breaks. Whatever is in the hand will do;
   // the right tool takes fewer blows.
   mineBlock(block) {
@@ -4483,8 +4517,10 @@ export class Game {
     const key = x + ',' + z + ',' + lo + ',' + (this.held?.id ?? '') + ',' + mineBonus;
     if (this.mining?.key !== key) {
       const hits = Math.max(...blocks.map(([, m]) => hitsFor(m, def)));
-      this.mining = { key, left: Math.max(1, hits - mineBonus) };
+      const total = Math.max(1, hits - mineBonus);
+      this.mining = { key, left: total, total };
     }
+    this.mining.idle = 0;
     this.mining.left--;
     const done = this.mining.left <= 0, hardest = blocks[blocks.length - 1][1];
     this.emit('swing', { x, z });
@@ -4646,7 +4682,6 @@ export class Game {
     if (!PLACEABLE[this.held?.id]) return null;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
     const top = y + blockHeight(this.held.id);
-    if (this.gen.campAt(x, z)) return "Leave Hesper's camp be: the ground is hers";
     if (this.gen.twelveAt(x, z)) return 'This is the ground of a seal: nothing is built on it';
     if (!this.blockInReach(x, z, y, top)) return 'Too far away: step closer';
     if (top > BUILD_TOP) return 'That is as high as the ground can be built';
@@ -4841,6 +4876,7 @@ export class Game {
     this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
     if (hp > 0) {
       this.damage.set(key, hp);
+      this.struck(key);
       return;
     }
     this.damage.delete(key);
@@ -4955,7 +4991,7 @@ export class Game {
       if (hp <= 0 && od.item && this.noRoomFor([[od.item, 1]])) return;
       this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, level });
       this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
-      if (hp > 0) return void this.damage.set(key, hp);
+      if (hp > 0) return void (this.damage.set(key, hp), this.struck(key));
       this.damage.delete(key);
       const bed = this.player.bed;
       if (obj.t === 'bed' && bed && bed.x === tx && bed.z === tz && (bed.l ?? 0) === level) this.player.bed = null;
@@ -5257,6 +5293,7 @@ export class Game {
     } else if (this.turns(kind)) placed.rotation = this.placeRotation(kind, facing);
     if (kind === 'chest' || kind === 'cabinet') placed.items = Array(CHEST_SLOTS).fill(null);
     if (kind === 'flower') placed.v = (Math.random() * 4) | 0;
+    if (kind === 'camp_flag' || kind === 'fortress_banner') placed.raised = true; // the player's own: F takes it back
     if (kind === 'bed') this.player.bed = level ? { x: tx, z: tz, l: level } : { x: tx, z: tz };
     return placed;
   }
@@ -5546,6 +5583,18 @@ export class Game {
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (obj.t === 'seal_stone') return this.twelve.useStone(obj.guardian);
     if (obj.t === 'arena_gong') return this.colosseum.strike();
+    if (obj.raised) {
+      // a flag the player planted comes back to the pack
+      if (!this.inReach(tx, tz)) return false;
+      if (this.inv.add(obj.t, 1)) {
+        this.toast('Inventory full. Make room to take the flag.');
+        return false;
+      }
+      this.world.removeAt(tx, tz, level);
+      this.toast(`+1 ${ITEMS[obj.t].name}`);
+      this.emit('inv');
+      return true;
+    }
     if (obj.t === 'ward_totem' || obj.t === 'camp_flag' || obj.t === 'fortress_banner') {
       if (!this.inReach(tx, tz)) return false;
       if (obj.t === 'ward_totem') {
@@ -8755,6 +8804,7 @@ export class Game {
   tick(dt, sprinting = false) {
     if (this.gameOver) return;
     this.tickFlows(dt);
+    this.forgetBreaking(dt);
     const trialHealth = this.player.health;
     this.keepInWorld(dt);
     if (this.soarDropImmunity > 0) this.soarDropImmunity = Math.max(0, this.soarDropImmunity - dt);
