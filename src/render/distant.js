@@ -51,10 +51,10 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
       addPlaced(obj, x, y, z, 0);
       continue;
     }
-    // grown things look as they do close up: exact scale 1 for Minecraft block-grid structures (see Chunks.buildObjects)
+    // grown things look as they do close up: the same variant, turn and size (see Chunks.buildObjects)
     const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
-    const blockAligned = obj.t.startsWith('tree_') || obj.t.startsWith('rock_') || obj.t === 'boulder' || obj.t === 'cave_spire';
-    add(models.has(alt) ? alt : obj.t, px, y, pz, (hash2(x, z, 91) * 4) | 0, blockAligned ? 1 : 0.9 + hash2(x, z, 92) * 0.2);
+    const tall = obj.t.startsWith('tree_');
+    add(models.has(alt) ? alt : obj.t, px, y, pz, (hash2(x, z, 91) * 4) | 0, tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3);
   }
 };
 

@@ -394,14 +394,8 @@ const OBJECT_MATERIAL_OVERRIDES = Object.freeze({
 });
 
 /**
- * Exact Minecraft pixel-grid dimensions for world blocks, natural formations, flora, and utility pieces.
- *
- * How: Every entry uses `pxSize(w, h, d)` where `16 px = 1.0` world block.
- * Why: Keeps rendered models, collision sizing, and test assertions aligned to exact Minecraft proportions.
- * Benefits: Guarantees `workbench` is 16×16×16 (`1×1×1`), `chest` is 14×14×14 (`0.875`), `bed` is
- * 16×9×16 (`0.5625` tall), `campfire` is 16×7×16 (`0.4375` tall), `fence` post is 4×16×4 (`0.25×1×0.25`),
- * `torch` is 2×10×2 (`0.125×0.625×0.125`), `lantern` is 6×9×6 (`0.375×0.5625×0.375`), ore rocks are
- * 16×16×16 full cubes, and trees have 16×16 (`1×1`) log trunks.
+ * Reference dimensions on the material grid, where 16 px equals 1 world block.
+ * Natural resources use their original Emberglade meshes with independent bounds.
  */
 export const MC_DIMENSIONS = Object.freeze({
   // Full 1x1x1 blocks (16x16x16 px)

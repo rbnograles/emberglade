@@ -489,18 +489,17 @@ export class Chunks {
         if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
       }
     };
-    // What the world grew: Minecraft block-grid structures (trees, cubic ores, boulders, spires)
-    // stay at exact scale 1 so trunks and ore blocks align 1:1 with the tile grid; small flora keeps gentle variation.
+    // What the world grew: a stable random turn, size and (if small) nudge. Glowcaps give light.
     const natural = (obj, x, z, y) => {
       const px = x + 0.5, pz = z + 0.5;
       const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
       const j = small ? 0.25 : 0;
-      const blockAligned = obj.t.startsWith('tree_') || obj.t.startsWith('rock_') || obj.t === 'boulder' || obj.t === 'cave_spire';
+      const tall = obj.t.startsWith('tree_');
       const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
       const placed = {
         m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
         x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
-        rot: (hash2(x, z, 91) * 4) | 0, scale: blockAligned ? 1 : 0.9 + hash2(x, z, 92) * 0.2,
+        rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
         ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
       };
       list.push(placed);
