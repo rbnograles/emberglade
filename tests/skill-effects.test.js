@@ -151,6 +151,42 @@ describe('soft effect sprites', () => {
     expect(fx.puffs.includes(first)).toBe(false);
     expect(fx.fx).toHaveLength(0); // the passing effects' cap is left alone
   });
+
+  it('adds a crisp sword sheet and a Foundry rune without changing the comfort setting', () => {
+    const fx = new SkillFx(new THREE.Scene(), stub());
+    fx.reduceFlash = true;
+    const cast = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, dx: 1, dz: 0, r: 0 };
+    fx.event('skill', { ...cast, id: 'titan_breaker', kind: 'strike', look: 'titan_breaker' });
+    fx.event('skill', { ...cast, id: 'fireball', kind: 'bolt', look: 'fire' });
+    const [slash, rune] = fx.puffs.filter((puff) => puff.sheet?.pixel);
+    expect(slash.m.name).toBe('pixel-swing');
+    expect(rune.m.name).toBe('fire-cast');
+    expect(slash.map.magFilter).toBe(THREE.NearestFilter);
+    expect(rune.mat.blending).toBe(THREE.NormalBlending);
+    expect(rune.opacity).toBeLessThan(0.6);
+  });
+
+  it('starts ranged impact sheets at the projectile contact point', () => {
+    const fx = new SkillFx(new THREE.Scene(), stub());
+    fx.event('magicimpact', { id: 'fireball', look: 'fire', x: 3, y: 1, z: 4 });
+    fx.event('magicimpact', { id: 'piercing_shot', look: 'arrow', x: 6, y: 2, z: 8 });
+    const impacts = fx.puffs.filter((puff) => puff.sheet?.pixel);
+    expect(impacts.map(({ m, x, y, z }) => [m.name, x, y, z])).toEqual([
+      ['fireball-impact', 3, 1, 4],
+      ['arrow-impact', 6, 2, 8],
+    ]);
+    expect(impacts.map(({ map }) => map.offset.x)).toEqual([4 / 8, 3 / 8]);
+  });
+
+  it('puts the Hunter’s Mark sprite on the marked creature, away from the cursor', () => {
+    const game = stub();
+    game.enemies = [{ x: 4, y: 3, z: 6, kind: 'brute', mark: { t: 10 } }];
+    const fx = new SkillFx(new THREE.Scene(), game);
+    fx.event('skill', { id: 'hunters_mark', kind: 'mark', tx: 10, tz: 10 });
+    const mark = fx.puffs.find((puff) => puff.m.name === 'target-mark');
+    expect([mark.x, mark.z]).toEqual([4, 6]);
+    expect(mark.y).toBeGreaterThan(3);
+  });
 });
 
 describe('every active skill draws its effect', () => {
@@ -190,6 +226,7 @@ describe('every active skill draws its effect', () => {
     g.inv.slots[0] = { id: 'hunting_bow', n: 1, d: 150 };
     g.inv.slots[1] = { id: 'arrow', n: 99 };
     const refused = [];
+    const missingPixels = [];
     for (const id of ids) {
       learn(g, id);
       ready(g);
@@ -200,7 +237,9 @@ describe('every active skill draws its effect', () => {
       const t = NODE[id].active.kind === 'strike' ? foe(g, 2.2, 0) : g.enemies.find((e) => Math.hypot(e.x - g.player.x, e.z - g.player.z) < 12) ?? { x: g.player.x + 6, z: g.player.z };
       follow();
       const why = g.actives.blocker(id);
+      const previous = new Set(fx.puffs);
       if (!g.actives.cast(id, { x: t.x, z: t.z, y: t.y })) refused.push(`${id}: ${why || 'no target'}`);
+      if (!fx.puffs.some((puff) => puff.sheet?.pixel && !previous.has(puff))) missingPixels.push(id);
       if (NODE[id].active.kind === 'hero_descent') {
         run(g, 1.2, fx, 0.05, check);
         g.actives.cast(id, { x: t.x, z: t.z }); // confirm the plunge from the hover
@@ -209,6 +248,7 @@ describe('every active skill draws its effect', () => {
       for (let i = 0; i < 30 && (g.actives.meteor || g.actives.rite); i++) run(g, 0.5, fx, 0.05, check); // a cast that holds the caster (Starfall, the rites) plays out
     }
     expect(refused).toEqual([]);
+    expect(missingPixels).toEqual([]);
     expect([...bad.entries()]).toEqual([]);
     expect(peak).toBeGreaterThan(50); // the effects were really there
 

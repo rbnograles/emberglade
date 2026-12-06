@@ -3,6 +3,9 @@
 // brightness turned into alpha, so a material's colour tints them and normal blending keeps that colour
 // against a bright sky. The smoke sheets keep their own colours; the puff is white, to be tinted.
 import * as THREE from 'three';
+import pixelSheets from '../../assets/skill-fx/sheets.json';
+
+const pixelURLs = import.meta.glob('../../assets/skill-fx/*.png', { eager: true, query: '?url', import: 'default' });
 
 const URLS = {
   glow: new URL('../../assets/kenney_fx/glow.png', import.meta.url).href, // a soft round light
@@ -26,21 +29,32 @@ const URLS = {
   darksmoke: new URL('../../assets/kenney_fx/darksmoke_sheet.png', import.meta.url).href, // black smoke rolling, 25 frames
 };
 
-// The sheets: frames laid left to right, then down, each in a square cell
+// The sheets: frames laid left to right, then down.
 export const SHEETS = Object.freeze({
   explosion: { cols: 3, rows: 3, frames: 9 },
   puff: { cols: 5, rows: 5, frames: 25 },
   darksmoke: { cols: 5, rows: 5, frames: 25 },
+  ...Object.fromEntries(Object.entries(pixelSheets).map(([name, sheet]) => [name, { ...sheet, pixel: true }])),
 });
-export const SPRITE_NAMES = Object.freeze(Object.keys(URLS));
+export const SPRITE_NAMES = Object.freeze([...Object.keys(URLS), ...Object.keys(pixelSheets)]);
 
 const textures = new Map();
-// The texture of a sprite, loaded once and shared (a sheet's frames are picked on a clone of it).
+/**
+ * How: Load one shared base texture per sprite and use nearest filtering for pixel sheets.
+ * Why: Linear sampling blurs authored pixel edges and can bleed between atlas frames.
+ * Benefits: Existing smooth particles and crisp pixel effects share a renderer.
+ * @param {string} name
+ * @returns {THREE.Texture}
+ */
 export function fxTexture(name) {
   let t = textures.get(name);
   if (!t) {
-    t = new THREE.TextureLoader().load(URLS[name]);
+    t = new THREE.TextureLoader().load(URLS[name] ?? pixelURLs[`../../assets/skill-fx/${name}.png`]);
     t.colorSpace = THREE.SRGBColorSpace;
+    if (pixelSheets[name]) {
+      t.magFilter = t.minFilter = THREE.NearestFilter;
+      t.generateMipmaps = false;
+    }
     textures.set(name, t);
   }
   return t;
