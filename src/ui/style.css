@@ -656,12 +656,40 @@ kbd { color: #2b2420; background: #e6d7b8; }
   font-weight: 700;
   color: #93c5fd;
 }
+#bigmap .marker-card .mc-facts {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#bigmap .marker-card .mc-facts[hidden] { display: none; }
+#bigmap .marker-card .mc-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 246, 227, 0.14);
+  font-size: 10px;
+}
+#bigmap .marker-card .mc-fact small {
+  color: #94a3b8;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#bigmap .marker-card .mc-fact b {
+  color: #f8fafc;
+  font-weight: 800;
+}
 #bigmap .marker-card .mc-detail {
   margin: 6px 0 0;
   font-size: 12px;
   line-height: 1.35;
   color: #e2e8f0;
 }
+#bigmap .marker-card .mc-detail[hidden] { display: none; }
 #bigmap .marker-card .mc-list {
   margin: 7px 0 0;
   padding: 6px 0 0;
@@ -673,6 +701,7 @@ kbd { color: #2b2420; background: #e6d7b8; }
   font-size: 11px;
   color: #e2e8f0;
 }
+#bigmap .marker-card .mc-list[hidden] { display: none; }
 #bigmap .marker-card .mc-list li {
   display: flex;
   align-items: center;
@@ -891,9 +920,41 @@ kbd { color: #2b2420; background: #e6d7b8; }
   #bigmap .guide-card { max-width: calc(100vw - 24px); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 34px); padding: 6px 10px 7px; font-size: clamp(10px, 2.6dvh, 13px); }
   #bigmap .guide-card b { font-size: clamp(11px, 3dvh, 15px); }
   #bigmap .guide-card button { min-height: 32px; }
-  #bigmap .marker-card { left: 10px; right: 10px; width: auto; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 38px); max-height: 44dvh; padding: 8px 10px; }
-  #bigmap .marker-card .mc-close { width: 32px; height: 32px; }
-  #bigmap .marker-card .mc-actions button { min-height: 34px; padding: 5px 12px; }
+  /* Mobile landscape: compact side card on top-left so map, compass, locate button, and info bar stay clear */
+  #bigmap .marker-card {
+    top: max(10px, env(safe-area-inset-top));
+    bottom: auto;
+    left: max(10px, env(safe-area-inset-left));
+    right: auto;
+    width: min(285px, 46vw);
+    max-height: calc(100dvh - 56px);
+    padding: 8px 10px;
+  }
+  #bigmap .marker-card .mc-close { width: 30px; height: 30px; }
+  #bigmap .marker-card .mc-title { font-size: 13px; margin-top: 4px; }
+  #bigmap .marker-card .mc-detail { font-size: 11px; }
+  #bigmap .marker-card .mc-actions button { min-height: 30px; padding: 4px 10px; font-size: 11px; }
+}
+@media (max-height: 540px) {
+  #bigmap .marker-card {
+    top: max(10px, env(safe-area-inset-top));
+    bottom: auto;
+    left: max(10px, env(safe-area-inset-left));
+    right: auto;
+    width: min(285px, 46vw);
+    max-height: calc(100dvh - 56px);
+    padding: 8px 10px;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #bigmap .marker-card {
+    top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+    bottom: auto;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: 44dvh;
+  }
 }
 @media (pointer: coarse) and (max-height: 560px) {
   #menu .shell { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
