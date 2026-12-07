@@ -17,10 +17,11 @@ import { rankPieceId, RANK_SET, tierPieceId, TIER_SET } from '../src/game/armour
 import { ARMOR_SLOTS, ITEMS } from '../src/game/items.js';
 
 /** A quiet game with every timed spawner switched off, at the given level. */
-const newGame = (level = 1) => {
+const newGame = (level = 1, { haki = false } = {}) => {
   const g = new Game({ seed: 1 });
   g.spawnTimer = g.golemTimer = g.wanderTimer = g.denizenTimer = Infinity;
   g.progress.level = level;
+  if (haki) g.progress.setHakiMastery(1);
   return g;
 };
 
@@ -57,21 +58,22 @@ describe('fear aura rules', () => {
 });
 
 describe('fear aura spawn gate', () => {
-  it('refuses lower-level chance spawns near the player', () => {
-    const g = newGame(50), p = g.player;
+  it('refuses lower-level chance spawns near the player once Conqueror\'s Will is unlocked', () => {
+    const g = newGame(50, { haki: true }), p = g.player;
     expect(g.spawnWild(p.x + 5, p.z, 'gloomling')).toBeNull();
     expect(g.enemies.length).toBe(0);
   });
 
-  it('allows them outside the radius and before the aura awakens', () => {
-    const g = newGame(50), p = g.player;
+  it('allows spawns outside the radius and whenever Conqueror\'s Will and aura armor sets are inactive', () => {
+    const g = newGame(50, { haki: true }), p = g.player;
     expect(g.fear.allowSpawn('gloomling', p.x + FEAR_RADIUS + 5, p.z).ok).toBe(true);
-    const young = newGame(1);
-    expect(young.spawnWild(young.player.x + 5, young.player.z, 'gloomling')).not.toBeNull();
+    const locked = newGame(50);
+    expect(locked.fear.awake).toBe(false);
+    expect(locked.spawnWild(locked.player.x + 5, locked.player.z, 'gloomling')).not.toBeNull();
   });
 
   it('lets a Unique through as defiant when it wins its roll', () => {
-    const g = newGame(40), p = g.player;
+    const g = newGame(40, { haki: true }), p = g.player;
     g.fear.roll = () => 0; // always defies
     const e = g.spawnWild(p.x + 5, p.z, 'thornback');
     expect(e).not.toBeNull();
@@ -82,14 +84,14 @@ describe('fear aura spawn gate', () => {
   });
 
   it('leaves scripted spawnEnemy untouched', () => {
-    const g = newGame(500), p = g.player;
+    const g = newGame(500, { haki: true }), p = g.player;
     expect(g.spawnEnemy(p.x + 5, p.z, 'gloomling')).toBeTruthy();
   });
 });
 
 describe('fear aura pulse', () => {
-  it('scares lower-level creatures into flight but not exempt or stronger ones', () => {
-    const g = newGame(50), p = g.player;
+  it('scares lower-level creatures into flight once unlocked, but not exempt or stronger ones', () => {
+    const g = newGame(50, { haki: true }), p = g.player;
     const weak = g.spawnEnemy(p.x + 4, p.z, 'gloomling');
     const raider = Object.assign(g.spawnEnemy(p.x - 4, p.z, 'gloomling'), { raid: true });
     const strong = g.spawnEnemy(p.x, p.z + 6, 'glasswalker'); // Lv 60 > 50
@@ -100,7 +102,7 @@ describe('fear aura pulse', () => {
   });
 
   it('rolls a Unique once: defiant ones hunt, the rest flee', () => {
-    const g = newGame(40), p = g.player;
+    const g = newGame(40, { haki: true }), p = g.player;
     const a = g.spawnEnemy(p.x + 4, p.z, 'thornback');
     g.fear.roll = () => 0;
     g.fear.overawe();
@@ -116,18 +118,21 @@ describe('fear aura pulse', () => {
     expect(b.defiant).toBeFalsy();
   });
 
-  it('heralds the awakening once on crossing the level', () => {
+  it('heralds the awakening once on crossing the level when Conqueror\'s Will is unlocked', () => {
     const said = [];
-    const aura = new FearAura({ herald: (t) => said.push(t), progress: { level: 1 } });
+    const aura = new FearAura({
+      herald: (t) => said.push(t),
+      progress: { level: 1, rank: (id) => (id === 'conquerors_haki' ? 1 : 0) },
+    });
     aura.levelled(FEAR_AWAKEN, FEAR_AWAKEN - 1);
     aura.levelled(FEAR_AWAKEN + 1, FEAR_AWAKEN);
     expect(said.filter((t) => t.includes('fear you')).length).toBe(1);
   });
 });
 
-describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visuals', () => {
-  it('stops a Lv 1 common from attacking a Lv 105 player immediately without waiting for a pulse', () => {
-    const g = newGame(105), p = g.player;
+describe('near-level commons, frame-0 deterrence, Conqueror\'s Will & armor set aura gating', () => {
+  it('stops a Lv 1 common from attacking immediately once Conqueror\'s Will is unlocked', () => {
+    const g = newGame(105, { haki: true }), p = g.player;
     const hpBefore = p.health;
     const weak = g.spawnEnemy(p.x + 1.0, p.z, 'gloomling');
     weak.cool = 0;
@@ -167,17 +172,19 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
     expect(e.might).toBeGreaterThan(1);
   });
 
-  it('repels near-level Rare and Common monsters via Titles, complete Armor Sets, or Skills', () => {
-    // 1. Title: Hero / King / Dragon Lord / Emperor
+  it('activates monster-repelling aura only via Conqueror\'s Will or a qualifying complete Armor Set', () => {
+    // 1. Titles or levels alone do NOT activate the aura before Conqueror's Will or an armor set
     const gTitle = newGame(105);
     gTitle.titles.unlock('title_hero');
     gTitle.titles.equip('title_hero');
-    expect(gTitle.fear.repelsRare()).toBe(true);
+    expect(gTitle.fear.awake).toBe(false);
+    expect(gTitle.fear.repelsRare()).toBe(false);
+    expect(gTitle.fear.auraVisual().active).toBe(false);
     const nearRare = gTitle.spawnEnemy(gTitle.player.x + 4, gTitle.player.z, 'brute');
     scaleEnemyToLevel(nearRare, 105);
-    expect(gTitle.fear.isCowed(nearRare)).toBe(true);
+    expect(gTitle.fear.isCowed(nearRare)).toBe(false);
 
-    // 2. Armor Set: Champion (Rank A) or Riftwalker (Unique Tier)
+    // 2. Armor Set: Champion (Rank A) or Riftwalker (Unique Tier) activates aura even without Conqueror's Will
     const gSet = newGame(105);
     const champPieces = ['helm', 'pauldrons', 'cuirass', 'vambraces', 'greaves', 'sabatons']
       .map((end) => rankPieceId(RANK_SET.A, end));
@@ -185,7 +192,13 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
       gSet.armor.slots[ARMOR_SLOTS.indexOf(ITEMS[id].armor)] = { id, n: 1 };
     });
     expect(gSet.setPassive.repelRare).toBeGreaterThan(0);
+    expect(gSet.fear.awake).toBe(true);
     expect(gSet.fear.repelsRare()).toBe(true);
+    expect(gSet.fear.auraVisual()).toMatchObject({ active: true, tier: 'repel_rare', repelsRare: true });
+    // Removing one piece breaks the set and turns the aura back off
+    gSet.armor.slots[ARMOR_SLOTS.indexOf('head')] = null;
+    expect(gSet.fear.awake).toBe(false);
+    expect(gSet.fear.auraVisual().active).toBe(false);
 
     const gTierSet = newGame(105);
     const riftPieces = ['helm', 'pauldrons', 'cuirass', 'vambraces', 'greaves', 'sabatons']
@@ -195,31 +208,29 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
     });
     expect(gTierSet.fear.repelsRare()).toBe(true);
 
-    // 3. Skills: Conqueror's Will or Legend Killer
+    // 3. Conqueror's Will unlocks the aura permanently
     const gSkill = newGame(105);
-    gSkill.progress.ranks.set('conquerors_haki', 1);
-    gSkill.progress._mods = null;
+    gSkill.progress.setHakiMastery(1);
+    expect(gSkill.fear.awake).toBe(true);
     expect(gSkill.fear.repelsRare()).toBe(true);
-    expect(gSkill.fear.auraVisual().repelsRare).toBe(true);
+    expect(gSkill.fear.auraVisual()).toMatchObject({ active: true, tier: 'repel_rare', repelsRare: true });
+    expect(gSkill.progress.fearAuraUnlocked).toBe(true);
 
-    const gPassiveSkill = newGame(150);
-    gPassiveSkill.progress.ranks.set('legend_killer', 1);
-    gPassiveSkill.progress._mods = null;
-    expect(gPassiveSkill.fear.repelsRare()).toBe(true);
-    expect(gPassiveSkill.fear.auraVisual().tier).toBe('sovereign');
+    gSkill.progress.level = 150;
+    expect(gSkill.fear.auraVisual().tier).toBe('sovereign');
   });
 
-  it('produces escalating auraVisual descriptors for character rendering', () => {
+  it('produces blazing flame auraVisual descriptors only when unlocked by Conqueror\'s Will or Armor Set', () => {
     const g = newGame(1);
     expect(g.fear.auraVisual().active).toBe(false);
-    g.progress.level = FEAR_AWAKEN;
-    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'awakened', repelsRare: false });
     g.progress.level = 105;
-    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'strong', repelsRare: false });
+    expect(g.fear.auraVisual().active).toBe(false);
     g.titles.unlock('title_king');
     g.titles.equip('title_king');
+    expect(g.fear.auraVisual().active).toBe(false);
+    g.progress.setHakiMastery(1);
     expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'repel_rare', repelsRare: true });
-    g.progress.level = 300;
+    g.progress.level = 150;
     expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'sovereign', repelsRare: true });
   });
 
@@ -234,57 +245,68 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
     }
   });
 
-  it('wires auraVisual onto PlayerModel presenceAura glow meshes without tinting them on hurt', async () => {
+  it('wires auraVisual onto PlayerModel presenceAura flame mantle without tinting on hurt', async () => {
     const { PlayerModel } = await import('../src/render/characters.js');
     const { DEFAULT_LOOK } = await import('../src/game/looks.js');
-    const g = newGame(1);
+    const g = newGame(105);
     const model = new PlayerModel(DEFAULT_LOOK);
     model.setPresenceAura(g.fear.auraVisual());
     expect(model.presenceAura.visible).toBe(false);
 
-    g.progress.level = 105;
+    g.progress.setHakiMastery(1);
     model.setPresenceAura(g.fear.auraVisual());
     expect(model.presenceAura.visible).toBe(true);
-    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xffc857);
-    expect(model.presenceMotes.length).toBeGreaterThan(0);
+    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xff6b1a);
+    expect(model.presenceFlames.length).toBeGreaterThan(0);
 
     model.update(0.1, false, 0, false, 1.0, false);
     const tintedSet = new Set(model.tinted);
     expect(tintedSet.has(model.presenceInnerRing)).toBe(false);
-    expect(tintedSet.has(model.presenceShell)).toBe(false);
+    for (const f of model.presenceFlames) expect(tintedSet.has(f.mesh)).toBe(false);
 
-    g.titles.unlock('title_hero');
-    g.titles.equip('title_hero');
+    g.progress.level = 150;
     model.setPresenceAura(g.fear.auraVisual());
-    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xc084fc);
+    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xff5a14);
   });
 
   it('emits rising flame and wisp aura sprites instead of swirls for player auras', async () => {
     const THREE = await import('three');
     globalThis.document ??= { createElementNS: () => ({ style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} }) };
     const { Sparks } = await import('../src/render/effects.js');
-    const sparks = new Sparks(new THREE.Scene(), 48);
+    const sparks = new Sparks(new THREE.Scene(), 80);
 
     expect(sparks.maps.auraFlame).toBeDefined();
+    expect(sparks.maps.auraFire).toBeDefined();
     expect(sparks.maps.auraWisp).toBeDefined();
     expect(sparks.maps.swirl).toBeDefined();
 
+    // Presence / Fear Aura fire mode emits thermal anime fire plumes and wisps
     for (let i = 0; i < 32; i++) {
-      sparks.aura(0, 0, 0, 0xc084fc, { accent: 0xffd25a, radius: 0.52, intensity: 1.0 });
+      sparks.aura(0, 0, 0, 0xff6b1a, { accent: 0xffd24a, radius: 0.56, intensity: 1.0, fire: true });
     }
-    const emitted = sparks.items.slice(0, 32);
-    const mapsUsed = new Set(emitted.map((it) => it.sprite.material.map));
-    expect(mapsUsed.has(sparks.maps.swirl)).toBe(false);
-    expect(mapsUsed.has(sparks.maps.auraFlame)).toBe(true);
-    expect(mapsUsed.has(sparks.maps.auraWisp)).toBe(true);
+    const fireEmitted = sparks.items.slice(0, 32);
+    const fireMaps = new Set(fireEmitted.map((it) => it.sprite.material.map));
+    expect(fireMaps.has(sparks.maps.swirl)).toBe(false);
+    expect(fireMaps.has(sparks.maps.auraFire)).toBe(true);
+    expect(fireMaps.has(sparks.maps.auraWisp)).toBe(true);
+
+    // Buff aura mode emits tintable stylized flame tongues and wisps
+    for (let i = 0; i < 32; i++) {
+      sparks.aura(0, 0, 0, 0x9beeff, { accent: 0xe6fbff, radius: 0.48, intensity: 0.8 });
+    }
+    const buffEmitted = sparks.items.slice(32, 64);
+    const buffMaps = new Set(buffEmitted.map((it) => it.sprite.material.map));
+    expect(buffMaps.has(sparks.maps.swirl)).toBe(false);
+    expect(buffMaps.has(sparks.maps.auraFlame)).toBe(true);
+    expect(buffMaps.has(sparks.maps.auraWisp)).toBe(true);
 
     // World motes continue using swirl_white.png unchanged.
     sparks.mote(0, 0, 0, 0xffffff, 0.4);
-    expect(sparks.items[32].sprite.material.map).toBe(sparks.maps.swirl);
+    expect(sparks.items[64].sprite.material.map).toBe(sparks.maps.swirl);
 
     // Updating scales flames taller than wide without crashing.
     sparks.update(0.12);
-    const flameItem = emitted.find((it) => it.sprite.material.map === sparks.maps.auraFlame);
+    const flameItem = fireEmitted.find((it) => it.sprite.material.map === sparks.maps.auraFire);
     expect(flameItem.sprite.scale.y).toBeGreaterThan(flameItem.sprite.scale.x);
   });
 });
