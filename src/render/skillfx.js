@@ -5616,7 +5616,7 @@ export class SkillFx {
         m.inner.material.opacity = 0.65 + 0.25 * Math.abs(Math.sin(clock * 6));
       }
     }
-    // an aura round the character while a buff or ward lasts
+    // Rising anime-style energy flames and wisps around the character while a buff or Presence / Fear Aura is active.
     const buff = act.buffs[act.buffs.length - 1], py = p.y ?? this.y(p.x, p.z);
     const auraHex = buff ? AURAS[buff.id] : act.phoenix ? AURAS.phoenix_heart : null;
     this.aura.visible = !!auraHex;
@@ -5625,11 +5625,16 @@ export class SkillFx {
       this.aura.position.set(p.x, py + 0.1, p.z);
       this.aura.scale.setScalar(1.1 + Math.sin(clock * 5) * 0.08);
       this.aura.rotation.y = clock;
-      if (Math.random() < dt * 14) this.sparks.mote(p.x, py + 0.2, p.z, auraHex, 0.6);
+      if (Math.random() < dt * 16) this.sparks.aura(p.x, py + 0.12, p.z, auraHex, { radius: 0.56, intensity: 1.0 });
     } else {
       const presence = this.game.fear?.auraVisual?.();
-      if (presence?.active && Math.random() < dt * 7 * (presence.intensity ?? 0.8)) {
-        this.sparks.mote(p.x, py + 0.22, p.z, Math.random() < 0.5 ? presence.color : presence.accent, 0.55);
+      const intensity = presence?.intensity ?? 0.8;
+      if (presence?.active && Math.random() < dt * 12 * intensity) {
+        this.sparks.aura(p.x, py + 0.1, p.z, presence.color, {
+          accent: presence.accent,
+          radius: 0.52,
+          intensity,
+        });
       }
     }
     this.auraWard.visible = !!act.ward;
