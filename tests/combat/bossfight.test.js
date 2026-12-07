@@ -181,6 +181,25 @@ describe('slams and roars', () => {
     expect(e.slamIn).toBeLessThan(SLAM_EVERY * 0.85);
   });
 
+  it('uses the Manticore claw in reach and fires barbs at a distance', () => {
+    const { g, p, e } = fight('manticore');
+    g.canSee = () => true;
+    g.campWardAt = () => false;
+    e.slamIn = 999;
+    e.cool = 0;
+    g.updateEnemies(0.05);
+    expect(e.clawStrike).toBe(true);
+    expect(g.projectiles).toHaveLength(0);
+
+    p.x = e.x - 6;
+    p.y = e.y;
+    e.cool = 0;
+    e.strike = 0;
+    g.updateEnemies(0.05);
+    expect(e.clawStrike).toBe(false);
+    expect(g.projectiles.some((shot) => shot.shot === 'barb')).toBe(true);
+  });
+
   it('moves the Cockatrice once per Blight Surge impact', () => {
     const { g, p, e } = fight('cockatrice');
     g.gen.tile = () => ({ h: 1, bed: 1 });

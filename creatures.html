@@ -51,6 +51,7 @@
     .btn.round { width: 34px; padding: 6px 0; border-radius: 50%; }
     .toggle { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 8px; background: #0003; color: #fff; font-size: 12px; cursor: pointer; user-select: none; }
     .toggle input { margin: 0; }
+    .controls [hidden] { display: none; }
 
     /* ---- the entry ---- */
     .data { min-height: 0; overflow-y: auto; background: var(--panel); border-radius: 12px; padding: 16px 18px; box-shadow: inset 0 0 0 3px var(--bezel); scrollbar-width: thin; }
@@ -122,6 +123,9 @@
         <button class="btn" id="strike">Strike</button>
         <label class="toggle"><input type="checkbox" id="turn" checked> Turn</label>
         <label class="toggle"><input type="checkbox" id="walk"> Walk</label>
+        <label class="toggle" hidden><input type="checkbox" id="rest"> Rest</label>
+        <label class="toggle" hidden><input type="checkbox" id="sprint"> Sprint</label>
+        <button class="btn" id="slash" hidden>Slash</button>
         <label class="toggle"><input type="checkbox" id="fly"> Fly</label>
         <label class="toggle" title="The Unmade Titan: sat on its throne; untick to watch it rise"><input type="checkbox" id="throne"> Throne</label>
         <label class="toggle"><input type="checkbox" id="night"> Night</label>
