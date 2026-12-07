@@ -505,6 +505,12 @@ describe('levels, stats and skills', () => {
     expect(xpToNext(100) / kill(100)).toBeCloseTo(KILLS_AT_100, 1);
     expect(xpToNext(500) / kill(500)).toBeCloseTo(killsPerLevel(500), 1);
     expect(xpToNext(999) / kill(999)).toBeCloseTo(KILLS_AT_TOP, 1);
+    const riseAt = (level) => killsPerLevel(level + 1) - killsPerLevel(level);
+    expect(riseAt(299)).toBeCloseTo(riseAt(100), 10);
+    expect(riseAt(300)).toBeCloseTo(riseAt(100) * 5 / 2, 10);
+    expect(riseAt(599)).toBeCloseTo(riseAt(300), 10);
+    expect(riseAt(600)).toBeCloseTo(riseAt(100) * 9 / 2, 10);
+    expect(killsPerLevel(MAX_LEVEL)).toBe(KILLS_AT_TOP);
     for (let lv = 1; lv < 999; lv++) expect(xpToNext(lv + 1), `level ${lv + 1}`).toBeGreaterThan(xpToNext(lv));
     expect(pr.addXp(1e12)).toBe(MAX_LEVEL - 2);
     expect(pr.level).toBe(1000);
