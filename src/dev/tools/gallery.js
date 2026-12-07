@@ -276,7 +276,7 @@ function select(kind) {
   world.projectiles.length = 0;
   world.enemies = [{ id: ++uid, kind, x: 0, y: 0, z: 0, dir: spin, hp: ENEMY_KINDS[kind].hp, moving: false, strike: 0, stun: 0 }];
   view.game = world;
-  const motionPreview = kind === 'cockatrice' || kind === 'manticore';
+  const motionPreview = kind === 'cockatrice' || kind === 'manticore' || kind === 'petalhopper';
   view.update(0, motionPreview ? -uid : 0); // measure these rigs before their tails start to sway
   $('rest').parentElement.hidden = $('sprint').parentElement.hidden = $('slash').hidden = !motionPreview;
   $('rest').checked = $('sprint').checked = false;

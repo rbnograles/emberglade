@@ -1,5 +1,6 @@
 import { BONE, WHITE } from '../../characters/animals.js';
 import { beast, giant, bird, serpent } from '../shared.js';
+import { buildPetalHopperRig } from './petal-hopper-rig.js';
 
 // The regional creatures (see game/regional-rows.js), eight to each tier from Common to Secret,
 // sculpted with the same bodies as the mythical creatures. The tier shows in the dressing: the
@@ -10,7 +11,7 @@ const GOLD = 0xf2c94c, HOT = 0xffd05a, FIRE = 0xff7a2a, ICE = 0x8fe6ff, BOLT = 0
 export const REGIONAL_RIGS = {
   // ---- Common ----
   burrowmite: beast({ c: 0xb08a5a, seed: 200, belly: 0xd8c090, snoutC: 0xd8c090, ears: 2, claws: true, tail: 'short', rx: 3.2, ry: 2, rz: 2, leg: 2, head: [3, 3, 4], size: 0.13 }),
-  petalhopper: beast({ c: 0xe89ac0, seed: 201, belly: 0xfff0f6, snoutC: 0xfff0f6, snout: 0, ears: 0, eye: 0x3a2a2a, leg: 2, rx: 3.4, ry: 2.4, rz: 2.6, head: [3, 3, 5], tail: 'short', stripes: 0xc06a96, size: 0.13 }),
+  petalhopper: buildPetalHopperRig(),
   mulchgrub: serpent({ c: 0x8a6a3a, seed: 202, ring: true, len: 7, t: 4, belly: 0xc8a878, eye: 0x2a1a10, size: 0.14 }),
   needlequill: beast({ c: 0x5a4a3a, seed: 203, spikes: 0xd8c8a0, hump: true, belly: 0x8a7a6a, snoutC: 0x8a7a6a, ears: 1, tail: 'short', rx: 3.6, ry: 2.4, rz: 2.4, leg: 2, size: 0.14 }),
   dustjackal: beast({ c: 0xc8a060, seed: 204, belly: 0xf0dcb0, snoutC: 0xf0dcb0, ears: 2, fangs: true, tail: 'bush', tip: 0x5a4028, snout: 3, rx: 3.6, ry: 2, rz: 1.9, size: 0.14 }),

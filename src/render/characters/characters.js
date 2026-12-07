@@ -3657,6 +3657,7 @@ const GAITS = {
   frostprowler: { pace: 12, hop: 0.06, sway: 0.04 }, kilncrab: { pace: 14, hop: 0.03, sway: 0.05 },
   snapper: { pace: 6, hop: 0, sway: 0 },
   cockatrice: { pace: 11, hop: 0.14, sway: 0.045 },
+  petalhopper: { pace: 7, hop: 0, sway: 0 }, // hops on both hind legs: see the frog's pose in Enemies.update
 };
 // for the kinds with no gait of their own (the mythical ones), by how their rig says they move
 const RIG_GAITS = {
@@ -3944,7 +3945,7 @@ export class Enemies {
       const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[rig.gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
-      const cockatrice = e.kind === 'cockatrice', manticore = e.kind === 'manticore';
+      const cockatrice = e.kind === 'cockatrice', manticore = e.kind === 'manticore', hopper = e.kind === 'petalhopper';
       const skill = (cockatrice || manticore) && e.skillShow > 0 ? e.activeSkill?.id : null;
       const windup = e.windup ?? 0;
       const skillPose = windup > 0 || (e.skillShow > 0.55 && e.strike > 0);
@@ -3959,10 +3960,12 @@ export class Enemies {
       const strikeTime = Math.min(1, (e.strike ?? 0) / 0.35);
       const strike = Math.sin(strikeTime * Math.PI);
       const player = this.game.player;
-      const chasing = manticore && player && e.engaged > 0 && e.moving && Math.hypot(e.x - player.x, e.z - player.z) > 8;
+      const near = player ? Math.hypot(e.x - player.x, e.z - player.z) : Infinity;
+      const chasing = e.moving && ((manticore && e.engaged > 0 && near > 8 && near < Infinity) || (hopper && near > 3 && near < 14));
       const sprint = !e.flying && !windup && !strikeTime && (e.previewSprint || chasing);
-      const tuck = (cockatrice || manticore) && !e.flying && !e.moving && !sprint && !strikeTime && !windup &&
-        (e.previewRest || (e.home && !e.disaster && !e.unleashed && !(e.engaged > 0)));
+      const settled = !e.flying && !e.moving && !sprint && !strikeTime && !windup;
+      const tuck = settled && (((cockatrice || manticore) && (e.previewRest || (e.home && !e.disaster && !e.unleashed && !(e.engaged > 0)))) ||
+        (hopper && (e.previewRest || (e.previewRest === undefined && !(e.engaged > 0))))); // a frog sits down whenever nothing is after it
       const mix = THREE.MathUtils.lerp;
       const rest = v.rest = mix(v.rest ?? 0, tuck ? 1 : 0, Math.min(1, dt * (tuck ? 4 : 12)));
       const gallop = Math.sin(t * (cockatrice ? 17 : 11));
@@ -3973,6 +3976,12 @@ export class Enemies {
       const recover = slashing ? 1 - THREE.MathUtils.smoothstep(u, 0.6, 1) : 0;
       const slash = (wind - 1.48 * cleave) * recover;
       if (cockatrice) v.brace = mix(v.brace ?? 0, slamming ? 0.12 : 0, Math.min(1, dt * 10));
+      // the frog: each hop is its airborne half-beat (both hind legs kick together); its strike is a
+      // crouch, a leap with the mouth wide, and a landing
+      const beat = hopper ? Math.max(0, Math.sin(t * (sprint ? 9 : gait.pace))) * (sprint ? 1 : v.step) : 0;
+      const crouch = hopper && strikeTime > 0 ? THREE.MathUtils.smoothstep(u, 0, 0.3) * (1 - THREE.MathUtils.smoothstep(u, 0.3, 0.45)) : 0;
+      const leap = hopper && strikeTime > 0 ? THREE.MathUtils.smoothstep(u, 0.3, 0.5) * (1 - THREE.MathUtils.smoothstep(u, 0.65, 1)) : 0;
+      const kick = Math.max(beat, leap);
       const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
       const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike, slamming || plague || (manticore && slashing), bounding) : null;
       const downstroke = slamming && strike >= 0.55;
@@ -4032,6 +4041,16 @@ export class Enemies {
             r.z = mix(sprint ? (cockatrice ? 0.12 : 0.55) : r.z - slash * 0.3, 0.2, rest);
           } else if (p.kind === 'tailtip' && sprint) r.z = -0.35;
         }
+        if (hopper) {
+          const side = Math.sign(p.mesh.position.z), front = p.mesh.position.x > 0;
+          if (p.kind === 'leg' && front) {
+            r.z = mix(0.6 * kick - 0.2 * crouch, 0.7, rest);
+            r.x = side * 0.25 * rest;
+          } else if (p.kind === 'leg') r.z = mix(-1.9 * kick + 0.2 * crouch, 0.22, rest); // in the air the legs trail straight back
+          else if (p.kind === 'hock') r.z = mix(1.9 * kick - 0.1 * crouch, -0.22, rest);
+          else if (p.kind === 'head') r.z = mix(idle * 0.02 + 0.12 * beat + 0.25 * leap - 0.12 * crouch, -0.05, rest);
+          else if (p.kind === 'jaw') r.z = -(0.95 * leap + 0.025 * (1 + Math.sin(t * Math.PI * 1.6)) * (1 - kick)); // the throat pulses
+        }
       }
       const tracksHero = !e.dummy && (e.dungeon?.isBoss || (e.engaged > 0 && isGreat(kind.tier)));
       let dir = e.dir ?? 0;
@@ -4040,8 +4059,8 @@ export class Enemies {
         const yaw = v.group.rotation.y, turn = Math.atan2(e.z - player.z, player.x - e.x) - yaw;
         dir = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
       }
-      const lunge = strike * 0.45;
-      const lift = sprint ? Math.abs(gallop) * 0.35 : bounding ? Math.abs(boundBeat) * 0.35 : kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
+      const lunge = hopper ? leap * 0.8 : strike * 0.45;
+      const lift = hopper ? beat * (sprint ? 0.45 : 0.28) + leap * 0.25 : sprint ? Math.abs(gallop) * 0.35 : bounding ? Math.abs(boundBeat) * 0.35 : kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
       // shrink as daylight burns it away; squash flat at each blow and spring back past round in
       // POP_TIME, settling at exactly its own size (popScale), rather than holding squashed all its stun
       const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2)));
@@ -4052,10 +4071,10 @@ export class Enemies {
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
       const meshTop = rig.topY * s;
       const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
-      const drawY = Math.min(e.y + lift + tossHeight(e) - s * rest ** 2 * (cockatrice ? 0.29 : 0.35), seaCap);
+      const drawY = Math.min(e.y + lift + tossHeight(e) - s * rest ** 2 * (cockatrice ? 0.29 : hopper ? 0.08 : 0.35), seaCap);
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir + slash * 0.45,
-        (sprint ? -0.14 : -lunge * 0.35 + slash * 0.18) * (1 - rest) - rest * 0.06);
+        hopper ? (0.22 * beat - 0.12 * crouch + 0.18 * leap) * (1 - rest) : (sprint ? -0.14 : -lunge * 0.35 + slash * 0.18) * (1 - rest) - rest * 0.06);
       v.group.scale.set(s * wide, s * tall, s * wide);
       if (!distant && rig.headIndex >= 0 && (tracksHero || v.gazing)) this.poseBossHeads(v, tracksHero && !plague ? player : null, dt, kind.sea);
       if (v.batched) this.fadeFlash(e, v, dt);
