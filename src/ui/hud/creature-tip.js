@@ -4,7 +4,7 @@
  *
  * How it works:
  * Converts a hovered world target `{ kind, entity }` plus current `game` state into a structured
- * tooltip descriptor (`{ name, kind, icon, badge, color, stats, wear, traits, note }`) consumed
+ * tooltip descriptor (`{ name, kind, icon, badge, color, dangerous, stats, wear, traits, note }`) consumed
  * by `tooltip.js`. It imports only pure game/world data tables and avoids DOM or Three.js
  * dependencies so formatting rules can be unit-tested directly under Vitest.
  *
@@ -31,6 +31,7 @@ import { gearHint } from '../../game/creatures/encounters.js';
 import { carvingId } from '../../game/settlements/keepers.js';
 import { ROLES, VILLAGER_HP } from '../../game/settlements/villagers.js';
 import { RANKS } from '../../game/settlements/garrison.js';
+import { dangerOf } from '../../game/settlements/merc-matchup.js';
 
 const TIER_COLORS = {
   common: '#c9c2b0',
@@ -58,6 +59,21 @@ const THROWS = {
 };
 
 const paceLabel = (speed, thresholdSlow, thresholdFast) => (speed < thresholdSlow ? 'Slow' : speed < thresholdFast ? 'Steady' : 'Fast');
+
+/**
+ * How: Compare the target and player levels on the Mercenaries danger scale.
+ * Why: The hover card uses the same warning threshold as the Mercenaries menu.
+ * Benefits: Targets without a known level keep their normal colors.
+ * @param {number|undefined} level - The level shown on the card.
+ * @param {Object|null} game - The game with the player's progress.
+ * @returns {boolean} Whether the target rates as deadly or far beyond the player.
+ */
+function isDangerousLevel(level, game) {
+  const playerLevel = game?.progress?.level;
+  if (!Number.isFinite(level) || !Number.isFinite(playerLevel)) return false;
+  const { key } = dangerOf(level, playerLevel);
+  return key === 'deadly' || key === 'skull';
+}
 
 /**
  * Formats a numeric health value cleanly for display, keeping halves and small positive remainders
@@ -243,6 +259,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
     name: enemy.dungeon?.name ?? lore.name,
     kind: `${TIER_NAMES[tier] ? tierName(enemy.kind, tier) : 'Hostile'} creature · Lv ${lv}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
     color: tierColor,
+    dangerous: isDangerousLevel(lv, game),
     icon: portrait?.(enemy.kind) ?? null,
     badge: { text: TIER_NAMES[tier] ?? 'Hostile', color: tierColor },
     stats,
@@ -479,6 +496,7 @@ export function villagerTip(v, game, face = null) {
     name: v.name,
     kind: `${title} of ${v.village}${lvSuffix}`,
     color,
+    dangerous: isDangerousLevel(v.lv, game),
     icon: face?.(v) ?? null,
     pixel: true,
     badge,
@@ -536,6 +554,7 @@ export function mercenaryTip(h, game, face = null) {
     name: h.shortName ? `${h.shortName} — « ${h.title} »` : h.name,
     kind: `${tierLabel} · ${arch.label} · Lv ${h.lv ?? 1}`,
     color: h.rarityColor ?? (isGuild ? '#f2c94c' : '#ff5a4a'),
+    dangerous: isDangerousLevel(h.lv ?? 1, game),
     icon: face?.(h) ?? null,
     pixel: true,
     badge: { text: isGuild ? `Guild ${h.guildRank}` : `Mercenary T${h.tier}`, color: h.rarityColor ?? (isGuild ? '#e0a040' : '#e83838') },

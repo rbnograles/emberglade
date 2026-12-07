@@ -1043,6 +1043,8 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #tip b ~ p, #tip .tip-head ~ p, #tip .tip-traits ~ p, #tip u ~ p, #tip dl ~ p { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(255, 246, 227, 0.14); }
 /* creature and animal 3D world hover cards inside #tip */
 #tip.tip-creature { min-width: 230px; max-width: 300px; }
+#tip.tip-dangerous :is(b, small, dl) { color: #ff8a7a; }
+#tip.tip-dangerous :is(small, dt) { opacity: 1; }
 #tip .tip-head { display: flex; align-items: flex-start; gap: 9px; }
 #tip .tip-head > div { flex: 1; min-width: 0; }
 #tip .tip-icon { flex: none; width: 44px; height: 44px; padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 246, 227, 0.14); object-fit: contain; }

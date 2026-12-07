@@ -44,7 +44,8 @@ let lastSlotTap = { el: null, t: 0 };
  */
 export function renderTipHtml(tip) {
   if (typeof tip === 'string') return `<p>${keyed(tip)}</p>`;
-  const title = `<b style="${tip.color ? 'color:' + escape(tip.color) : ''}">${escape(tip.name)}${tip.count > 1 ? ` <i>×${tip.count}</i>` : ''}</b>`;
+  const titleColor = tip.dangerous ? '' : tip.color;
+  const title = `<b style="${titleColor ? 'color:' + escape(titleColor) : ''}">${escape(tip.name)}${tip.count > 1 ? ` <i>×${tip.count}</i>` : ''}</b>`;
   const kind = tip.kind ? `<small>${escape(tip.kind)}</small>` : '';
   const badge = tip.badge ? `<span class="tip-badge" style="color:${escape(tip.badge.color)};border-color:${escape(tip.badge.color)}">${escape(tip.badge.text)}</span>` : '';
   let out = '';
@@ -107,6 +108,7 @@ function showCard(tip, px, py, finger = false, isWorld = false) {
   if (text !== shown) box.innerHTML = shown = text;
   const rich = typeof tip === 'object' && !!(tip.icon || tip.traits || tip.badge);
   box.classList.toggle('tip-creature', rich);
+  box.classList.toggle('tip-dangerous', tip.dangerous === true);
   worldActive = isWorld;
   box.classList.add('on');
   place(finger, px, py, isWorld);

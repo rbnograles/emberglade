@@ -15,6 +15,24 @@ import { KEEPERS } from '../../src/game/settlements/keepers.js';
 import { tipFor } from '../../src/ui/hud/hud.js';
 
 describe('creature and animal hover card formatting', () => {
+  it('warns when the target is at least 21 levels above the player', () => {
+    const game = { progress: { level: 36 } };
+    const militia = { kind: 'villager', entity: { name: 'Quill', rank: 'militia', lv: 57, hit: 11.9 } };
+    const enemy = { kind: 'enemy', entity: { kind: 'brute', level: 55, dungeon: { level: 57 } } };
+    const hunter = { kind: 'mercenary', entity: { name: 'Hunter', lv: 100 } };
+
+    expect(creatureTip(militia, game).dangerous).toBe(true);
+    expect(creatureTip(enemy, game).dangerous).toBe(true);
+    expect(creatureTip(hunter, game).dangerous).toBe(true);
+
+    game.progress.level = 37;
+    expect(creatureTip(militia, game).dangerous).toBe(false);
+    game.progress.level = 100;
+    expect(creatureTip(militia, game).dangerous).toBe(false);
+    expect(creatureTip(militia, {}).dangerous).toBe(false);
+    expect(creatureTip({ kind: 'villager', entity: { name: 'Villager' } }, game).dangerous).toBe(false);
+  });
+
   it('formats wild, tame, young, and produce-ready animals accurately', () => {
     const game = { day: 4 };
     const deer = creatureTip(
