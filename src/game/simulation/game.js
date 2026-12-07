@@ -16,7 +16,7 @@ import { HiddenBeasts } from '../creatures/hidden-beasts.js';
 import { Disasters, DEFENDER_SHARE } from '../creatures/disasters.js';
 import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from '../creatures/giants.js';
-import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH, skillEveryOf, roarOf } from '../combat/bossfight.js';
+import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH, CHARGE_STEP_TIME, skillEveryOf, roarOf } from '../combat/bossfight.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from '../equipment/gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from '../combat/tank.js';
@@ -7676,16 +7676,13 @@ export class Game {
     if (skill.type === 'line') {
       const dx = target.x - e.x, dz = target.z - e.z, d = Math.hypot(dx, dz) || 1;
       const ux = dx / d, uz = dz / d;
-      let endX = e.x, endZ = e.z;
       for (let i = 1; i <= skill.steps; i++) {
         const dist = bodyR * 0.5 + i * skill.stepDist;
         const [sx, sz] = clampArena(e.x + ux * dist, e.z + uz * dist);
-        endX = sx;
-        endZ = sz;
         const extra = { color: skill.color, skill: skill.name };
         if (i === 1 && (skill.ranged || airShot)) extra.fireLine = { ux, uz, shot: airShot ?? skill.shot };
-        if (i === skill.steps && !skill.ranged) extra.rushTo = { x: endX, z: endZ, home };
-        this.windUp(e, sx, sz, skill.radius, skill.windup + (i - 1) * 0.14, skill.blow, skill.look, extra);
+        if (!skill.ranged && (i === skill.steps || e.kind === 'cockatrice')) extra.rushTo = { x: sx, z: sz, home };
+        this.windUp(e, sx, sz, skill.radius, skill.windup + (i - 1) * CHARGE_STEP_TIME, skill.blow, skill.look, extra);
       }
       return skill;
     }
@@ -7816,6 +7813,7 @@ export class Game {
       }
       this.quakes.splice(this.quakes.indexOf(q), 1);
       const spec = ENEMY_KINDS[q.kind], e = q.by;
+      if (q.kind === 'cockatrice' && (q.look === 'slam' || q.look === 'nova')) e.strike = 0.35;
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
       if (q.rushTo) {
         const { x: rx, z: rz, home } = q.rushTo;

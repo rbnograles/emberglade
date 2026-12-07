@@ -6,6 +6,7 @@ import { toGeometry } from '../environment/chunks.js';
 import { PACK_SCALE } from '../engine/models.js';
 import { ENEMY_KINDS, SONIC_BURST, sonicBurstEnvelope } from '../../game/simulation/game.js';
 import { tossHeight } from '../../game/combat/katana-stances.js';
+import { CHARGE_STEPS, CHARGE_STEP_TIME } from '../../game/combat/bossfight.js';
 import { isGreat } from '../../game/creatures/mythics.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from '../creature-rigs/creatures.js';
@@ -3655,6 +3656,7 @@ const GAITS = {
   golem: { pace: 3.5, hop: 0.06, sway: 0.1 }, spitter: { pace: 7, hop: 0.18, sway: 0.05 },
   frostprowler: { pace: 12, hop: 0.06, sway: 0.04 }, kilncrab: { pace: 14, hop: 0.03, sway: 0.05 },
   snapper: { pace: 6, hop: 0, sway: 0 },
+  cockatrice: { pace: 11, hop: 0.14, sway: 0.045 },
 };
 // for the kinds with no gait of their own (the mythical ones), by how their rig says they move
 const RIG_GAITS = {
@@ -3942,27 +3944,49 @@ export class Enemies {
       const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[rig.gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
-      const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
+      const cockatrice = e.kind === 'cockatrice';
+      const skill = cockatrice && e.skillShow > 0 ? e.activeSkill?.id : null;
+      const windup = e.windup ?? 0;
+      const skillPose = windup > 0 || (e.skillShow > 0.55 && e.strike > 0);
+      const slamming = skill === 'slam' && skillPose;
+      const plague = skill === 'nova' && skillPose;
+      const chargeTime = (CHARGE_STEPS - 1) * CHARGE_STEP_TIME - windup;
+      const bounding = skill === 'charge' && windup > 0 && chargeTime >= -CHARGE_STEP_TIME;
+      const boundBeat = bounding ? Math.sin(chargeTime * Math.PI / CHARGE_STEP_TIME) : 0;
+      const stride = bounding ? boundBeat : slamming ? 0 : Math.sin(t * gait.pace) * v.step;
+      const idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
       const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
-      const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike) : null;
-      if (wing?.gust) {
-        const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
-        this.gusts.blow(v.group.position.x, e.y, v.group.position.z, this.game.ground?.(e.x, e.z) ?? 0, reach, wing.gust);
+      const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike, slamming || plague, bounding) : null;
+      const downstroke = slamming && strike >= 0.55;
+      const gust = downstroke && !v.slamDownstroke ? 1 : wing?.gust;
+      v.slamDownstroke = downstroke;
+      if (gust) {
+        const reach = cockatrice ? 3 : 3.2 * v.group.scale.x; // half the wingspan, in tiles
+        this.gusts.blow(v.group.position.x, e.y, v.group.position.z, this.game.ground?.(e.x, e.z) ?? 0, reach, gust);
       }
       // a far stand-in does not move its limbs: only where it stands, faces and squashes
       if (!distant) for (const p of v.parts) {
         const r = p.mesh.rotation;
-        if (p.kind === 'leg') r.z = stride * p.phase * 0.65;
+        if (p.kind === 'leg') {
+          r.z = stride * p.phase * (cockatrice ? 0.48 : 0.65);
+          if (cockatrice) r.x += ((slamming ? -p.phase * 0.12 : 0) - r.x) * Math.min(1, dt * 10);
+        }
+        else if (p.kind === 'hock') r.z = -Math.max(0, stride * p.phase) * 0.68;
         else if (p.kind === 'arm') r.z = stride * p.phase * 0.5 + idle * 0.05 + strike * 2.1; // thrown up and forward
+        else if (cockatrice && p.kind === 'head') r.z = plague ? Math.PI * 35 / 180 : idle * 0.035 - Math.abs(stride) * 0.09 - strike * 0.5;
+        else if (cockatrice && p.kind === 'jaw') r.z = -(bounding ? 0 : Math.PI / 180 * (6 + 32 * (plague ? 1 : strike)));
         else if (p.kind === 'head') r.z = idle * 0.05 + stride * 0.05 + (kind.ranged ? strike * 0.55 : -strike * 0.5); // spitters rear back, biters snap down
         else if (p.kind === 'jaw') r.z = -(0.12 + idle * 0.06 + strike * 0.9);
         else if (p.kind === 'wing') r.set(-p.phase * wing.up, -p.phase * wing.sweep, 0); // raised about the body's length, swept back
         else if (p.kind === 'wingtip') r.set(-p.phase * wing.tip, -p.phase * wing.tipSweep, 0);
         else if (p.kind === 'tail') {
-          r.y = Math.sin(t * (kind.sea ? 7 : 4)) * (kind.sea ? 0.55 : 0.3) * (kind.sea ? 0.4 + v.step * 0.6 : 1);
-          r.z = strike * 0.4;
+          r.y = cockatrice ? Math.sin(t * 5) * 0.36 - stride * 0.12 : Math.sin(t * (kind.sea ? 7 : 4)) * (kind.sea ? 0.55 : 0.3) * (kind.sea ? 0.4 + v.step * 0.6 : 1);
+          r.z = cockatrice ? -0.82 * (slamming ? 1 - strike * 0.65 : strike) : strike * 0.4;
+        } else if (p.kind === 'tailtip') {
+          r.y = Math.sin((t - 0.15) * 5) * 0.26;
+          r.z = -0.52 * (slamming ? 1 - strike : strike);
         }
       }
       const tracksHero = !e.dummy && (e.dungeon?.isBoss || (e.engaged > 0 && isGreat(kind.tier)));
@@ -3974,7 +3998,7 @@ export class Enemies {
         dir = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
       }
       const lunge = strike * 0.45;
-      const lift = kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
+      const lift = bounding ? Math.abs(boundBeat) * 0.35 : kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
       // shrink as daylight burns it away; squash flat at each blow and spring back past round in
       // POP_TIME, settling at exactly its own size (popScale), rather than holding squashed all its stun
       const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2)));
@@ -3989,7 +4013,7 @@ export class Enemies {
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);
-      if (!distant && rig.headIndex >= 0 && (tracksHero || v.gazing)) this.poseBossHeads(v, tracksHero ? player : null, dt, kind.sea);
+      if (!distant && rig.headIndex >= 0 && (tracksHero || v.gazing)) this.poseBossHeads(v, tracksHero && !plague ? player : null, dt, kind.sea);
       if (v.batched) this.fadeFlash(e, v, dt);
       else this.flashStruck(e, v, dt);
     }

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { Box3, Scene, Vector3 } from 'three';
+import { ENEMY_KINDS } from '../../src/game/simulation/game.js';
+import { Enemies } from '../../src/render/characters/characters.js';
+import { ENEMY_RIGS } from '../../src/render/creature-rigs/creatures.js';
 import { creatureSurface } from '../../src/render/creature-rigs/creature-surface.js';
 import { Vox } from '../../src/render/engine/voxel.js';
 
@@ -21,5 +25,45 @@ describe('creature surface detail', () => {
     const finish = creatureSurface({ tier: 'abomination', tint: 0xa83b21 });
     expect(finish(0x655958, 6, 4, 3, 4)).toBe(finish(0x655958, 6, 4, -4, 5));
     expect(finish(0xff7121, 6, 4, 3, 4)).toBe(0xff7121);
+  });
+});
+
+describe('Cockatrice', () => {
+  it('fits the boss mesh budget and the bestiary dimensions', () => {
+    const rig = ENEMY_RIGS.cockatrice;
+    const triangles = [rig.body, ...rig.parts.map((part) => part.model)].reduce((sum, mesh) => sum + mesh.idx.length / 3, 0);
+    expect(triangles).toBeLessThanOrEqual(28000);
+    const enemy = { id: 1, kind: 'cockatrice', x: 0, y: 0, z: 0, hp: ENEMY_KINDS.cockatrice.hp };
+    const view = new Enemies(new Scene(), { enemies: [enemy], projectiles: [] });
+    view.update(0, -enemy.id);
+    const bounds = new Box3().setFromObject(view.shown.get(enemy.id).group);
+    const size = bounds.getSize(new Vector3());
+    expect(size.x).toBeCloseTo(6.7, 1);
+    expect(size.y).toBeCloseTo(5.7, 1);
+    expect(bounds.min.y).toBeCloseTo(0);
+  });
+
+  it('opens its hinged jaw on Plague Ring and braces for Venomous Slam', () => {
+    const enemy = { id: 1, kind: 'cockatrice', x: 0, y: 0, z: 0, hp: ENEMY_KINDS.cockatrice.hp };
+    const view = new Enemies(new Scene(), { enemies: [enemy], projectiles: [] });
+    view.update(0, -enemy.id);
+    const parts = view.shown.get(enemy.id).parts;
+    const head = parts.find((part) => part.kind === 'head').mesh;
+    const jaw = parts.find((part) => part.kind === 'jaw').mesh;
+    const [left, right] = parts.filter((part) => part.kind === 'wing').map((part) => part.mesh);
+    expect(jaw.parent).toBe(head);
+    expect(jaw.rotation.z).toBeCloseTo(-Math.PI / 30);
+    Object.assign(enemy, { windup: 1.25, skillShow: 2, activeSkill: { id: 'nova' } });
+    view.update(0.3, 0);
+    expect(head.rotation.z).toBeCloseTo(35 * Math.PI / 180);
+    expect(jaw.rotation.z).toBeCloseTo(-38 * Math.PI / 180);
+    expect(-left.rotation.x).toBeCloseTo(right.rotation.x);
+    expect(Math.abs(left.rotation.x)).toBeLessThan(0.3);
+    enemy.activeSkill = { id: 'slam' };
+    view.update(0.3, 0);
+    const [leg] = parts.filter((part) => part.kind === 'leg');
+    expect(leg.mesh.rotation.x).toBeLessThan(0);
+    expect(leg.mesh.rotation.z).toBe(0);
+    expect(parts.find((part) => part.kind === 'tail').mesh.rotation.z).toBeLessThan(0);
   });
 });

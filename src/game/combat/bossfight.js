@@ -43,6 +43,7 @@ export const BOSS_SKILL_COUNT = 4;
 
 /** Timing and geometry constants for Boss Skill 2 (Charge / Line Assault). */
 export const CHARGE_WINDUP = 1.0, CHARGE_BLOW = 1.4, CHARGE_STEPS = 4, CHARGE_STEP_DIST = 2.6, CHARGE_RADIUS = 2.4;
+export const CHARGE_STEP_TIME = 0.14;
 
 /** Timing and geometry constants for Boss Skill 3 (Donut Shockwave / Radial Nova). */
 export const NOVA_WINDUP = 1.25, NOVA_BLOW = 1.35, NOVA_INNER = 2.6, NOVA_OUTER = 8.2, NOVA_VOLLEY = 6;
