@@ -16,6 +16,7 @@ import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
 import { Chronicle } from './ui/chronicle.js';
+import { Leaderboard } from './ui/leaderboard.js';
 import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
@@ -663,6 +664,7 @@ const sheet = new Sheet(game);
 // Pages unlock one-by-one as you discover them; only `?arena` opens every page from the start.
 const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
 const chronicle = new Chronicle(game, { all: arenaMode, portrait: picture });
+const leaderboard = new Leaderboard(game);
 // the chronicle and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
 for (const [button, model] of [['btn-chronicle', 'icon_chronicle'], ['touch-chronicle', 'icon_chronicle'], ['btn-pack', 'icon_bag']]) {
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
@@ -1374,6 +1376,11 @@ onPress($('btn-pack'), () => {
   if (!paused) panels.toggle();
   sfx('ui');
 });
+onPress($('btn-leaderboard'), () => {
+  if (paused) return;
+  leaderboard.toggle();
+  sfx('ui');
+});
 $('btn-view').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   if (!paused) view.toggle();
@@ -1551,6 +1558,7 @@ addEventListener('keydown', (e) => {
     }
     if (cancelAim()) return;
     if (bigmap.open) bigmap.hide();
+    else if (leaderboard.open) leaderboard.hide();
     else if (chronicle.open) chronicle.hide();
     else if (sheet.open) sheet.hide();
     else if (panels.open) panels.hide();
@@ -2522,7 +2530,7 @@ function skillAim(a = null, reachOver = null) {
 let aiming = null;
 const CANCEL_DRAG = 40, CANCEL_BACK = 22; // pixels: dragged out at least this far, then back within this
 function beginAim(slot, e = null, code = null) {
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
   aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0, at: performance.now() };
@@ -2583,7 +2591,7 @@ function updateSkillGuide() {
   // a skill that charges while held shows its charge growing round the caster (skillFx.charge)
   skillFx.charge = active?.charged && !paused ? { id, look: active.look ?? id, k: Math.min(1, (performance.now() - aiming.at) / 1000 / CHARGE_MAX) } : null;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return void skillGuide.hide();
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return void skillGuide.hide();
   // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
   // on the creature under the cursor, up at its height when it flies (blade.aloft), or on the ground.
   const blade = game.actives?.blade;
@@ -2691,7 +2699,7 @@ function holdStill(seconds) {
  * @returns {void}
  */
 function castSkill(slot, aim = skillAim()) {
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
   if (id === 'dash' && game.actives.dash) playerModel.facing = Math.atan2(game.actives.dash.dx, game.actives.dash.dz);
@@ -2850,7 +2858,7 @@ const controllers = installControllers(canvas, {
   // a tap on the world acts on that spot at once, as a click would; on a creature it strikes it only
   // if it is a foe (tapStrikes), and a double tap shows what it is
   tap: (x, y, taps = 1) => {
-    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open) return;
+    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open || leaderboard.open) return;
     const seen = creatureAt(x, y), now = performance.now();
     if (taps > 2 && inspected && now < inspected.from) inspected = null;
     else if (taps === 2 && seen) inspected = { hit: seen, from: now + DOUBLE_TAP_MS, until: now + DOUBLE_TAP_MS + INSPECT_MS, shown: false };
@@ -2885,6 +2893,7 @@ const controllers = installControllers(canvas, {
   command(action) {
     if (action === 'back') {
       if (bigmap.open) bigmap.hide();
+      else if (leaderboard.open) leaderboard.hide();
       else if (chronicle.open) chronicle.hide();
       else if (sheet.open) sheet.hide();
       else if (panels.open) panels.hide();
@@ -2925,7 +2934,7 @@ const controllers = installControllers(canvas, {
       }
       return void showSkillPad(!touchControls.classList.contains('skills-mode'));
     }
-    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open) return;
+    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open || leaderboard.open) return;
     if (action === 'strike') {
       const need = touchNeed();
       if (need) return void tendNeed(need);
@@ -2951,7 +2960,7 @@ const controllers = installControllers(canvas, {
 $('close-pack').addEventListener('click', () => panels.hide());
 $('map-close').addEventListener('click', () => bigmap.hide()); // its filters and locate button are the map's own
 $('bounty-hud')?.addEventListener('click', () => {
-  if (paused || panels.open || sheet.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || chronicle.open || leaderboard.open) return;
   if (!isFeatureUnlocked(game, 'mercenaries')) return;
   openBounty(game, () => hud.refresh());
 });
@@ -3030,7 +3039,7 @@ setWorldHover(({ x, y, hasPointer }) => {
     return null;
   };
   if (paused || drag) return hide();
-  if (front.open || bigmap.open || panels.open || sheet.open || chronicle.open) return hide();
+  if (front.open || bigmap.open || panels.open || sheet.open || chronicle.open || leaderboard.open) return hide();
   if (touchMode) {
     if (game.inCombat) inspected = null; // combat mode: no details card over the fight
     // no cursor to hover with: the creature last double-tapped, its card above it while it lasts
@@ -3146,7 +3155,7 @@ function frame(now) {
   if (quality.frame(now - last, { fighting: game.inCombat })) applyGraphics();
   probe.frame(now - last);
   last = now;
-  const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : chronicle.open ? chronicle.root : null;
+  const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : leaderboard.open ? leaderboard.root : chronicle.open ? chronicle.root : null;
   const modalOpen = !!activePanel || !!document.querySelector('dialog[open]');
   controllers.poll(dt, activePanel);
   view.updateBlocked(modalOpen);
@@ -3883,7 +3892,7 @@ function step(dt, realDt = dt) {
       clickBuffered = -1;
     }
   } else clickBuffered = -1;
-  const wantUse = (lmb || (clicked && !bladeLock) || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !chronicle.open && !front.open;
+  const wantUse = (lmb || (clicked && !bladeLock) || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !chronicle.open && !leaderboard.open && !front.open;
   if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {

@@ -1,4 +1,5 @@
-import { summarise } from './game/summary.js';
+import { summarise, summariseAccomplishments } from './game/summary.js';
+import { normalizeCloudRow } from './game/leaderboard.js';
 import { writeSave, holdsNewerSave } from './game/save.js';
 import { extractPreferences } from './game/cloud-sync.js';
 import { settings } from './settings.js';
@@ -210,16 +211,119 @@ export async function syncWorld(game, slot, auto = false) {
   const updated_at = new Date(savedAt).toISOString();
   const save = { ...game.serialize(), savedAt, preferences: extractPreferences(settings) };
   const stats = summarise(game);
+  const fullStats = summariseAccomplishments(game);
   say('Saving to the cloud…');
   const saved = await attempt('Saving to the cloud', (c) =>
     c.from('saves').upsert({ user_id: cloud.userId, slot, data: save, day: stats.day, level: stats.level, updated_at }, { onConflict: 'user_id,slot' }));
   if (!saved) return false;
   writeSave(game, slot, savedAt);
-  await attempt('Recording progress', (c) =>
-    c.from('players').upsert({ user_id: cloud.userId, slot, ...stats, updated_at }, { onConflict: 'user_id,slot' }));
+  await upsertPlayerProgress(slot, fullStats, stats, updated_at);
   cloud.lastSync = new Date(savedAt);
   say('Saved to the cloud at ' + cloud.lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
   return true;
+}
+
+let legacyPlayersSchema = false;
+
+/**
+ * Upserts the player's World Leaderboard row into `public.players`, falling back gracefully
+ * to the original 8-column `schema.sql` payload if `supabase/leaderboard.sql` has not been applied yet.
+ *
+ * How: Attempts an upsert with `fullStats` unless a prior call already detected missing columns
+ * (`42703` / `PGRST204`), in which case it writes `legacyStats` so cloud saves never fail.
+ * Why: Lets the frontend ship immediately without breaking Supabase projects that have not yet run
+ * the additive `supabase/leaderboard.sql` migration.
+ * Benefits:
+ * - Zero downtime or failed cloud saves across schema rollouts.
+ * - Automatically sends full accomplishment metrics as soon as the migration is applied.
+ *
+ * @param {number} slot - World slot (1–3).
+ * @param {Object} fullStats - Full payload from `summariseAccomplishments(game)`.
+ * @param {Object} legacyStats - Core payload from `summarise(game)`.
+ * @param {string} updated_at - ISO timestamp matching `public.saves.updated_at`.
+ * @returns {Promise<boolean>} True if the progress upsert succeeded.
+ */
+async function upsertPlayerProgress(slot, fullStats, legacyStats, updated_at) {
+  const client = await connect();
+  if (!client) return false;
+  if (!legacyPlayersSchema) {
+    const { error } = await client
+      .from('players')
+      .upsert({ user_id: cloud.userId, slot, ...fullStats, updated_at }, { onConflict: 'user_id,slot' });
+    if (!error) return true;
+    const missingColumn = error.code === '42703' || error.code === 'PGRST204' || /column|schema cache/i.test(error.message ?? '');
+    if (!missingColumn) {
+      say(`Recording progress failed: ${error.message ?? error}`);
+      return false;
+    }
+    legacyPlayersSchema = true;
+  }
+  const res = await attempt('Recording progress', (c) =>
+    c.from('players').upsert({ user_id: cloud.userId, slot, ...legacyStats, updated_at }, { onConflict: 'user_id,slot' }));
+  return !!res;
+}
+
+/**
+ * Fetches global World Leaderboard accomplishment entries from Supabase.
+ *
+ * How: Calls `public.get_world_leaderboard(p_limit, p_category)` RPC when cloud is enabled.
+ * If the RPC is not yet installed (`PGRST202`), transparently falls back to reading `public.players`
+ * directly (which `schema.sql` already opens for public leaderboard reads) and normalizes every row
+ * via `normalizeCloudRow()`.
+ * Why: Powers real-time cross-player rankings without interrupting gameplay or mutating `cloud.status`
+ * on transient read failures.
+ * Benefits:
+ * - Works out of the box with both `leaderboard.sql` (usernames + full stats) and legacy `schema.sql`.
+ * - Returns explicit mode metadata (`'rpc' | 'legacy' | 'offline' | 'error'`) for clear UI badges.
+ *
+ * @param {{ category?: string, limit?: number }} [options={}]
+ * @returns {Promise<{ mode: 'rpc'|'legacy'|'offline'|'error', rows: Array<Object>, error: string|null }>}
+ */
+export async function fetchLeaderboard({ category = 'overall', limit = 50 } = {}) {
+  if (!cloud.enabled) return { mode: 'offline', rows: [], error: null };
+  const client = await connect();
+  if (!client) return { mode: 'error', rows: [], error: cloud.status || 'Could not reach cloud.' };
+
+  try {
+    const { data, error } = await client.rpc('get_world_leaderboard', {
+      p_limit: limit,
+      p_category: category,
+    });
+    if (!error && Array.isArray(data)) {
+      return {
+        mode: 'rpc',
+        rows: data.map((r) => normalizeCloudRow(r, cloud.userId)),
+        error: null,
+      };
+    }
+    const missingRpc = error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+    if (!missingRpc && error) {
+      return { mode: 'error', rows: [], error: error.message ?? 'Could not load leaderboard.' };
+    }
+  } catch (err) {
+    // Fall through to legacy players table read if RPC threw unexpectedly
+    if (!/function|PGRST202/i.test(String(err?.message ?? ''))) {
+      return { mode: 'error', rows: [], error: err?.message ?? 'Could not load leaderboard.' };
+    }
+  }
+
+  try {
+    const { data, error } = await client
+      .from('players')
+      .select('user_id, slot, seed, day, level, difficulty, goals_done, keepers_found, keepers_restored, finished, updated_at')
+      .order('level', { ascending: false })
+      .order('keepers_restored', { ascending: false })
+      .order('day', { ascending: false })
+      .limit(Math.max(1, Math.min(limit * 2, 150)));
+    if (error) return { mode: 'error', rows: [], error: error.message ?? 'Could not load leaderboard.' };
+    return {
+      mode: 'legacy',
+      rows: (data ?? []).map((r) => normalizeCloudRow(r, cloud.userId)),
+      error: null,
+    };
+  } catch (err) {
+    return { mode: 'error', rows: [], error: err?.message ?? 'Could not load leaderboard.' };
+  }
 }
 
 /**
