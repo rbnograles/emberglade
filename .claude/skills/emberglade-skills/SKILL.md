@@ -10,10 +10,10 @@ the game decides **what happens**, the view only **shows** it.
 
 | Layer | File | What goes there |
 |---|---|---|
-| Data | `src/game/skilltree.js` | The node: `kind`, numbers per rank, `look`, description, level, cost, quest |
-| Rules | `src/game/actives.js` | `cast_<kind>`, the phases and timers, hits, immunity, events emitted |
-| Look | `src/render/skillfx.js` | Effects driven by events and by reading game state each frame |
-| Wiring | `src/main.js`, `src/render/characters.js`, `src/render/skillaim.js`, `src/ui/skillbar.js` | Input lock, pose, facing, aim preview, sounds, icon |
+| Data | `src/game/progression/skilltree.js` | The node: `kind`, numbers per rank, `look`, description, level, cost, quest |
+| Rules | `src/game/combat/actives.js` | `cast_<kind>`, the phases and timers, hits, immunity, events emitted |
+| Look | `src/render/effects/skillfx.js` | Effects driven by events and by reading game state each frame |
+| Wiring | `src/main.js`, `src/render/characters/characters.js`, `src/render/effects/skillaim.js`, `src/ui/skills/skillbar.js` | Input lock, pose, facing, aim preview, sounds, icon |
 
 ## 1. Data: the node in skilltree.js
 
@@ -87,7 +87,7 @@ A big skill is a short sequence of **phases**, each with its own timer, held in 
 - `sprite(name, x, y, z, { hex, size, grow, life, opacity, face, turn, spin, rise, drift, follow, fade, add, order, delay })`
   draws a soft textured sprite: smoke, fire, glows, rings and runes, which flat boxes can't. Textures
   are CC0 Kenney pictures in `assets/kenney_fx/` (credit in its `License.txt`), named in
-  `render/fx-sprites.js`; `explosion`, `puff` and `darksmoke` are animated sheets. They are white
+  `render/effects/fx-sprites.js`; `explosion`, `puff` and `darksmoke` are animated sheets. They are white
   shapes, tinted by `hex` with normal blending, so colour holds in daylight (`add: true` only for
   white). `face`: `'camera'`, `'ground'`, or a yaw. Sprites live in `this.puffs`, outside `FX_MAX`.
   `shockRing(x, y, z, r, hex, { dust })` is the soft ground ring and dust of a heavy landing.
@@ -131,7 +131,7 @@ What the user has signed off on, and what was rejected:
 ## 5. Wiring
 
 - **Camera move**: big skills move the follow camera, as Hero Descent has its own view.
-  `render/skillcam.js` holds the moves (`MOVES`: `wide`, `sky`, `well`, `orbit`, `punch`, and the
+  `render/cameras/skillcam.js` holds the moves (`MOVES`: `wide`, `sky`, `well`, `orbit`, `punch`, and the
   sword art phases `bladePose`, `bladeCharge`, `bladeDash`, `bladeCut`), and maps skills to them in
   `SKILL_MOVES`. A move is a list of beats, `[time, pose]`. A pose is `dist`, `pitch`, `yaw`, `fov`,
   `focus` (toward the skill's point). Main.js lays it over the player's own view, slides it along rock
@@ -150,14 +150,14 @@ What the user has signed off on, and what was rejected:
   effects belong.
 - **Sound**: map the kind in the `'skill'` sound table and each phase on its own event (`draw` for the
   stance, `shoot` for the dash, `boom` for the cut).
-- **Icon**: `GLYPHS[id]` in `src/ui/skillbar.js`, an SVG path on a 24×24 viewBox coloured by
+- **Icon**: `GLYPHS[id]` in `src/ui/skills/skillbar.js`, an SVG path on a 24×24 viewBox coloured by
   `var(--glyph)`. Use bold filled shapes (`style="fill:var(--glyph);stroke:none"`) that read at slot
   size, such as a crescent slash or a four-point star, plus a few short strokes. Thin outlines and
   busy ray fans were rejected twice.
 
 ## 6. Tests
 
-Add a suite per skill family (see `tests/blade-arts.test.js`). Use `new Game({ seed: 1 })`, turn off
+Add a suite per skill family (see `tests/combat/blade-arts.test.js`). Use `new Game({ seed: 1 })`, turn off
 spawn timers, set `progress.level`, raise Spirit, learn the skill with `ranks.set(id, 1)`, and step
 `g.tick(0.02)`. Cover:
 
@@ -210,7 +210,7 @@ Both are drawn in skillfx.js from plain game events, with no skill node.
   ground (blades that cleave), `wave` throws a crescent on past the blow (only where the hint
   promises waves or arcs), `dark` lays a shadow behind the cut, `double` cuts twice.
 - A new weapon gets a theme entry in the same change. A hint that names an element ("icy arcs",
-  "eclipse blade waves") must be matched by its `style`. `tests/dive-and-blades.test.js` runs every
+  "eclipse blade waves") must be matched by its `style`. `tests/combat/dive-and-blades.test.js` runs every
   melee weapon and fails if one draws nothing or leaves something behind.
 - Each swing's cut is `cut()` between hero and foe, tilted by `SLASH_COMBO` so a run of swings does
   not repeat. Keep a touch small and at the point struck: swings come every 0.3 s.

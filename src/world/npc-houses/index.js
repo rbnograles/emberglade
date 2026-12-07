@@ -53,7 +53,7 @@ export const TEACHER_HERMITAGE_BUILDERS = Object.freeze({
  * Loads and compiles the dedicated NPC house & yard `Plan` for a Path Teacher's `pathId`.
  *
  * @param {string} pathId - Progression path id (`'invocations'`, `'forge'`, `'artisan'`, `'hunter'`, `'arcanist'`, `'vanguard'`, `'sovereign'`, `'hearths'`).
- * @returns {import('../plan.js').Plan} Compiled `1 × 1 × 1` hermitage blueprint.
+ * @returns {import('../settlements/plan.js').Plan} Compiled `1 × 1 × 1` hermitage blueprint.
  */
 export function buildTeacherHermitagePlan(pathId) {
   const build = TEACHER_HERMITAGE_BUILDERS[pathId] ?? buildKaienHermitage;

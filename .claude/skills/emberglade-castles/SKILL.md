@@ -1,6 +1,6 @@
 ---
 name: emberglade-castles
-description: How Emberglade castles, towers, curtain walls, gatehouses, castle approach roads, keeps, great halls, lighthouses and watchtowers are designed to read as polished, how a castle grows from a single tower to a crowned citadel, and how that maps onto castle(), roundTower, curtain and the fortress tiers (src/world/structures.js, src/world/fortresses.js). Use when building or changing a castle, fortress, keep, tower, wall, gate, spire, battlement, lighthouse or castle road, when sizing a fortress tier, when laying out what raids attack, or when the user sends Minecraft castle references ("bigger castle", "ganito yung castle").
+description: How Emberglade castles, towers, curtain walls, gatehouses, castle approach roads, keeps, great halls, lighthouses and watchtowers are designed to read as polished, how a castle grows from a single tower to a crowned citadel, and how that maps onto castle(), roundTower, curtain and the fortress tiers (src/world/settlements/structures.js, src/world/settlements/fortresses.js). Use when building or changing a castle, fortress, keep, tower, wall, gate, spire, battlement, lighthouse or castle road, when sizing a fortress tier, when laying out what raids attack, or when the user sends Minecraft castle references ("bigger castle", "ganito yung castle").
 ---
 
 # Emberglade castles
@@ -61,7 +61,7 @@ the lake tower, the stage ladder, and the mine under the castle. The phased plan
    - Vary tower heights and radii, and make the keep or great tower the tallest by a clear margin.
    - Spires are steep and tall, about two to three times the tower's radius in height, and flare
      at the eave. They are the castle's signature from the village and from the far view
-     (`render/distant.js`).
+     (`render/environment/distant.js`).
    - Leave a few towers flat-topped with battlements, for contrast. `crown: true` gives one, with
      a campfire as its brazier (a real fire light at night).
    - Never six identical spires in a row.
@@ -129,7 +129,7 @@ the lake tower, the stage ladder, and the mine under the castle. The phased plan
 
 ## The code
 
-- **`castle(rand, court, design, shapeSpec)`** (`world/structures.js`) builds, in order:
+- **`castle(rand, court, design, shapeSpec)`** (`world/settlements/structures.js`) builds, in order:
   1. the inner yard, its curtain (`curtain`, `INNER_WALL` = 7 storeys) and the gate block;
   2. six round towers (`INNER_TOWER`);
   3. the keep, from `KEEPS.palace`, `KEEPS.donjon` or `KEEPS.hall`, chosen by `castleDesign`;
@@ -142,20 +142,20 @@ the lake tower, the stage ladder, and the mine under the castle. The phased plan
   - Only the cardinal faces are pierced: a window on each at the top storey and arrow loops every
     third storey below. A stair spirals up inside. On top goes a spire, a hip roof (square
     towers) or a `ballista_mount` or `cannon_mount`.
-  - The spires are `spireId(colour, radius)` from `world/castle-roofs.js`: colours `''`, `'_red'`
+  - The spires are `spireId(colour, radius)` from `world/settlements/castle-roofs.js`: colours `''`, `'_red'`
     and `'_teal'`, radius 1 to 3.
   - A taller or flared spire is a new model and a new id. Keep the old ids, because saves and
     tests name them.
 - **Fixed anchors.** `CASTLE_LOOKOUT`, `GUILD_BOARD.castle`, the royal hoard spot and the
   `castleTowers` and `castleWallPosts` outputs are read by other modules: lookouts, defences, the
   garrison and the guild. Move them only together with those modules.
-  - `render/defences.js` draws the tower weapons.
+  - `render/environment/defences.js` draws the tower weapons.
   - `castleGround` gives the hill under the castle, the cliff apron out to `CASTLE_CLIFF_EDGE`.
-- **Fortresses.** `world/fortresses.js` places 48 named fortresses in six `FORTRESS_TIERS`, from
+- **Fortresses.** `world/settlements/fortresses.js` places 48 named fortresses in six `FORTRESS_TIERS`, from
   Outpost Palisade (Lv 12, radius 21) to Unbound Citadel (Lv 650+, radius 33).
   `buildFortressStructure` reuses `Plan`, `roundTower` and `roofOver`. Grow its layouts by the
   stage table above. Bump `FORTRESS_LAYOUT_VERSION` when the layout changes.
-- **Raids.** `game/raids.js` sends creature raids at dusk (`RAID_DUSK`) every `RAID_EVERY` days.
+- **Raids.** `game/simulation/raids.js` sends creature raids at dusk (`RAID_DUSK`) every `RAID_EVERY` days.
   Raiders spawn `RAID_SPAWN_RADIUS` tiles from the target. A raid that breaks through counts toward
   `MAX_RAID_BREAKS`, and past that the world crumbles. So walls, gates and wall walks are
   gameplay, not scenery:
@@ -171,7 +171,7 @@ then:
 - **A raid area is the approach and the walls seen as a fight:** where raiders come from, where
   they are slowed, and where the defender stands.
 - **A dungeon hall borrows the great hall** (rule 8). Dungeon floors are laid out in
-  `world/dungeons.js` (`buildDungeonStructure`, `buildCaveFloorLayout`).
+  `world/features/dungeons.js` (`buildDungeonStructure`, `buildCaveFloorLayout`).
 
 ## Verify, every time
 

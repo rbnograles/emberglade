@@ -4,7 +4,7 @@ Emberglade scales character levels from Level `1` to `MAX_LEVEL` (`1000`). Every
 
 ## 1. Level Curve (`xpToNext`)
 
-`src/game/progress.js` ties level requirements directly to the XP of same-level regular creatures.
+`src/game/progression/progress.js` ties level requirements directly to the XP of same-level regular creatures.
 
 - **Level 1 to Level 2:** Fixed at `45` XP to pace Hesper's Prologue cleanly.
 - **Level 2 to Level 1000:**
@@ -13,7 +13,7 @@ Emberglade scales character levels from Level `1` to `MAX_LEVEL` (`1000`). Every
   - `xpToNext(level)` computes `LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)` where `LEVELLED_KILL_SHARE = 0.45`.
   - The result rounds to the nearest `5` XP below Level `10` or nearest `10` XP from Level `10` upward, with a floor of `flatXpToNext(level)`.
 
-### `mightAt(level)` Anchor Curve (`src/game/mythics.js`)
+### `mightAt(level)` Anchor Curve (`src/game/creatures/mythics.js`)
 
 `mightAt(level)` interpolates `hp`, `hit`, and `xp` exponentially between these anchors:
 
@@ -29,7 +29,7 @@ Emberglade scales character levels from Level `1` to `MAX_LEVEL` (`1000`). Every
 
 ## 2. Global XP Multipliers (`gainXp`)
 
-All player XP passes through `Game.gainXp(n)` in `src/game/game.js`.
+All player XP passes through `Game.gainXp(n)` in `src/game/simulation/game.js`.
 
 ```text
 scaled = n * rules.xp * (1 + mod('xp') + guild.xpBonus) + xpCarry
@@ -42,7 +42,7 @@ scaled = n * rules.xp * (1 + mod('xp') + guild.xpBonus) + xpCarry
 
 ## 3. Sources of Experience
 
-### Game Actions (`xpFor` in `src/game/progress.js`)
+### Game Actions (`xpFor` in `src/game/progression/progress.js`)
 
 | Action Prefix | Base XP | Notes |
 | --- | --- | --- |
@@ -57,9 +57,9 @@ scaled = n * rules.xp * (1 + mod('xp') + guild.xpBonus) + xpCarry
 | `craft:`, `trade`, `plant`, `place:` | 0 | No passive XP from crafting, building, or farming |
 | `dig`, `collect:`, `water` | 0 | No passive XP from digging, gathering, or watering |
 
-Restoring a ruined tower also grants a flat `60` XP (`RUIN_XP` in `src/game/game.js`).
+Restoring a ruined tower also grants a flat `60` XP (`RUIN_XP` in `src/game/simulation/game.js`).
 
-### Combat and Boss Kills (`killEnemy` in `src/game/game.js`)
+### Combat and Boss Kills (`killEnemy` in `src/game/simulation/game.js`)
 
 Trial echoes (`e.trialFoe`) grant `0` XP. All other kills compute `baseXp`:
 
@@ -68,7 +68,7 @@ Trial echoes (`e.trialFoe`) grant `0` XP. All other kills compute `baseXp`:
    - Creatures with their own canonical level use `LEVEL_XP[kind]` (`mightAt(level).xp` times `REGIONAL_WORTH[tier]` for regionals, rounded to `10`).
 2. **Scaled wild spawns:** If a non-dungeon enemy spawns above its base level, `baseXp` uses `Math.max(killXp, Math.round(mightAt(e.level).xp * 0.45))`.
 3. **Great creature multiplier:** `legendary`, `mythical`, `abomination`, and `absolute` bosses multiply `baseXp` by `GREAT_KILL_XP` (`3`).
-4. **Region XP taper (`regionXpScale` in `src/world/regions.js`):**
+4. **Region XP taper (`regionXpScale` in `src/world/geography/regions.js`):**
    - Regular creatures pay `100%` XP up to `regionCap(biome) + 25` (`XP_GRACE_LEVELS`).
    - Beyond the grace band, XP tapers linearly over `150` levels (`XP_TAPER_SPAN`) down to `0.25` (`XP_TAPER_FLOOR`). The game rounds the multiplier to the nearest percentage point.
    - The Twelve, Abominations, and Absolute bosses never taper (`taper = 1`).
@@ -76,15 +76,15 @@ Trial echoes (`e.trialFoe`) grant `0` XP. All other kills compute `baseXp`:
 
 ### Dungeons, Guild, Quests, Colosseum, Raids, and NPCs
 
-- **Dungeon floors (`src/game/dungeons.js`):** Clearing a regular floor grants `Math.max(15, Math.round(might.xp * 0.45))` bonus XP. Boss floors grant `Math.max(50, Math.round(might.xp * 1.2))` (or `2.5x` on the Final Boss floor).
+- **Dungeon floors (`src/game/simulation/dungeons.js`):** Clearing a regular floor grants `Math.max(15, Math.round(might.xp * 0.45))` bonus XP. Boss floors grant `Math.max(50, Math.round(might.xp * 1.2))` (or `2.5x` on the Final Boss floor).
 - **Dungeon Guild report & clear:** Reporting a dungeon pays `xpToNext(level) * reportXpShare * (0.8 + depthMult * 0.2)`. Clearing the final floor pays `xpToNext(level) * (firstClear ? 1.0 : 0.5) * (1 + tier * 0.18)`.
-- **Guild contracts (`src/game/guild.js`):** Pays `xpToNext(clampedLevel) * share`, where `share` is `0.25` (fetch), `0.30` (deliver), `0.33` (slay), `0.50` (hunt or rank trial).
-- **Progression Questlines (`src/game/questlines.js`):** Awards `Math.round(xpToNext(level) * r.xpLevels)`.
-- **Colosseum (`src/game/colosseum.js`):** Each downed challenger pays their `h.xp` immediately. Winning the bout pays an extra `25%` of total bout XP.
-- **Raids (`src/game/raids.js`):** Repelling a raid awards `25 + totalRaiders * 10` XP.
-- **Castle Garrison (`soldierXp` in `src/game/garrison.js`):** Beating a soldier pays `Math.round(8 + level^2 * 0.12)` (doubled for a Castle King). Townsfolk pay `0` XP.
+- **Guild contracts (`src/game/settlements/guild.js`):** Pays `xpToNext(clampedLevel) * share`, where `share` is `0.25` (fetch), `0.30` (deliver), `0.33` (slay), `0.50` (hunt or rank trial).
+- **Progression Questlines (`src/game/story/questlines.js`):** Awards `Math.round(xpToNext(level) * r.xpLevels)`.
+- **Colosseum (`src/game/simulation/colosseum.js`):** Each downed challenger pays their `h.xp` immediately. Winning the bout pays an extra `25%` of total bout XP.
+- **Raids (`src/game/simulation/raids.js`):** Repelling a raid awards `25 + totalRaiders * 10` XP.
+- **Castle Garrison (`soldierXp` in `src/game/settlements/garrison.js`):** Beating a soldier pays `Math.round(8 + level^2 * 0.12)` (doubled for a Castle King). Townsfolk pay `0` XP.
 
-## 4. Regional Level Ladder (`src/world/regions.js`)
+## 4. Regional Level Ladder (`src/world/geography/regions.js`)
 
 | Order | Biome ID | Level Band | Tier | Guardian (The Twelve) |
 | --- | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Abomination and Absolute territories (`Lv 950–1000`) spawn only in `ash` and `
 
 ## 5. Level-Up Rewards, Stats, and Unlocks
 
-### Feature Unlock Levels (`FEATURE_UNLOCK_LEVELS` in `src/game/unlocks.js`)
+### Feature Unlock Levels (`FEATURE_UNLOCK_LEVELS` in `src/game/progression/unlocks.js`)
 
 | Level | Feature Unlocked |
 | --- | --- |
@@ -118,7 +118,7 @@ Abomination and Absolute territories (`Lv 950–1000`) spawn only in `ash` and `
 
 Creature Breakouts unlock when you complete Act I.
 
-### Character Stats (`STATS` in `src/game/progress.js`)
+### Character Stats (`STATS` in `src/game/progression/progress.js`)
 
 Every point spent in any stat also adds `+1` max health (`HEALTH_PER_POINT`).
 
@@ -135,4 +135,4 @@ Every point spent in any stat also adds `+1` max health (`HEALTH_PER_POINT`).
 
 ### Mercenary Companion Curve
 
-Mercenaries do not use `xpToNext`. Instead, they level on `flatXpToNext(level)` in `src/game/progress.js`: `20 + level * 10` below Level `100`, and `1020 + (level - 100) * 3` from Level `100` to `1000`.
+Mercenaries do not use `xpToNext`. Instead, they level on `flatXpToNext(level)` in `src/game/progression/progress.js`: `20 + level * 10` below Level `100`, and `1020 + (level - 100) * 3` from Level `100` to `1000`.
