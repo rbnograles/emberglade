@@ -133,7 +133,7 @@ export const CREATURE_VISUAL_BOUNDS = Object.freeze({
   starstag: [3.68, 7.75],
   stormcrow: [3.48, 5.2],
   stormgiant: [12.39, 26.88],
-  stormmare: [6.01, 8.7],
+  stormmare: [6.19, 8.7],
   strawwight: [3.37, 7.52],
   sunlion: [5.1, 5.47],
   sunscarab: [7.96, 7.13],
