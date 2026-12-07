@@ -61,7 +61,9 @@ function skillsOf(kind, spec) {
   }
   const thrown = THROW_SHOTS[kind];
   if (thrown) out.push({ ic: '☄', kind: 'Thrown', name: `Hurl ${(SHOT_NAMES[thrown] ?? thrown).toLowerCase()}`, c: '#c87a3a', play: { type: 'throw', shot: thrown }, text: 'Throws at what it cannot reach: flyers, cliff tops and anything across water.' });
-  if (canFlyKind(kind)) out.push({ ic: '✈', kind: 'Trait', name: 'Flight', c: '#5ab0c8', text: 'Takes to the air to chase you up cliffs and over walls.' });
+  const breaksOut = isGreat(spec.tier) && !spec.sea && !spec.twelve && !spec.story; // keeps a pit, and breaks loose from it
+  if (canFlyKind(kind)) out.push({ ic: '✈', kind: 'Trait', name: 'Flight', c: '#5ab0c8', text: breaksOut ? 'Fights on the floor of its pit. When it breaks loose, it flies out and over walls.' : 'Takes to the air to chase you up cliffs and over walls.' });
+  else if (breaksOut) out.push({ ic: '⤒', kind: 'Trait', name: 'Great leap', c: '#a87a4a', text: 'When it breaks loose, it jumps out of its pit and over cliffs.' });
   if (spec.sea) out.push({ ic: '≈', kind: 'Trait', name: 'Deep hunter', c: '#26889a', text: 'Lives in deep salt water and hunts swimmers. It cannot follow you into a boat.' });
   if (spec.hours === 'day') out.push({ ic: '☀', kind: 'Trait', name: 'Daywalker', c: '#d8a020', text: 'Walks only while the sun is up.' });
   if (spec.hours === 'night') out.push({ ic: '☾', kind: 'Trait', name: 'Nightwalker', c: '#6a4ab8', text: 'Comes out only at night.' });

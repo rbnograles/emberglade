@@ -612,12 +612,9 @@ export const FLYING_KINDS = new Set([
  * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
  * @returns {boolean} True when the creature has wings or aerial flight capability.
  */
-export const canFlyKind = (kind) => FLYING_KINDS.has(kind) && (BOSS_FLYERS.has(kind) || !isGreat(GREAT_SPEC[kind]?.tier));
-
-// Of the great creatures (the bosses), only the dragons take to the air: every other boss, winged or
-// not, fights on the floor of its pit (world/boss-pit.js).
-const BOSS_FLYERS = new Set(['dragon', 'whitedragon', 'bluedragon', 'browndragon', 'greendragon', 'firedragon']);
-const GREAT_SPEC = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
+// Every winged boss can fly, but one that guards its pit stays on the floor (guardingBoss in game.js).
+// It takes to the air only once it is loose: on a breakout, or when the world crumbles.
+export const canFlyKind = (kind) => FLYING_KINDS.has(kind);
 
 /**
  * Returns the secondary thrown projectile type for a melee creature, or `null` if none.

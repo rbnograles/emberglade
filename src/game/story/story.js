@@ -204,6 +204,7 @@ export const ENDING = [
   "Each seal holds back one piece of it. Its eyes. Its voice. Its hunger. Its walking. The guardians have carried those pieces for an age, and the pieces changed them. Take a seal and you'll see what I mean.",
   'After it was bound, the keepers lit the hearths, to hold the dark back while the seals held the Titan. Every campfire you build is a small copy of theirs.',
   "The seals are failing. That is the dusk you feel. Every year the evenings come a little sooner, and every fifteen days the hearths burn low for a night. The Low Ember, the Watch calls it. That's the night the great creatures get loose.",
+  'On that night the wards round their pits go thin. The winged ones fly out and the rest leap the walls. Each one goes for the nearest fire it can smell, a village hearth, then the next, fire to fire, until it reaches a castle.',
   "I've watched those seals longer than you've been alive. I started the Watch for it. There are cairns of mine on roads you haven't walked yet.",
   'And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes. They sing about it. They think it will be grateful.',
   'A broken seal binds nothing. If they get to the seals first, there will be nothing left to hold it with.',

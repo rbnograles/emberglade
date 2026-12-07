@@ -281,7 +281,7 @@ export const FEATURE_UNLOCKS = Object.freeze({
   breakout: {
     id: 'breakout',
     name: 'Creature Breakout',
-    unlockText: 'Complete Act I to unlock Creature Breakouts.',
+    unlockText: 'Complete the Twelve Trials. Then hear Hesper tell of the Twelve to unlock Creature Breakouts.',
     toastText: 'The Low Ember revealed. Great Creatures break loose every 15 days.',
     unlocked: (game) => !!game?.story?.done,
   },

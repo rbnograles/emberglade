@@ -675,7 +675,7 @@ describe('domain attacks across air, land, and sea', () => {
     expect(g.player.health).toBeLessThan(1000);
   });
 
-  it('keeps winged bosses that are not dragons on the ground', () => {
+  it('keeps a winged boss on the ground while it guards its pit', () => {
     const g = madeWorld({});
     g.time = 0.25;
     stand(g, 4, 0, 12);
@@ -686,7 +686,7 @@ describe('domain attacks across air, land, and sea', () => {
     stepAll(g, 3);
     expect(roc.flying).toBeUndefined();
     expect(roc.y).toBeLessThan(1);
-    expect(canFlyKind('roc')).toBe(false);
+    expect(canFlyKind('roc')).toBe(true); // it can fly, but only once it is loose
     expect(canFlyKind('dragon')).toBe(true);
     expect(canFlyKind('stormcrow')).toBe(true); // a common winged creature still flies
   });

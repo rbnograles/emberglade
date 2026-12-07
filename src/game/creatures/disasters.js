@@ -6,7 +6,7 @@ import { crushable } from '../combat/tank.js';
 import { MAX_RAID_BREAKS } from '../simulation/raids.js';
 import { OBJECTS } from '../../world/features/objects.js';
 import { TOP_LEVEL } from '../../world/generation/worldstate.js';
-import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
+import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, vaultStep, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
 import { BREAKOUT_GUIDE_ID } from '../story/guide.js';
 import { isFeatureUnlocked } from '../progression/unlocks.js';
 
@@ -14,9 +14,10 @@ export { SMASH_HITS, BREAKOUT_GUIDE_ID };
 
 // The monthly breakout. The great creatures keep to their territories, held there by a field that
 // weakens once a month. Three days before it gives way the world is warned: which creature will break
-// loose, and the castle nearest its territory that it will march on. At dusk on the day it breaks out
-// and walks straight for that castle, wrecking every village in its path on the way. It smashes what
-// stands in its way and strikes whoever is near; towers and guards do little to it. The march goes on
+// loose, and the castle it will end its march on. At dusk on the day it breaks out of its pit (a winged
+// one flies out, the rest leap the wall; see giants.js). It goes for the structure nearest to it, then
+// the structure nearest to that one, one after another, until it comes to a castle (see route). It
+// smashes what stands in its way and strikes whoever is near; towers and guards do little to it. The march goes on
 // whether anyone is there to see it or not, and tramples what lies on its road. The raid lasts from the
 // moment it leaves its field until its days are up (see RAID_DAYS). Killed, it pays a bounty; otherwise,
 // once its days at the castle are done, it goes home, and the raid counts as one not prevented (twenty
@@ -26,7 +27,7 @@ export const FIRST_DISASTER = 15; // the day of the first breakout
 export const WARN_DAYS = 3; // the world is warned this many days before
 export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this close to the player
 export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
-export const PATH_WIDTH = 10; // tiles: a village whose edge is this close to its line of march is in its path
+export const MAX_VILLAGE_STOPS = 4; // villages it wrecks, at most, before it makes for the nearest castle
 // The raid runs from the moment it leaves its field to its last blow on the castle: RAID_DAYS, and a day
 // more for each step up the great tiers (Legendary 4 days, Mythical and Abomination 5, Absolute 6). Most of that it is on the road,
 // trampling what it walks over; what is left it spends battering the castle.
@@ -134,9 +135,9 @@ export class Disasters {
   /**
    * Reports whether Creature Breakouts have been revealed/unlocked for this world.
    *
-   * How: Delegates to `isFeatureUnlocked(this.game, 'breakout')`, which unlocks once Hesper's
-   * Prologue is completed (`story.done`), the player reaches Level 15, or a breakout has already
-   * begun or been recorded.
+   * How: Delegates to `isFeatureUnlocked(this.game, 'breakout')`, which unlocks when Act I ends
+   * (`story.done`): the twelve Legendary trials are won and Hesper has told of the Twelve and the Low
+   * Ember. The first breakout comes five days later (`Story.finish`).
    * Why: Prevents Creature Breakout warnings and countdowns from spoiling Hesper's Low Ember lore
    * revelation or overwhelming Level 1 players during their first survival quests.
    * Benefits:
@@ -336,11 +337,11 @@ export class Disasters {
         if (alt.length) chosenKind = alt[Math.floor(rng() * alt.length)].kind;
       }
     }
-    if (!t || !chosenKind) return null;
+    const stops = t && this.route(t);
+    if (!t || !chosenKind || !stops) return null;
     return {
       kind: chosenKind, name: LORE[chosenKind]?.name ?? chosenKind, territory: t.key, from: { x: t.x, z: t.z },
-      place: t.castle.key, placeName: t.castle.name, x: t.castle.x + 0.5, z: t.castle.z + 0.5,
-      stops: this.route(t, t.castle),
+      ...this.endOf(stops), stops,
     };
   }
 
@@ -350,19 +351,32 @@ export class Disasters {
     return this.game.gen.settlementsNear(t.x, t.z, CASTLE_REACH).filter((s) => s.kind === 'castle').sort((a, b) => away(a) - away(b))[0] ?? null;
   }
 
-  // The places on its way from `from` to the castle: every village whose edge is within PATH_WIDTH of its
-  // line of march, in the order it comes to them, and last the castle.
-  route(from, castle) {
-    const bx = castle.x + 0.5, bz = castle.z + 0.5, len = Math.hypot(bx - from.x, bz - from.z) || 1;
-    const ux = (bx - from.x) / len, uz = (bz - from.z) / len;
-    const on = this.game.gen.settlementsNear((from.x + bx) / 2, (from.z + bz) / 2, len / 2 + PATH_WIDTH + 40)
-      .filter((s) => s.kind === 'village').map((s) => {
-        const sx = s.x + 0.5 - from.x, sz = s.z + 0.5 - from.z;
-        return { s, along: sx * ux + sz * uz, off: Math.abs(sx * uz - sz * ux) };
-      })
-      .filter((v) => v.along > 0 && v.along < len && v.off <= (v.s.radius ?? 20) + PATH_WIDTH)
-      .sort((a, b) => a.along - b.along);
-    return [...on.map((v) => stopOf(v.s)), stopOf(castle)];
+  // The places it wrecks, in order: from its territory, the structure (village or castle) nearest to it,
+  // then the one nearest to that, and so on. The first castle it comes to is the last stop. After
+  // MAX_VILLAGE_STOPS villages it goes to the castle nearest to where it is. Null when no castle is in reach.
+  route(from) {
+    const left = this.game.gen.settlementsNear(from.x, from.z, CASTLE_REACH).filter((s) => s.kind === 'village' || s.kind === 'castle');
+    const stops = [];
+    let at = from;
+    while (left.length) {
+      const may = stops.length < MAX_VILLAGE_STOPS ? left : left.filter((s) => s.kind === 'castle');
+      let next = null, far = Infinity;
+      for (const s of may) {
+        const sd = Math.hypot(s.x + 0.5 - at.x, s.z + 0.5 - at.z);
+        if (sd < far) [next, far] = [s, sd];
+      }
+      if (!next) break;
+      left.splice(left.indexOf(next), 1);
+      stops.push((at = stopOf(next)));
+      if (next.kind === 'castle') return stops;
+    }
+    return null;
+  }
+
+  // The castle at the end of a route, as the warning names it.
+  endOf(stops) {
+    const c = stops.at(-1);
+    return { place: c.key, placeName: c.name, x: c.x, z: c.z };
   }
 
   // The field gives way: the creature the world was warned of breaks loose and sets off (or one chosen
@@ -373,7 +387,7 @@ export class Disasters {
     this.coming = null;
     this.next = g.day + BREAKOUT_EVERY;
     if (!c) return null;
-    const t = g.territories.byKey(c.territory), castle = this.settlement(c.place);
+    const t = g.territories.byKey(c.territory), stops = t && this.route(t), castle = stops && this.settlement(stops.at(-1).key);
     if (!t || !castle) return null;
     if (!g.territories.alive(t)) {
       this.stopped++;
@@ -383,7 +397,7 @@ export class Disasters {
       return null;
     }
     const kind = c.kind || t.kind;
-    const stops = this.route(t, castle), max = ENEMY_KINDS[kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
+    const max = ENEMY_KINDS[kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
     let length = 0, at = t;
     for (const s of stops) {
       length += Math.hypot(s.x - at.x, s.z - at.z);
@@ -634,6 +648,11 @@ export class Disasters {
   move(e, dt) {
     const g = this.game, d = this.current, spec = ENEMY_KINDS[e.kind], reach = reachOf(e.kind), p = g.player;
     if (!d) return;
+    // out of its pit or over a cliff, in flight or in a leap: it finishes that before anything else
+    if (e.vault) {
+      e.moving = vaultStep(g, e, dt);
+      return;
+    }
     e.cool -= dt;
     if (e.engaged > 0) e.engaged = Math.max(0, e.engaged - dt);
     e.strike = Math.max(0, (e.strike ?? 0) - dt);

@@ -677,9 +677,9 @@ Three mechanics had no reason in the world: great creatures coming back, monthly
 
 - **The field.** "The field that holds them" (`src/ui/story/lore-notes.js:15`) is the **hearthward**. When the keepers lit the hearths from the Titan's own embers (Q7), the warmth ran out along the ley lines and closed in a ring round each pool. A great creature will not cross that warmth, for the same reason a creature will not step into a player's campfire light (invariant 5). That ring is the fifty-tile circle.
 - **The Low Ember.** The Titan sleeps, and a sleeper breathes. Every fifteen days (`BREAKOUT_EVERY`, `src/game/creatures/disasters.js:23`; the old lore note said "once a month") it draws a long breath, and everything lit from its fire leans toward it. Every hearth, and every ward fed by a hearth, burns low for a night. People call that night **the Low Ember**.
-- **The disaster.** Where a ward is thinnest, its creature walks out at dusk.
-  - It goes for the biggest fire it can smell: the crown-hearth of the nearest castle, the hearth the Hearthcrown built each castle round (Q13).
-  - Villages in its path are only in the way.
+- **The disaster.** Where a ward is thinnest, its creature gets out of its pit at dusk *(decided 2026-12-07)*. A winged one flies out. The rest leap the wall (`startVault`, `src/game/creatures/giants.js`). Before the Low Ember, every boss stays on the floor of its pit.
+  - It goes for the nearest fire it can smell, then the next nearest, fire to fire: a village hearth, the next village, up to four, until it reaches a castle's crown-hearth, the hearth the Hearthcrown built each castle round (Q13). The castle is the biggest fire, and it stays there (`Disasters.route`, `src/game/creatures/disasters.js`).
+  - Breakouts start only after Act I: the twelve Legendary trials, then Hesper's tale of the Twelve, which names the Low Ember and tells how the creatures get out (`ENDING`, `src/game/story/story.js`).
   - When the breath passes, the hearths brighten, the ward pulls tight, and the creature goes home. In play, it batters the castle a while and leaves (`src/ui/story/lore-notes.js:15`).
 - **The castle walls.** Walls hold against everything hostile because the crown-hearth's light runs in their stone. A great creature on the Low Ember is the one thing the light does not turn (invariant 7).
 - **The three days' warning.** The Watch reads the breath coming in its "Seal tremor charts" (`src/game/story/world-story.js:256`). Hesper's cairns shake before the hearths dim.
