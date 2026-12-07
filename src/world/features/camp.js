@@ -298,16 +298,12 @@ export const DEWHAVEN_TOTEM_SPECS = Object.freeze([
 ]);
 
 /**
- * Plans the 4 deterministic outlying ward totems inside the starting region (Dewhaven) around Hesper's camp.
+ * Plans the 4 outlying ward totems on the same island as Hesper's camp.
  *
- * How: Searches each totem's compass quadrant around `camp` in `gen.startRegion` using deterministic
- * `hash2` candidates on dry, unsettled, non-road, non-arena ground, clear of Hesper's camp, settlements,
- * landmarks, and previously chosen totems, with progressive clearance relaxation so all 4 always place.
- * Why: Hesper already holds 1 ward totem at her house; restoring these 4 outlying totems completes the
- * 5-totem Dewhaven ward network before the player departs for the City of Beginning.
- * Benefits:
- * - Zero terrain height edits (preserves `GEN_VERSION` and existing save compatibility).
- * - Deterministic per `(seed, camp)` and guaranteed reachable on foot inside Dewhaven.
+ * How: Search the compass quadrants for dry ground in Dewhaven. Extend a land search from the camp
+ * to check each candidate. If the quadrant searches fail, look for a site on the connected land.
+ * Why: Dewhaven's region can cover land on both sides of a sea channel.
+ * Benefits: Sites stay on the camp island and repeat for the same seed without changing terrain.
  *
  * @param {import('../generation/worldgen.js').Worldgen} gen - Worldgen instance with camp registered.
  * @param {{ x: number, z: number }} camp - Hesper's camp descriptor.
@@ -316,16 +312,49 @@ export const DEWHAVEN_TOTEM_SPECS = Object.freeze([
 export function planDewhavenTotems(gen, camp) {
   if (!gen || !camp) return [];
   const placed = [];
-  const startRid = gen.regionMap?.start;
+  const startRid = gen.regionMap.start;
+  const reach = Math.max(...DEWHAVEN_TOTEM_SPECS.map((spec) => spec.maxR)) + 75;
+  const width = reach * 2 + 1;
+  const minX = camp.x - reach;
+  const minZ = camp.z - reach;
+  const indexAt = (x, z) => (z - minZ) * width + x - minX;
+  const campIndex = indexAt(camp.x, camp.z);
+  const seen = new Uint8Array(width * width);
+  const land = [campIndex];
+  const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  seen[campIndex] = 1;
+  let head = 0;
+
+  // Freshwater ponds can be waded. Use the coastline to stop the search at sea channels.
+  const reaches = (target) => {
+    while (!seen[target] && head < land.length) {
+      const cell = land[head++];
+      const x = cell % width;
+      const z = Math.floor(cell / width);
+      for (const [dx, dz] of steps) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= width || nz >= width) continue;
+        const next = nz * width + nx;
+        if (seen[next]) continue;
+        const aboveSea = gen.continent(minX + nx, minZ + nz) >= gen.type.sea;
+        seen[next] = aboveSea ? 1 : 2;
+        if (aboveSea) land.push(next);
+      }
+    }
+    return seen[target] === 1;
+  };
+
   const ok = (x, z, ease) => {
+    if (gen.regionAt(x, z).rid !== startRid) return false;
+    if (Math.hypot(x - camp.x, z - camp.z) < CAMP_RADIUS + 20) return false;
     const t = gen.tile(x, z);
     if (t.water || t.lava || t.ice || t.shore || t.settled || t.road || t.path || t.stair || t.slabs || t.land) return false;
-    if (ease < 2 && startRid !== undefined && gen.regionAt(x, z).rid !== startRid) return false;
-    if (Math.hypot(x - camp.x, z - camp.z) < CAMP_RADIUS + 20) return false;
     if (ease < 2 && gen.arenaAt?.(x, z)) return false;
     if (ease < 2 && landmarkNear(gen, x, z, 18)) return false;
     if (ease < 2 && gen.settlementsNear(x, z, 55).length) return false;
-    if (ease < 3 && placed.some((p) => Math.hypot(p.x - x, p.z - z) < 36)) return false;
+    const spacing = ease < 3 ? 36 : 1;
+    if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < spacing)) return false;
     return true;
   };
 
@@ -339,18 +368,24 @@ export function planDewhavenTotems(gen, camp) {
         const r = spec.minR + hash2(spec.index * 97 + i, ease * 13 + 2, gen.seed + 971) * (spec.maxR - spec.minR + ease * 25);
         const x = Math.round(camp.x + Math.cos(a) * r);
         const z = Math.round(camp.z + Math.sin(a) * r);
-        if (ok(x, z, ease)) {
+        if (ok(x, z, ease) && reaches(indexAt(x, z))) {
           pick = { ...spec, x, z, h: gen.tile(x, z).h };
           break;
         }
       }
     }
     if (!pick) {
-      const x = Math.round(camp.x + Math.cos(spec.angle) * (CAMP_RADIUS + 26));
-      const z = Math.round(camp.z + Math.sin(spec.angle) * (CAMP_RADIUS + 26));
-      pick = { ...spec, x, z, h: gen.tile(x, z).h };
+      reaches(seen.length); // Finish the land search before checking fallback sites.
+      for (const ease of [2, 3]) {
+        const site = land.find((cell) => ok(minX + cell % width, minZ + Math.floor(cell / width), ease));
+        if (site === undefined) continue;
+        const x = minX + site % width;
+        const z = minZ + Math.floor(site / width);
+        pick = { ...spec, x, z, h: gen.tile(x, z).h };
+        break;
+      }
     }
-    placed.push(pick);
+    if (pick) placed.push(pick);
   }
   return placed;
 }
