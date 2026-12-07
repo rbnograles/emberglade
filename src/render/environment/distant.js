@@ -17,6 +17,7 @@ import { STOREY } from '../../world/generation/worldstate.js';
 import { OBJECTS } from '../../world/features/objects.js';
 import { glancingWater } from '../effects/surface-fx.js';
 import { BatchPages } from '../engine/batch-pages.js';
+import { dewhavenTotemModel } from './homestead.js';
 
 // too small to see from a hundred tiles, and many: left out
 const SMALL = /^(flower|tallgrass|stick|pebble|clam|glowcap|vine|crop|soil|torch)/;
@@ -52,6 +53,10 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
     const obj = world.get(x, z);
     if (!obj || obj.t === 'empty' || SMALL.test(obj.t)) continue;
     const y = tile.water ? tile.bed : tile.h;
+    if (obj.t === 'dewhaven_totem') {
+      add(dewhavenTotemModel(obj), px, y, pz);
+      continue;
+    }
     if (obj.placed) {
       addPlaced(obj, x, y, z, 0);
       continue;

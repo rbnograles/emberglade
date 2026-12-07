@@ -7,6 +7,11 @@ import { STOREY } from '../../world/generation/worldstate.js';
 import { MC_PX } from '../../world/terrain/materials.js';
 import { hash2 } from '../../core/noise.js';
 
+const TOTEM_VOXEL_SIZE = 0.125;
+const TOTEM_VOXEL_HEIGHT = 24;
+export const TOTEM_TOP = TOTEM_VOXEL_HEIGHT * TOTEM_VOXEL_SIZE;
+export const dewhavenTotemModel = (obj) => obj.lit ? 'dewhaven_totem' : 'dewhaven_totem_empty';
+
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
 const brick = (x, y, z) => [0xa75a44, 0xb86e50, 0xc17a5a][Math.abs(x + (y >> 1) + z) % 3];
 
@@ -291,7 +296,7 @@ export function homesteadModels(m) {
     .box(0, 0, 0, 7, 1, 7, 0x667b78).box(1, 2, 1, 6, 3, 6, 0x809c94)
     .box(2, 4, 2, 5, 15, 5, 0x506363).box(1, 8, 2, 6, 9, 5, 0x997446)
     .box(1, 15, 1, 6, 16, 6, 0xb69654)
-    .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, 23, 4, 0xb3fff0));
+    .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, TOTEM_VOXEL_HEIGHT - 1, 4, 0xb3fff0), TOTEM_VOXEL_SIZE);
   add('dewhaven_totem_empty', new Vox()
     .box(0, 0, 0, 7, 1, 7, 0x4f5a5c).box(1, 2, 1, 6, 3, 6, 0x627070)
     .box(1, 4, 1, 6, 5, 6, 0x86693d).box(2, 4, 2, 5, 5, 5, 0x262e32));
@@ -299,7 +304,7 @@ export function homesteadModels(m) {
     .box(0, 0, 0, 7, 1, 7, 0x5c6d6b).box(1, 2, 1, 6, 3, 6, 0x748a84)
     .box(2, 4, 2, 5, 15, 5, 0x48585a).box(1, 8, 2, 6, 9, 5, 0x9c7b48)
     .box(1, 15, 1, 6, 16, 6, 0xc29e56)
-    .box(2, 17, 2, 5, 21, 5, 0x58c4ba).box(3, 22, 3, 4, 23, 4, 0xffe49e));
+    .box(2, 17, 2, 5, 21, 5, 0x58c4ba).box(3, 22, 3, 4, TOTEM_VOXEL_HEIGHT - 1, 4, 0xffe49e), TOTEM_VOXEL_SIZE);
   // A ridged roof and a full-storey stair in each of the three building materials.
   const families = [
     ['roof', 'stairs', [0x984d3e, 0xb5634f, 0xa85644], [oak, honey, edge]],

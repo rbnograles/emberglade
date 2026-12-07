@@ -160,6 +160,7 @@
         "src/world/features/camp.js",
         "src/world/geography/landmarks.js",
         "src/render/effects/camp-smoke.js",
+        "src/render/effects/totem-beams.js",
         "src/render/environment/windmills.js"
       ]
     },
