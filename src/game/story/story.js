@@ -532,18 +532,22 @@ export class Story {
   }
 
   /**
-   * Synchronizes every already-lit Dewhaven ward pedestal in `game.world` so it renders as a
-   * full glowing lit totem after save load or migration.
+   * Restores lit Dewhaven ward totems at their current pedestals after a save loads.
    *
-   * How: Iterates `gen.dewhavenTotems` and updates any lit tile whose world object lacks `lit: true`.
-   * Why: Keeps world visuals matching `this.totemsLit` immediately on load without dirtying unlit tiles.
-   * Benefits: Lit totems always glow with their full voxel model across reloads.
+   * How: Clear saved ward totems at old sites. Restore each lit totem by its story ID.
+   * Why: A placement change can move a pedestal after the player lights it.
+   * Benefits: Players keep their quest progress and see each lit totem at its current site.
    *
    * @returns {void}
    */
   syncTotemWorldState() {
     const g = this.game;
     if (!g?.world || !g.gen?.dewhavenTotems) return;
+    for (const [key, obj] of g.world.over) {
+      if (obj?.t !== 'dewhaven_totem' || !obj.fixed) continue;
+      if (g.gen.dewhavenTotemMap.get(key)?.id === obj.totemId) continue;
+      g.world.over.delete(key);
+    }
     for (const t of g.gen.dewhavenTotems) {
       if (!this.totemsLit.includes(t.id)) continue;
       const cur = g.world.get(t.x, t.z);

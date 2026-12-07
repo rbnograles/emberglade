@@ -5,6 +5,7 @@ import { GOALS } from '../../src/game/progression/goals.js';
 import { CITY_STAGE, DEWHAVEN_TOTAL_TOTEMS } from '../../src/game/story/story.js';
 import { DEWHAVEN_BOSS_KIND, WANDERERS, WANDERER_OF, levelOf, LORE } from '../../src/game/creatures/mythics.js';
 import { ENEMY_RIGS } from '../../src/render/creature-rigs/creatures.js';
+import { planDewhavenTotems } from '../../src/world/features/camp.js';
 
 const hesper = { role: 'wanderer', name: 'Hesper', place: 'camp' };
 
@@ -21,6 +22,26 @@ function clearRaid(game) {
 }
 
 describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
+  it('keeps all pedestals on the camp island when Dewhaven also covers nearby land across the sea', () => {
+    const continent = (x, z) => (Math.abs(x) <= 58 && Math.abs(z) <= 58) || Math.abs(x) >= 66 || Math.abs(z) >= 66 ? 1 : -1;
+    const gen = {
+      seed: 6,
+      type: { sea: 0 },
+      continent,
+      regionMap: { start: 1 },
+      regionAt: () => ({ rid: 1 }),
+      tile: (x, z) => ({ water: continent(x, z) < 0, h: 0 }),
+      landmarkFor: () => null,
+      settlementsNear: () => [],
+    };
+    const totems = planDewhavenTotems(gen, { x: 0, z: 0 });
+    expect(totems).toHaveLength(4);
+    expect(new Set(totems.map(({ x, z }) => `${x},${z}`)).size).toBe(4);
+    for (const { x, z } of totems) {
+      expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(58);
+    }
+  });
+
   it('places 4 deterministic outlying ward pedestals in Dewhaven alongside Hesper house totem', () => {
     const a = new Game(null, { seed: 6, mode: 'story' });
     const b = new Game(null, { seed: 6, mode: 'story' });
@@ -142,11 +163,17 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     expect(s.village?.name).toBe('City of Beginning');
 
     // Persistence check: after save & reload, lit totems stay lit and Duskmaw still cannot spawn
-    const reloaded = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    const save = JSON.parse(JSON.stringify(g.serialize()));
+    const oldWestvale = `${t3.x + 300},${t3.z}`;
+    save.world[oldWestvale] = save.world[`${t3.x},${t3.z}`];
+    delete save.world[`${t3.x},${t3.z}`];
+    const reloaded = new Game(save);
     expect(reloaded.story.dewhavenBossSlain).toBe(true);
     expect(reloaded.story.totemsLitCount()).toBe(DEWHAVEN_TOTAL_TOTEMS);
     expect(reloaded.world.get(t1.x, t1.z)?.lit).toBe(true);
+    expect(reloaded.world.get(t3.x, t3.z)?.lit).toBe(true);
     expect(reloaded.world.get(t4.x, t4.z)?.lit).toBe(true);
+    expect(reloaded.world.over.has(oldWestvale)).toBe(false);
     expect(reloaded.spawnEnemy(t4.x + 2, t4.z + 2, DEWHAVEN_BOSS_KIND)).toBeNull();
   });
 
