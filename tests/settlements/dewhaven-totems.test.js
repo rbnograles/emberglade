@@ -258,3 +258,57 @@ describe('Intro quest auto-completion for owned or higher-tier items', () => {
     expect(g.story.step).toBe(1); // skipped straight past stone axe & pickaxe to shelter!
   });
 });
+
+describe('Work done for Hesper counts for the guided goals', () => {
+  const goalAt = (key) => GOALS.findIndex((x) => key in x.need);
+
+  it('does not ask for a second campfire after Hesper asked for one', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    expect(g.goals.index).toBe(0);
+    g.record('place:campfire');
+    expect(g.goals.carried('place:campfire')).toBe(1);
+    g.goals.index = goalAt('place:campfire');
+    g.goals.progress = {};
+    expect(g.syncAutoGoals()).toBe(true);
+    expect(g.goals.index).toBeGreaterThan(goalAt('place:campfire'));
+  });
+
+  it('does not ask for a second shelter or a second sleep', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    for (const key of ['place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:bed', 'sleep']) g.record(key);
+    const shelter = goalAt('place:bed');
+    g.goals.index = shelter;
+    g.goals.progress = {};
+    expect(g.syncAutoGoals()).toBe(true);
+    expect(g.goals.index).toBe(goalAt('dive')); // past the shelter and the sleep goal
+  });
+
+  it('keeps gathering lessons fresh', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    g.record('collect:wood', 20);
+    expect(g.goals.carried('collect:wood')).toBe(0);
+  });
+
+  it('counts walls placed before Hesper opens her shelter step', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    for (const key of ['place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:bed']) g.record(key);
+    Object.assign(g.story, { met: true, day: 1, step: 1, progress: {} });
+    g.story.syncIntroSteps();
+    expect(g.story.step).toBe(2); // straight to "Sleep in a bed"
+  });
+
+  it('seeds an old save from the story steps already done, and saves the history', () => {
+    const fresh = new Game(null, { seed: 6, mode: 'story' });
+    const save = JSON.parse(JSON.stringify(fresh.serialize()));
+    delete save.goals.history;
+    Object.assign(save.story, { met: true, day: 2, step: 0 });
+    save.goals.index = goalAt('place:campfire');
+    save.goals.progress = {};
+    const g = new Game(save);
+    expect(g.goals.carried('place:campfire')).toBe(1);
+    expect(g.goals.carried('place:wall')).toBe(4);
+    expect(g.goals.carried('place:bed')).toBe(1);
+    expect(g.goals.index).toBeGreaterThan(goalAt('place:campfire'));
+    expect(g.goals.toJSON().history['place:campfire']).toBe(1);
+  });
+});

@@ -129,7 +129,7 @@ export const GUIDE_CHAPTERS = Object.freeze([
     badge: 'GUIDE · DAY 2',
     title: 'Build your first shelter',
     storyLine: 'A fire keeps dark off your face; walls keep it off your back.',
-    requirements: 'Place 4 walls, 1 door, 1 floor block, and 1 bed.',
+    requirements: 'Place 4 walls, 1 door, and 1 bed.',
     actionDesktop: [
       ['Craft a Stone Pickaxe in the Pack', 'inventory'],
       ['Open the Workbench', 'use'],

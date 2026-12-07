@@ -252,7 +252,7 @@ describe("Hesper's prologue", () => {
   it('goes through day 2, and opens the Dewhaven First Ward Raid stage on waking from the bed', () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 0 });
-    for (const key of ['craft:stone_axe', 'craft:stone_pickaxe', 'place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:floor']) g.record(key);
+    for (const key of ['craft:stone_axe', 'craft:stone_pickaxe', 'place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:bed']) g.record(key);
     expect(s.step).toBe(2);
     g.time = 0.6;
     expect(g.sleep()).toBe(true);

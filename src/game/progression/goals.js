@@ -89,11 +89,11 @@ export const GOALS = [
   { text: 'Wear any piece of armor', need: { 'wear:armor': 1 },
     tip: 'Leather tunic: 3 leather + fiber at the workbench. Armor softens every blow.',
     reward: { items: [['wood', 12]], coins: 35, xp: 12 } },
-  { text: 'Build a shelter with 6 walls, a door and 2 building blocks', need: { 'place:wall': 6, 'place:door': 1, 'place:floor': 2 },
-    tip: 'Lay planks or masonry block by block. Craft walls, doors and stairs at the workbench.',
+  { text: 'Build a shelter with 4 walls, a door and a bed', need: { 'place:wall': 4, 'place:door': 1, 'place:bed': 1 },
+    tip: 'Craft walls, a door and a bed (FFF over WWW) at the workbench. Hold each piece and press Place.',
     reward: { items: [['fiber', 3], ['wood', 3]], coins: 40, xp: 15 } },
   { text: 'Sleep in a bed inside your shelter', need: { sleep: 1 },
-    tip: 'Bed: FFF over WWW at the workbench. Sleeping skips the night and sets your home.',
+    tip: 'Use the bed at night. Sleeping skips the night and sets your home.',
     reward: { items: [['bread', 2], ['flask', 1]], coins: 40, xp: 15 } },
   // ---- the sea ----
   { text: 'Find the sea and dive to the seabed (hold Shift in deep water)', need: { dive: 1 },
@@ -153,13 +153,49 @@ export function rewardText(reward, nameOf = (id) => id) {
   return parts.join(' · ');
 }
 
+// Event keys the player can do before the guide asks for them. Gathering stays a fresh lesson and
+// milestones read their own counters, so neither is kept.
+const CARRIED = new Set(GOALS.filter((g) => !g.milestone).flatMap((g) => Object.keys(g.need)).filter((k) => !k.startsWith('collect:')));
+
+/**
+ * Whether a lifetime count of `key` is kept, so a later goal or story step counts work done earlier.
+ * @param {string} key - Event key.
+ * @returns {boolean} True for goal keys (not gathering, not milestones) and every `place:` key.
+ */
+export function carriesKey(key) {
+  return CARRIED.has(key) || key.startsWith('place:');
+}
+
 export class Goals {
   constructor(saved) {
     this.index = saved?.index ?? 0;
     this.progress = saved?.progress ?? {};
     // reward items that did not fit in a full bag, handed over as soon as there is room
     this.owed = saved?.owed ?? [];
+    // lifetime counts of carried keys: a campfire Hesper asked for still counts when the guide asks
+    const h = saved?.history;
+    this.history = h && typeof h === 'object' && !Array.isArray(h) ? { ...h } : {};
+    // saves from before the history existed are seeded once from the story steps already done
+    this.hadHistory = !!(h && typeof h === 'object');
   }
+
+  /**
+   * Adds an event to the lifetime history when its key is carried.
+   * @param {string} key - Event key.
+   * @param {number} [n=1] - Count.
+   * @returns {void}
+   */
+  remember(key, n = 1) {
+    if (!carriesKey(key) || !(n > 0)) return;
+    this.history[key] = (this.history[key] ?? 0) + n;
+  }
+
+  /**
+   * Lifetime count of `key` (0 for keys that are not carried).
+   * @param {string} key - Event key.
+   * @returns {number} Count.
+   */
+  carried(key) { return carriesKey(key) ? this.history[key] ?? 0 : 0; }
 
   get current() { return GOALS[this.index] ?? null; }
 
@@ -187,7 +223,7 @@ export class Goals {
     return true;
   }
 
-  toJSON() { return { index: this.index, progress: this.progress, owed: this.owed }; }
+  toJSON() { return { index: this.index, progress: this.progress, owed: this.owed, history: this.history }; }
 }
 
 const COPPER_OR_HIGHER_BARS = new Set(['copper_bar', 'iron_bar', 'silver_bar', 'gold_bar', 'crystal_bar', 'starmetal_bar']);

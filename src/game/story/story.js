@@ -6,7 +6,7 @@ import { rankIndex } from '../settlements/guild.js';
 import { isFeatureUnlocked } from '../progression/unlocks.js';
 import { roomNear } from '../creatures/territories.js';
 import { ITEMS } from '../equipment/items.js';
-import { ownedRequirementCount } from '../progression/goals.js';
+import { ownedRequirementCount, carriesKey } from '../progression/goals.js';
 import { dewhavenRaidSpot } from '../../world/features/camp.js';
 
 // Story and Exploration: how a world begins, and Hesper's story. In Story the player wakes beside her
@@ -89,8 +89,8 @@ export const ACT_I = [
     title: 'Fire, Roof, and Bed',
     steps: [
       { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 10, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
-      { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 15, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
-      { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 15, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
+      { text: 'Build a shelter with 4 walls, a door and a bed', need: { 'place:wall': 4, 'place:door': 1, 'place:bed': 1 }, xp: 15, say: 'A fire keeps the dark off your face. Put up four walls, fit a door and set a bed inside. Then you have a place to rest.' },
+      { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 15, say: 'Now lie down in that bed. Sleep. The night is long enough without standing through it.' },
     ],
     close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Before I send you to the City of Beginning, Dewhaven needs its ward back. My house holds only one of five ward totems — raiders carried the other four out into the hills. Speak to me when you are ready to break their first raid and take two totems back.",
   },
@@ -349,14 +349,16 @@ export class Story {
    * @returns {void}
    */
   syncIntroSteps() {
-    for (let guard = 0; guard < 6 && !this.done && this.current; guard++) {
+    for (let guard = 0; guard < 20 && !this.done && this.current; guard++) {
       const step = this.current;
       let advanced = false;
       for (const [k, want] of Object.entries(step.need)) {
-        if (!k.startsWith('craft:')) continue;
+        if (!k.startsWith('craft:') && !k.startsWith('place:')) continue;
         const cur = this.progress[k] ?? 0;
         if (cur >= want) continue;
-        const owned = ownedRequirementCount(this.game, k, ITEMS);
+        // tools held now, or pieces placed before this step opened (walls built on day 1)
+        const done = this.game.goals?.carried(k) ?? 0;
+        const owned = k.startsWith('craft:') ? Math.max(done, ownedRequirementCount(this.game, k, ITEMS)) : done;
         if (owned > cur) {
           this.note(k, owned - cur);
           advanced = true;
@@ -364,6 +366,35 @@ export class Story {
         }
       }
       if (!advanced) break;
+    }
+  }
+
+  /**
+   * Fills the goal history of a save made before the history existed, from the story steps
+   * already finished.
+   *
+   * How: Walks every finished step of Act I (all steps of earlier stages, the steps before the
+   * current one, or all of them once the story is done) and raises each carried key in
+   * `goals.history` to at least the count that step asked for.
+   * Why: The guided goals ask for a campfire, a shelter and a bed after Hesper already did. Old
+   * saves have no record of that work, so the goals asked for it twice.
+   * Benefits:
+   * - Old saves skip the same duplicate goals that new saves skip.
+   * - Runs once: the history is saved, so the next load does not seed again.
+   *
+   * @param {import('../progression/goals.js').Goals} goals - The goal tracker to seed.
+   * @returns {void}
+   */
+  seedGoalHistory(goals) {
+    const last = this.done ? ACT_I.length : this.day;
+    for (let d = 0; d <= Math.min(last, ACT_I.length - 1); d++) {
+      const steps = ACT_I[d].steps ?? [];
+      const upto = this.done || d < this.day ? steps.length : this.step;
+      for (const step of steps.slice(0, upto)) {
+        for (const [k, want] of Object.entries(step.need)) {
+          if (carriesKey(k)) goals.history[k] = Math.max(goals.history[k] ?? 0, want);
+        }
+      }
     }
   }
 
