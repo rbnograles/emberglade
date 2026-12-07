@@ -708,7 +708,6 @@ export class Story {
     const totem = this.totemById(obj?.totemId) ?? g.gen?.dewhavenTotemMap?.get(`${tx},${tz}`);
     if (!totem) return false;
     const x = tx + 0.5, z = tz + 0.5;
-    g.emit('wardbeam', { x, y: g.ground(x, z), z });
 
     if (totem.boss && !this.dewhavenBossSlain) {
       if (g.rules?.enemies <= 0) {
@@ -721,6 +720,7 @@ export class Story {
     }
 
     if (this.totemsLit.includes(totem.id)) {
+      g.emit('wardbeam', { x, y: g.ground(x, z), z });
       g.toast(`${totem.name} is burning (${this.totemsLitCount()}/${DEWHAVEN_TOTAL_TOTEMS} Dewhaven totems lit).`);
       return true;
     }
@@ -741,6 +741,7 @@ export class Story {
 
     this.totemsLit.push(totem.id);
     g.world.set(tx, tz, { t: 'dewhaven_totem', totemId: totem.id, fixed: true, lit: true });
+    g.emit('wardbeam', { x, y: g.ground(x, z), z });
     g.emit('inv');
     g.toast(`${totem.name} placed and lit! (${this.totemsLitCount()}/${DEWHAVEN_TOTAL_TOTEMS} Dewhaven totems lit)`);
     this.note(`totem:${totem.id}`);

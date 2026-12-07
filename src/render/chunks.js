@@ -7,7 +7,7 @@ import { mergeModels, rgb } from './voxel.js';
 import { isTreasure } from '../world/chests.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
-import { sealModel } from './homestead.js';
+import { dewhavenTotemModel, sealModel } from './homestead.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
 import { vineAt, SIDES } from '../world/vines.js';
 import { gridRaycast } from './ray-grid.js';
@@ -604,7 +604,7 @@ export class Chunks {
           if ((obj.look ?? 'lit') !== 'dark') c.fires.push({ x: px, y: y + 1.2, z: pz, lantern: obj.look !== 'open' });
         } else if (obj.t === 'dewhaven_totem') {
           // Dewhaven ward pedestal: empty dark stone socket until the player places & lights a Ward Totem
-          add(obj.lit ? 'dewhaven_totem' : 'dewhaven_totem_empty');
+          add(dewhavenTotemModel(obj));
           if (obj.lit) c.fires.push({ x: px, y: y + 2.2, z: pz, lantern: true });
         } else if (obj.t === 'windmill_sails') {
           c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });

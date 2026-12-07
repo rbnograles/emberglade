@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CAMP_WARD_HEIGHT } from '../world/camp.js';
+import { TOTEM_TOP } from './homestead.js';
+import { PILLAR_START, fogFade, totemFloor } from './totem-beams.js';
 
 // The smoke over Hesper's campfire: a column of soft puffs, drawn apart from the chunks so it shows
 // from far beyond them. Gone when the fire is. The puffs ignore the fog, which would hide the column
@@ -9,9 +11,7 @@ const PUFFS = 30, RISE = 44, DRIFT = 7, CYCLE = 40; // tiles tall, tiles of lean
 const WARD_COLOR = 0x55eaff;
 const WARD_CORE_COLOR = 0xc8fbff;
 const BEAM_SECONDS = 2.5, BEAM_HEIGHT = 60;
-const TOTEM_TOP = 3;
-const WARD_BEAM_START = TOTEM_TOP - 0.15;
-const WARD_BEAM_HEIGHT = CAMP_WARD_HEIGHT - WARD_BEAM_START;
+const WARD_BEAM_HEIGHT = CAMP_WARD_HEIGHT - PILLAR_START;
 
 function puffTexture() {
   const c = document.createElement('canvas');
@@ -29,6 +29,7 @@ function puffTexture() {
 export class CampSmoke {
   constructor(scene, game) {
     this.game = game;
+    this.scene = scene;
     this.group = new THREE.Group();
     this.group.visible = false;
     const map = puffTexture();
@@ -86,14 +87,14 @@ export class CampSmoke {
 
     // Continuous vertical light pillar rising from the centered totem crystal straight to the dome apex.
     this.wardBeamCore = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.11, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, WARD_BEAM_START + WARD_BEAM_HEIGHT / 2, 0),
+      new THREE.CylinderGeometry(0.09, 0.11, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, PILLAR_START + WARD_BEAM_HEIGHT / 2, 0),
       new THREE.MeshBasicMaterial({
         color: WARD_CORE_COLOR, transparent: true, opacity: 0.85, depthWrite: false, fog: false,
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
     this.wardBeamHalo = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.22, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, WARD_BEAM_START + WARD_BEAM_HEIGHT / 2, 0),
+      new THREE.CylinderGeometry(0.32, 0.22, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, PILLAR_START + WARD_BEAM_HEIGHT / 2, 0),
       new THREE.MeshBasicMaterial({
         color: WARD_COLOR, transparent: true, opacity: 0.3, depthWrite: false, fog: false,
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
@@ -136,7 +137,7 @@ export class CampSmoke {
     this.beamUntil = 0;
     game.on((type, data) => {
       if (type !== 'wardbeam') return;
-      this.beam.position.set(data.x, data.y + TOTEM_TOP, data.z);
+      this.beam.position.set(data.x, totemFloor(game, Math.floor(data.x), Math.floor(data.z)) + PILLAR_START, data.z);
       this.beamUntil = this.clock + BEAM_SECONDS;
     });
   }
@@ -153,7 +154,7 @@ export class CampSmoke {
    * night long instead of leaving the totem unlit between manual interactions.
    * Benefits:
    * - Makes the ward source unmistakable from inside and outside the clearing.
-   * - Preserves the separate 60-tile `wardbeam` sky pulse when players interact with any totem.
+   * - Shows the separate 60-tile `wardbeam` pulse when players use a lit totem.
    *
    * @param {number} dt - Elapsed frame time in seconds.
    * @returns {void}
@@ -177,8 +178,24 @@ export class CampSmoke {
       this.ring.scale.set(camp.radius, 1, camp.radius);
       this.shell.material.uniforms.time.value = this.clock;
       const pulse = 0.5 + 0.5 * Math.sin(this.clock * 2.6);
-      this.wardBeamCore.material.opacity = 0.78 + 0.14 * pulse;
-      this.wardBeamHalo.material.opacity = 0.24 + 0.1 * pulse;
+      const totem = camp.totem;
+      const hasTotem = totem && g.world.get(totem.x, totem.z)?.t === 'ward_totem';
+      if (hasTotem) {
+        const start = totemFloor(g, totem.x, totem.z) - camp.h + PILLAR_START;
+        const scale = Math.max(0, CAMP_WARD_HEIGHT - start) / WARD_BEAM_HEIGHT;
+        const seen = fogFade(Math.hypot(g.player.x - totem.x - 0.5, g.player.z - totem.z - 0.5), this.scene.fog);
+        for (const beam of [this.wardBeamCore, this.wardBeamHalo]) {
+          beam.scale.y = scale;
+          beam.position.set(totem.x - camp.x, CAMP_WARD_HEIGHT * (1 - scale), totem.z - camp.z);
+          beam.visible = scale > 0 && seen > 0.01;
+        }
+        this.wardBeamCore.material.opacity = (0.78 + 0.14 * pulse) * seen;
+        this.wardBeamHalo.material.opacity = (0.24 + 0.1 * pulse) * seen;
+        this.wardGlow.position.set(totem.x - camp.x, start + TOTEM_TOP - PILLAR_START, totem.z - camp.z);
+      } else {
+        this.wardBeamCore.visible = this.wardBeamHalo.visible = false;
+      }
+      this.wardGlow.visible = !!hasTotem;
       this.wardApex.material.opacity = 0.42 + 0.2 * pulse;
       this.wardApex.scale.setScalar(0.92 + 0.14 * pulse);
       this.wardApexCore.material.opacity = 0.72 + 0.18 * pulse;

@@ -40,11 +40,15 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     // Start at Stage 3 (The First Ward Raid), right after Fire, Roof, and Bed
     Object.assign(s, { met: true, day: 2, step: 0 });
 
+    const beams = [];
+    g.on((type, data) => { if (type === 'wardbeam') beams.push(data); });
+
     // Empty pedestal cannot be lit before defeating a raid for a Ward Totem
     standBy(g, t1.x, t1.z);
     expect(g.interact(t1.x, t1.z)).toBe(true);
     expect(s.totemsLitCount()).toBe(1);
     expect(g.world.get(t1.x, t1.z)?.lit).toBeFalsy();
+    expect(beams).toHaveLength(0);
 
     // Speak to Hesper -> immediately launches Dewhaven Raid I (5 real raiders, not 1 mercenary)
     s.talkedTo(hesper);
@@ -79,6 +83,7 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     expect(s.totemsLitCount()).toBe(2);
     expect(g.inv.count('dewhaven_totem')).toBe(1);
     expect(g.world.get(t1.x, t1.z)?.lit).toBe(true);
+    expect(beams).toContainEqual({ x: t1.x + 0.5, y: g.ground(t1.x, t1.z), z: t1.z + 0.5 });
     expect(s.current.totemId).toBe('totem_2');
 
     // Place & light Eastbrook Totem (3/5) via Right-Click (secondary) while holding dewhaven_totem

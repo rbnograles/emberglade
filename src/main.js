@@ -69,6 +69,7 @@ import { FarLand, OUTER_RADIUS } from './render/farland.js';
 import { installAerialHaze } from './render/surface-fx.js';
 import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
+import { TotemBeams } from './render/totem-beams.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
@@ -461,6 +462,10 @@ const mercenaries = new MercenaryFigures(scene, game, itemModels);
 if (import.meta.env.DEV && params.has('noskin')) mercenaries.skins = folk.skins = false; // to compare against the parts drawn one by one
 if (import.meta.env.DEV && params.has('nobatch')) BatchPages.enabled = false; // the distant ring a mesh a chunk, to compare
 const campSmoke = new CampSmoke(scene, game);
+const totemBeams = new TotemBeams(scene, game, (x, z) => {
+  const key = Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
+  return chunks.map.has(key) || distant.map.has(key);
+});
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
 const fish = new Fish(scene, game, models.get('fish'));
@@ -4101,6 +4106,7 @@ function step(dt, realDt = dt) {
   folk.update(dt);
   mercenaries.update(dt);
   campSmoke.update(dt);
+  totemBeams.update(dt);
   enemies.update(dt, clock);
   defences.update(dt, clock);
   keeperView.update(clock);
