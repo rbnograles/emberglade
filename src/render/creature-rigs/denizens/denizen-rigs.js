@@ -1,6 +1,7 @@
 import { Vox } from '../../engine/voxel.js';
 import { EYE, BONE, WHITE, coat, pair, part } from '../../characters/animals.js';
 import { beast, giant, bird, serpent, wing, limb, tones, bellied, sbox, shade } from '../shared.js';
+import { buildStormmareRig } from './stormmare-rig.js';
 
 // The denizens of the countries (see DENIZEN_ROWS in game/mythics.js), sculpted with the same five
 // bodies as the mythical creatures, then given the one thing each is known by: the boar's thorns,
@@ -97,28 +98,6 @@ function gargoyle() {
   const leg = 4, [th, tw] = [6, 6];
   const rig = giant({ c: 0x7d838a, seed: 176, dark: 0x4f555c, eye: 0xff5a3a, horns: 'bull', hornC: 0x5f656c, arms: 'claw', clawC: 0x3f454c, mouth: 0x2a2e33, accent: 0x6f8a5a, torso: [th, tw], head: [3, 4], leg, size: 0.19, glow: 0x101418 });
   return wingsOn(rig, leg + th, tw / 2, 8, 0x5f656c, 0x3f454c);
-}
-
-/**
- * How: Sculpt a lightning-shaped horn, layered silver mane and bands over the hooves.
- * Why: The airborne silhouette needs to read from below as well as on the ground.
- * Benefits: The new detail rides on the head and leg joints during flight and gallops.
- * @returns {Object} Stormmare voxel rig.
- */
-function stormmare() {
-  const o = { c: 0x4a5a8a, seed: 177, mane: 0xe8f0ff, wings: 0x8a9ac8, wingEdge: BOLT, span: 9, leg: 6, rx: 4.6, ry: 2.4, rz: 2.2, head: [4, 4, 4], snout: 2, snoutC: 0x6a7aa8, tail: 'bush', tailC: 0xe8f0ff, tip: BOLT, eye: BOLT, belly: 0x6a7aa8, ears: 1, size: 0.17, glow: 0x1a2040 };
-  const rig = beast(o), { hx, xf, hy, yT } = beastHead(o), [head] = partsOf(rig, 'head');
-  head.box(xf - 1, yT, -1, xf - 1, yT + 2, 0, 0xf2c94c)
-    .box(xf - 1, yT + 2, -1, xf, yT + 3, 0, 0xf2c94c)
-    .box(xf, yT + 4, -1, xf + 1, yT + 4, 0, BOLT);
-  pair(head, hx - 2, hy - 1, 2, hx - 1, hy + 2, 2, 0xa7bbdc);
-  pair(head, hx - 2, hy + 1, 3, hx - 1, hy + 1, 3, WHITE);
-  for (const leg of partsOf(rig, 'leg')) {
-    for (const [x, y, z] of leg.m.values()) {
-      if (y === 1) leg.set(x, y, z, 0x9badd0);
-    }
-  }
-  return rig;
 }
 
 // qilin: a jade-scaled stag with a golden mane, golden horns and a flame-gold tail
@@ -263,7 +242,7 @@ function archon() {
 
 export const DENIZEN_RIGS = {
   thornback: thornback(), moonmoth: moonmoth(), strawwight: strawwight(), hookbeak: hookbeak(), dunevulture: dunevulture(),
-  sabrecat: sabrecat(), gargoyle: gargoyle(), stormmare: stormmare(), qilin: qilin(), harvestwraith: harvestwraith(),
+  sabrecat: sabrecat(), gargoyle: gargoyle(), stormmare: buildStormmareRig(), qilin: qilin(), harvestwraith: harvestwraith(),
   hailstag: hailstag(), anglerking: anglerking(), webmother: webmother(), sunscarab: sunscarab(), rimewyrm: rimewyrm(),
   gravedrake: gravedrake(), mesacolossus: mesacolossus(), cinderwyrm: cinderwyrm(), stormgiant: stormgiant(), archon: archon(),
 };

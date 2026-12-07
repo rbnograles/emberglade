@@ -3944,8 +3944,8 @@ export class Enemies {
       const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[rig.gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
-      const cockatrice = e.kind === 'cockatrice', manticore = e.kind === 'manticore';
-      const skill = (cockatrice || manticore) && e.skillShow > 0 ? e.activeSkill?.id : null;
+      const cockatrice = e.kind === 'cockatrice', manticore = e.kind === 'manticore', stormmare = e.kind === 'stormmare';
+      const skill = (cockatrice || manticore || stormmare) && e.skillShow > 0 ? e.activeSkill?.id : null;
       const windup = e.windup ?? 0;
       const skillPose = windup > 0 || (e.skillShow > 0.55 && e.strike > 0);
       const slamming = (skill === 'slam' || skill === 'barrage') && skillPose;
@@ -3959,22 +3959,24 @@ export class Enemies {
       const strikeTime = Math.min(1, (e.strike ?? 0) / 0.35);
       const strike = Math.sin(strikeTime * Math.PI);
       const player = this.game.player;
-      const chasing = manticore && player && e.engaged > 0 && e.moving && Math.hypot(e.x - player.x, e.z - player.z) > 8;
+      const chasing = (manticore || stormmare) && player && e.engaged > 0 && e.moving && Math.hypot(e.x - player.x, e.z - player.z) > 8;
       const sprint = !e.flying && !windup && !strikeTime && (e.previewSprint || chasing);
-      const tuck = (cockatrice || manticore) && !e.flying && !e.moving && !sprint && !strikeTime && !windup &&
+      const tuck = (cockatrice || manticore || stormmare) && !e.flying && !e.moving && !sprint && !strikeTime && !windup &&
         (e.previewRest || (e.home && !e.disaster && !e.unleashed && !(e.engaged > 0)));
       const mix = THREE.MathUtils.lerp;
       const rest = v.rest = mix(v.rest ?? 0, tuck ? 1 : 0, Math.min(1, dt * (tuck ? 4 : 12)));
       const gallop = Math.sin(t * (cockatrice ? 17 : 11));
-      const slashing = strikeTime > 0 && ((manticore && e.clawStrike) || (cockatrice && !skill));
+      const slashing = strikeTime > 0 && (((manticore || stormmare) && e.clawStrike) || (cockatrice && !skill));
       const u = 1 - strikeTime;
       const wind = slashing ? THREE.MathUtils.smoothstep(u, 0, 0.35) : 0;
       const cleave = slashing ? THREE.MathUtils.smoothstep(u, 0.35, 0.6) : 0;
       const recover = slashing ? 1 - THREE.MathUtils.smoothstep(u, 0.6, 1) : 0;
       const slash = (wind - 1.48 * cleave) * recover;
       if (cockatrice) v.brace = mix(v.brace ?? 0, slamming ? 0.12 : 0, Math.min(1, dt * 10));
+      // the Stormmare rears through the Thunderburst wind-up and comes down as it lands
+      const rear = v.rear = mix(v.rear ?? 0, stormmare && slamming ? 0.38 * (1 - strike) : 0, Math.min(1, dt * 6));
       const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
-      const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike, slamming || plague || (manticore && slashing), bounding) : null;
+      const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike, slamming || plague || ((manticore || stormmare) && slashing), bounding) : null;
       const downstroke = slamming && strike >= 0.55;
       const slashImpact = slashing && u >= 0.55;
       const gust = (downstroke && !v.slamDownstroke) || (slashImpact && !v.slashImpact) ? 1 : wing?.gust;
@@ -3988,7 +3990,7 @@ export class Enemies {
       if (!distant) for (const p of v.parts) {
         const r = p.mesh.rotation;
         if (p.kind === 'leg') {
-          r.z = stride * p.phase * (cockatrice ? 0.56 : manticore ? 0.4 : 0.65);
+          r.z = stride * p.phase * (cockatrice ? 0.56 : manticore ? 0.4 : stormmare ? 0.48 : 0.65);
         }
         else if (p.kind === 'hock') r.z = -Math.max(0, stride * p.phase) * 0.68;
         else if (p.kind === 'arm') r.z = stride * p.phase * 0.5 + idle * 0.05 + strike * 2.1; // thrown up and forward
@@ -3996,32 +3998,35 @@ export class Enemies {
         else if (cockatrice && p.kind === 'jaw') r.z = -(bounding ? 0 : Math.PI / 180 * (6 + 32 * (plague ? 1 : strike)));
         else if (manticore && p.kind === 'head') r.z = plague ? 0.48 : skill === 'line' && skillPose ? -0.2 : idle * 0.035 - Math.abs(stride) * 0.06 + strike * 0.2;
         else if (manticore && p.kind === 'jaw') r.z = -(Math.PI * 8 / 180 + (plague || slamming ? 0.56 : strike * 0.42));
+        else if (stormmare && p.kind === 'head') r.z = plague ? 0.2 : slamming ? 0.22 * (1 - strike) : skill === 'line' && skillPose ? -0.34 : idle * 0.035 - Math.abs(stride) * 0.08 + strike * 0.3;
+        else if (stormmare && p.kind === 'jaw') r.z = -(0.04 + (plague || slamming ? 0.32 : strike * 0.28));
         else if (p.kind === 'head') r.z = idle * 0.05 + stride * 0.05 + (kind.ranged ? strike * 0.55 : -strike * 0.5); // spitters rear back, biters snap down
         else if (p.kind === 'jaw') r.z = -(0.12 + idle * 0.06 + strike * 0.9);
         else if (p.kind === 'wing') r.set(-p.phase * wing.up, -p.phase * wing.sweep, 0); // raised about the body's length, swept back
         else if (p.kind === 'wingtip') r.set(-p.phase * wing.tip, -p.phase * wing.tipSweep, 0);
         else if (p.kind === 'tail') {
           r.y = cockatrice ? Math.sin(t * 5) * 0.36 - stride * 0.12 : Math.sin(t * (kind.sea ? 7 : 4)) * (kind.sea ? 0.55 : 0.3) * (kind.sea ? 0.4 + v.step * 0.6 : 1);
-          r.z = cockatrice ? -0.82 * (slamming ? 1 - strike * 0.65 : strike) : manticore && slamming ? -0.42 + strike * 0.6 : strike * 0.4;
+          r.z = cockatrice ? -0.82 * (slamming ? 1 - strike * 0.65 : strike) : stormmare ? -(plague || slamming ? 0.32 : strike * 0.25) : manticore && slamming ? -0.42 + strike * 0.6 : strike * 0.4;
         } else if (p.kind === 'tailtip') {
           r.y = Math.sin((t - 0.15) * 5) * 0.26;
-          r.z = (manticore ? -0.85 : -0.52) * (slamming ? 1 - strike : strike);
+          r.z = (manticore ? -0.85 : stormmare ? -0.4 : -0.52) * (slamming ? 1 - strike : strike);
         }
-        if (manticore || cockatrice) {
+        if (manticore || cockatrice || stormmare) {
           const side = Math.sign(p.mesh.position.z);
           if (p.kind === 'leg') {
             const front = p.mesh.position.x > 0;
-            if (sprint) r.z = gallop * (cockatrice ? p.phase * 0.74 : front ? 0.95 : -1.05);
-            if (slashing) r.z = cockatrice ? p.phase * slash * 0.16 : front && side > 0 ? slash * 1.35 : -strike * 0.2;
-            r.z = mix(r.z, cockatrice ? 1.6 : front ? 1.35 : -1.4, rest);
+            if (sprint) r.z = gallop * (cockatrice ? p.phase * 0.74 : front ? (stormmare ? 0.78 : 0.95) : stormmare ? -0.82 : -1.05);
+            if (slashing) r.z = cockatrice ? p.phase * slash * 0.16 : stormmare && front ? slash * (side > 0 ? 1.1 : 0.8) : front && side > 0 ? slash * 1.35 : -strike * 0.2;
+            if (stormmare) r.z += front ? rear * 1.37 : -rear; // forehooves up, hind hooves kept planted
+            r.z = mix(r.z, cockatrice ? 1.6 : front ? (stormmare ? 1.25 : 1.35) : stormmare ? -1.15 : -1.4, rest);
             const splay = cockatrice ? -p.phase * v.brace : -slash * 0.3 * Number(front && side > 0);
             r.x = mix(splay, side * (front ? 0.22 : 0.28), rest);
           } else if (p.kind === 'hock') {
             r.z = mix(sprint ? -Math.max(0, gallop * p.phase) : r.z, -1.45, rest);
           } else if (p.kind === 'head') {
-            r.z = mix(sprint ? (cockatrice ? -0.24 : 0.16) + gallop * 0.05 : r.z + slash * 0.25, -0.25 + Math.sin(t * 5) * 0.03, rest);
+            r.z = mix(sprint ? (cockatrice ? -0.24 : stormmare ? -0.18 : 0.16) + gallop * 0.05 : r.z + slash * 0.25, -0.25 + Math.sin(t * 5) * 0.03, rest);
           } else if (p.kind === 'jaw') {
-            r.z = mix(sprint ? (cockatrice ? 0 : -0.22) : manticore && slashing ? -mix(0.14, 0.58, wind * (1 - cleave)) : r.z, 0, rest);
+            r.z = mix(sprint ? (cockatrice ? 0 : stormmare ? -0.1 : -0.22) : (manticore || stormmare) && slashing ? -mix(stormmare ? 0.04 : 0.14, stormmare ? 0.32 : 0.58, wind * (1 - cleave)) : r.z, 0, rest);
           } else if (p.kind === 'wing' || p.kind === 'wingtip') {
             if (sprint) r.x += p.phase * gallop * (p.kind === 'wing' ? 0.25 : 0.15);
             if (slashing && p.phase > 0) r.y -= slash * 0.48;
@@ -4029,8 +4034,8 @@ export class Enemies {
             r.y = mix(r.y, -p.phase * (p.kind === 'wing' ? 0.68 : 0.4), rest);
           } else if (p.kind === 'tail') {
             r.y = mix(sprint ? gallop * 0.18 : r.y, 0.4, rest);
-            r.z = mix(sprint ? (cockatrice ? 0.12 : 0.55) : r.z - slash * 0.3, 0.2, rest);
-          } else if (p.kind === 'tailtip' && sprint) r.z = -0.35;
+            r.z = mix(sprint ? (cockatrice ? 0.12 : stormmare ? -0.45 : 0.55) : r.z - slash * 0.3, stormmare ? -0.1 : 0.2, rest);
+          } else if (p.kind === 'tailtip' && sprint) r.z = stormmare ? -0.15 : -0.35;
         }
       }
       const tracksHero = !e.dummy && (e.dungeon?.isBoss || (e.engaged > 0 && isGreat(kind.tier)));
@@ -4052,10 +4057,10 @@ export class Enemies {
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
       const meshTop = rig.topY * s;
       const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
-      const drawY = Math.min(e.y + lift + tossHeight(e) - s * rest ** 2 * (cockatrice ? 0.29 : 0.35), seaCap);
+      const drawY = Math.min(e.y + lift + tossHeight(e) - s * rest ** 2 * (cockatrice ? 0.29 : stormmare ? 0.56 : 0.35) + s * Math.sin(rear) * 0.6, seaCap);
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir + slash * 0.45,
-        (sprint ? -0.14 : -lunge * 0.35 + slash * 0.18) * (1 - rest) - rest * 0.06);
+        (sprint ? -0.14 : -lunge * 0.35 + slash * 0.18) * (1 - rest) - rest * 0.06 + rear);
       v.group.scale.set(s * wide, s * tall, s * wide);
       if (!distant && rig.headIndex >= 0 && (tracksHero || v.gazing)) this.poseBossHeads(v, tracksHero && !plague ? player : null, dt, kind.sea);
       if (v.batched) this.fadeFlash(e, v, dt);

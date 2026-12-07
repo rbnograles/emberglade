@@ -102,3 +102,53 @@ it('builds and poses the Manticore at its intended scale', () => {
   view.update(0.05, -enemy.id);
   expect(left.rotation.z).toBeLessThan(0);
 });
+
+it('builds and poses the Stormmare at its measured scale', () => {
+  const rig = ENEMY_RIGS.stormmare;
+  const triangles = [rig.body, ...rig.parts.map((part) => part.model)].reduce((sum, mesh) => sum + mesh.idx.length / 3, 0);
+  expect(triangles).toBeGreaterThanOrEqual(24000);
+  expect(triangles).toBeLessThanOrEqual(34000);
+  const enemy = { id: 1, kind: 'stormmare', x: 0, y: 0, z: 0, hp: ENEMY_KINDS.stormmare.hp };
+  const view = new Enemies(new Scene(), { enemies: [enemy], projectiles: [] });
+  view.update(0, -enemy.id);
+  const { group, parts } = view.shown.get(enemy.id);
+  const box = () => new Box3().setFromObject(group, true);
+  const size = box().getSize(new Vector3());
+  expect(size.x).toBeCloseTo(11.2, 1);
+  expect(size.y).toBeCloseTo(8.7, 1);
+  expect(box().min.y).toBeCloseTo(0);
+
+  enemy.previewRest = true;
+  for (let i = 0; i < 20; i++) view.update(0.1, -enemy.id);
+  expect(group.position.y).toBeLessThan(-1);
+  expect(box().min.y).toBeCloseTo(0, 1);
+
+  const [nearFore, farFore, nearHind] = parts.filter((part) => part.kind === 'leg').map((part) => part.mesh);
+  Object.assign(enemy, { previewRest: false, previewSprint: true });
+  for (let i = 0; i < 20; i++) view.update(0.1, -enemy.id);
+  view.update(0.1, Math.PI / 22 - enemy.id);
+  expect(nearFore.rotation.z).toBeCloseTo(farFore.rotation.z);
+  expect(nearFore.rotation.z).toBeGreaterThan(0.7);
+  expect(nearHind.rotation.z).toBeLessThan(-0.7);
+  expect(group.rotation.z).toBeCloseTo(-0.14);
+
+  Object.assign(enemy, { previewSprint: false, clawStrike: true, strike: 0.35 * 0.65 });
+  view.update(0.05, -enemy.id);
+  expect(nearFore.rotation.z).toBeGreaterThan(1);
+  expect(nearFore.rotation.z).toBeGreaterThan(farFore.rotation.z);
+  enemy.strike = 0.35 * 0.4;
+  view.update(0.05, -enemy.id);
+  expect(nearFore.rotation.z).toBeLessThan(0);
+
+  // Thunderburst: it rears on its hind legs through the wind-up
+  Object.assign(enemy, { clawStrike: false, strike: 0, windup: 1, skillShow: 2, activeSkill: { id: 'barrage' } });
+  view.update(0.3, -enemy.id);
+  expect(group.rotation.z).toBeCloseTo(0.38, 2);
+  expect(nearFore.rotation.z).toBeCloseTo(0.52, 2);
+  expect(box().min.y).toBeGreaterThan(-0.3);
+
+  // Lightning Lance: the head drops to aim the horn
+  enemy.activeSkill = { id: 'line' };
+  view.update(0.3, -enemy.id);
+  expect(parts.find((part) => part.kind === 'head').mesh.rotation.z).toBeCloseTo(-0.34);
+});

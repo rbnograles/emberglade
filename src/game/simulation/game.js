@@ -6494,7 +6494,7 @@ export class Game {
       if (!e.disaster && this.fear?.isCowed?.(e)) {
         e.fear = Math.max(e.fear ?? 0, FEAR_FLEE);
       }
-      const clawReady = e.kind === 'manticore' && !e.flying && hunting && !winding && e.cool <= 0 &&
+      const clawReady = (e.kind === 'manticore' || e.kind === 'stormmare') && !e.flying && hunting && !winding && e.cool <= 0 &&
         e.stun <= 0 && !(e.fear > 0) && Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : 1.1) &&
         Math.hypot(d, qy - e.y) < strikeAt && !this.campWardAt(quarry.x, quarry.z, qy) &&
         this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z);
@@ -7834,7 +7834,7 @@ export class Game {
       this.quakes.splice(this.quakes.indexOf(q), 1);
       const spec = ENEMY_KINDS[q.kind], e = q.by;
       if (q.kind === 'cockatrice' && (q.look === 'slam' || q.look === 'nova')) e.strike = 0.35;
-      if (q.kind === 'manticore' && (q.look === 'barrage' || q.look === 'nova' || q.fireLine)) e.strike = 0.35;
+      if ((q.kind === 'manticore' || q.kind === 'stormmare') && (q.look === 'barrage' || q.look === 'nova' || q.fireLine)) e.strike = 0.35;
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
       if (q.rushTo) {
         const { x: rx, z: rz, home } = q.rushTo;
