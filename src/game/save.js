@@ -3,7 +3,49 @@ import { SAVE_VERSION, saveVersion, upgradeSave } from './save-version.js';
 
 const BASE = 'emberglade-save-v1';
 const SLOT_KEY = 'emberglade-slot';
+const OWNER_KEY = 'emberglade-save-owner';
 export const SLOTS = 3;
+
+/**
+ * Returns the cloud account `userId` that owns the world saves currently stored in `localStorage`.
+ *
+ * How: Reads `emberglade-save-owner` from `localStorage` and trims empty strings to `null`.
+ * Why: Browser `localStorage` is shared across accounts on the same device; tracking the owner lets
+ * login and signup detect leftover worlds from a previous account before showing Continue or syncing.
+ * Benefits:
+ * - Prevents another account's local worlds from leaking onto a newly signed-in or newly created account.
+ * - Preserves offline progress when the same account returns on the same browser.
+ *
+ * @returns {string|null} Stored account owner ID, or `null` if unset or storage is unavailable.
+ */
+export function saveOwner() {
+  try {
+    const id = localStorage.getItem(OWNER_KEY);
+    return id && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Records which cloud account `userId` owns the world slots currently cached in `localStorage`.
+ *
+ * How: Writes `userId` to `emberglade-save-owner`, or removes the key when passed a falsy value.
+ * Why: Establishes clear ownership of cached worlds immediately after session adoption, login, or signup.
+ * Benefits:
+ * - Lets future logins distinguish the same returning account from a different account on one device.
+ *
+ * @param {string|null|undefined} userId - Cloud account owner UUID, or null/empty to clear.
+ * @returns {void}
+ */
+export function setSaveOwner(userId) {
+  try {
+    if (userId) localStorage.setItem(OWNER_KEY, String(userId));
+    else localStorage.removeItem(OWNER_KEY);
+  } catch {
+    // storage unavailable: ownership lasts for this session only
+  }
+}
 
 export function currentSlot() {
   try {
@@ -114,6 +156,31 @@ export function clearSave(slot = currentSlot()) {
     localStorage.removeItem(keyFor(slot));
   } catch {
     // nothing to clear
+  }
+}
+
+/**
+ * Removes all locally cached world slots, active slot pointer, pending new-game setup, and owner tag
+ * from `localStorage` without touching device preferences (`emberglade-settings`).
+ *
+ * How: Removes `keyFor(1..SLOTS)`, `SLOT_KEY`, `NEW_KEY`, and `OWNER_KEY` inside a try/catch block.
+ * Why: When a player signs out or switches to a different/new account on the same browser, leftover
+ * saves from the prior account must be wiped so they never appear under Continue or upload into the
+ * new account's cloud storage.
+ * Benefits:
+ * - Guarantees a clean slate for new accounts and account switches on shared browsers.
+ * - Keeps user device settings (volume, graphics, keybinds) intact across sign-outs.
+ *
+ * @returns {void}
+ */
+export function clearAllSaves() {
+  try {
+    for (let s = 1; s <= SLOTS; s++) localStorage.removeItem(keyFor(s));
+    localStorage.removeItem(SLOT_KEY);
+    localStorage.removeItem(NEW_KEY);
+    localStorage.removeItem(OWNER_KEY);
+  } catch {
+    // storage unavailable: nothing to clear
   }
 }
 

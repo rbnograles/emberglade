@@ -11,7 +11,7 @@ import { seesTreasure } from './game/classes.js';
 import { NODE, branchOf } from './game/skilltree.js';
 import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
-import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, logEvent } from './cloud.js';
+import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, deleteWorld, logEvent } from './cloud.js';
 import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements, PROGRESS_SYNC_EVENTS, cloudSyncDelayFor } from './game/cloud-sync.js';
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
@@ -21,7 +21,7 @@ import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
-import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
+import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, saveOwner, setSaveOwner, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { SwordMotion } from './render/sword-motion.js';
 import { KatanaSparks } from './render/katana-fx.js';
@@ -1454,6 +1454,12 @@ if (hasWorld && (setup || quickPlay || takeAutoplay())) {
 cloudReady.then(async () => {
   // When FrontDoor is open, front.start(cloudReady) already runs full startup reconciliation.
   if (!cloud.enabled || !cloud.account || !cloud.invited || cloud.hold || front.open) return;
+  const owner = saveOwner();
+  if (owner && owner !== cloud.userId) {
+    cloud.hold = true;
+    return;
+  }
+  if (!owner && cloud.userId) setSaveOwner(cloud.userId);
   const rows = await fetchAllWorlds();
   if (!rows.length) return;
   const activeSlot = currentSlot();
@@ -1500,6 +1506,7 @@ cloudReady.then(async () => {
 
 $('btn-new').addEventListener('click', async () => {
   if (!await ask({ title: 'Start this world over?', text: 'Everything in this world will be deleted: your base, items and progress. This cannot be undone.', yes: 'Delete and restart', no: 'Keep my world', danger: true })) return;
+  await deleteWorld(currentSlot());
   clearSave();
   discardOnExit = true;
   location.reload();

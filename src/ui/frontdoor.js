@@ -1,6 +1,6 @@
-import { cloud, createAccount, signIn, signOut, claimInvite, fetchAllWorlds, syncWorld, NAME_RULE } from '../cloud.js';
-import { SLOTS, currentSlot, setSlot, slotInfo, loadSave, clearSave, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
-import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFrontDoorScreen } from '../game/cloud-sync.js';
+import { cloud, createAccount, signIn, signOut, claimInvite, fetchAllWorlds, syncWorld, deleteWorld, NAME_RULE } from '../cloud.js';
+import { SLOTS, currentSlot, setSlot, slotInfo, loadSave, clearSave, clearAllSaves, saveOwner, setSaveOwner, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
+import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFrontDoorScreen, shouldClearLocalSaves } from '../game/cloud-sync.js';
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
@@ -339,26 +339,58 @@ export class FrontDoor {
     }
     note.textContent = result.message;
     if (!result.ok) return;
-    await this.enter();
+    await this.enter({ isNewAccount: !!login.make, isFreshLogin: true });
   }
 
-  // Signed in: an account without an invite code gives one first, then its worlds are synced.
-  async enter() {
+  /**
+   * Transitions a signed-in session past the invite check into cloud reconciliation and the title screen.
+   *
+   * How: Redirects uninvited accounts to the invite screen while preserving `isNewAccount` and
+   * `isFreshLogin` flags; once invited, displays the syncing screen, runs `reconcile(opts)`, and
+   * opens the title screen.
+   * Why: Passing signup/login origin into `reconcile()` ensures leftover local worlds from a previous
+   * account are wiped before rendering the title screen or syncing to Supabase.
+   * Benefits:
+   * - Brand-new signups and account switches never inherit a stale Continue button or upload another
+   *   account's worlds.
+   *
+   * @param {{ isNewAccount?: boolean, isFreshLogin?: boolean }} [opts={}] - Sign-in origin flags.
+   * @returns {Promise<void>}
+   */
+  async enter(opts = {}) {
     if (!cloud.invited) {
-      this.pending = { claim: true };
+      this.pending = { claim: true, isNewAccount: !!opts.isNewAccount, isFreshLogin: !!opts.isFreshLogin };
       return void this.show('invite');
     }
     this.pending = null;
     this.syncMessage = 'Syncing your saves from the server…';
     this.show('syncing');
-    await this.reconcile();
+    await this.reconcile(opts);
     if (this.open && this.screen === 'syncing') this.show('title');
   }
 
-  // Sign out of an account that would not give a code, back to the log-in screen.
+  /**
+   * Signs out of the active account, clears all cached local worlds, resets the in-memory `hasWorld`
+   * flag, and returns to the account screen.
+   *
+   * How: Marks `beforeLeave(true)` so tab-hide/unload listeners never rewrite the outgoing account's
+   * in-memory world, invokes `signOut()` and `clearAllSaves()`, sets `this.hooks.hasWorld = false`,
+   * and shows the `'account'` screen.
+   * Why: Previously `leaveAccount()` kept `this.hooks.hasWorld = true` and left all 3 slots in
+   * `localStorage`, causing the next account signed up or logged in to inherit the prior user's
+   * Continue button.
+   * Benefits:
+   * - Clean account transitions without requiring a manual browser cache clear.
+   * - Prevents `visibilitychange`/`beforeunload` from reviving cleared saves while copying an invite code.
+   *
+   * @returns {Promise<void>}
+   */
   async leaveAccount() {
     this.pending = null;
+    this.hooks.beforeLeave(true);
     await signOut();
+    clearAllSaves();
+    this.hooks.hasWorld = false;
     this.show('account');
   }
 
@@ -382,13 +414,14 @@ export class FrontDoor {
       if (this.busy || !this.pending) return;
       if (!code.value.trim()) return void (note.textContent = 'An invite code is required.');
       if (!claim) return void await this.attempt(this.pending, code.value.trim(), submit, note);
+      const claimOpts = { isNewAccount: !!this.pending.isNewAccount, isFreshLogin: !!this.pending.isFreshLogin };
       this.busy = submit.disabled = true;
       note.textContent = 'Checking your code…';
       const result = await claimInvite(code.value.trim());
       this.busy = submit.disabled = false;
       if (this.screen !== 'invite') return;
       note.textContent = result.message;
-      if (result.ok) await this.enter();
+      if (result.ok) await this.enter(claimOpts);
     });
     box.append(form, button('fd-link', claim ? 'Sign out' : 'Back', () => this.back()));
     return box;
@@ -396,20 +429,38 @@ export class FrontDoor {
 
   /**
    * Reconciles all three world slots between this device and the signed-in account right after
-   * login or signup, automatically pulling empty or newer same-seed worlds from the database.
+   * login, signup, or startup session adoption, enforcing strict per-account local save isolation.
    *
-   * How: Fetches all rows from `public.saves` (`fetchAllWorlds()`), evaluates every slot `1..3`
-   * via `planSlotSync()`, silently pulls non-active slots that are missing or newer in DB, and
-   * auto-syncs the active slot whenever it is empty locally or older than the DB copy for the
-   * same world seed (switching to the newest cloud slot if the active slot is empty on both sides).
-   * Prompts ONLY when both device and account hold different world seeds in the active slot.
-   * Why: Previously logging in on a second device silently overwrote newer cloud skill/title
-   * arrangements whenever seeds matched, and forced a manual prompt even on a blank device.
+   * How: First evaluates `shouldClearLocalSaves()` against `saveOwner()`, `cloud.userId`,
+   * `isNewAccount`, and `isFreshLogin`. When local worlds belong to a different/unknown account or
+   * the user just created a brand-new account, clears all local slots (`clearAllSaves()`), sets
+   * `this.hooks.hasWorld = false`, and marks `this.hooks.beforeLeave(true)` before stamping
+   * `setSaveOwner(cloud.userId)`. Then fetches all rows from `public.saves` (`fetchAllWorlds()`),
+   * evaluates slots `1..3` via `planSlotSync()`, pulls remote updates, and prompts only on genuine
+   * same-account conflicts.
+   * Why: Previously a brand-new signup or different-account login inherited another account's cached
+   * `localStorage` worlds, showing a false Continue button and pushing those worlds into the new
+   * account's Supabase rows.
    * Benefits:
-   * - True zero-friction cross-device auto-sync for skill slots, titles, preferences, and worlds.
-   * - Still protects players with a confirmation prompt on genuine different-world conflicts.
+   * - Brand-new accounts always start cleanly with New Game (no Continue button) and zero leaked saves.
+   * - Switching accounts on one browser loads only the signed-in account's own worlds.
+   * - Returning already-signed-in players keep seamless offline-progress reconciliation.
+   *
+   * @param {{ isNewAccount?: boolean, isFreshLogin?: boolean }} [opts={}] - Sign-in origin flags.
+   * @returns {Promise<void>}
    */
-  async reconcile() {
+  async reconcile({ isNewAccount = false, isFreshLogin = false } = {}) {
+    if (shouldClearLocalSaves({
+      localOwner: saveOwner(),
+      userId: cloud.userId,
+      isNewAccount,
+      isFreshLogin,
+    })) {
+      clearAllSaves();
+      this.hooks.hasWorld = false;
+      this.hooks.beforeLeave(true);
+    }
+    if (cloud.userId) setSaveOwner(cloud.userId);
     const { game, hasWorld } = this.hooks, activeSlot = currentSlot();
     cloud.hold = true;
     const rows = await fetchAllWorlds();
@@ -484,16 +535,18 @@ export class FrontDoor {
   // ---------- title ----------
   titleScreen() {
     const box = el('div', 'fd-box'), { hasWorld } = this.hooks;
+    const currentInfo = slotInfo(currentSlot());
+    const canContinue = hasWorld && !!currentInfo && !currentInfo.newer;
     box.append(this.brand('A cozy voxel survival game'));
-    if (slotInfo(currentSlot())?.newer) box.append(el('p', 'fd-note warn', NEWER_NOTE(currentSlot())));
-    if (hasWorld) {
+    if (currentInfo?.newer) box.append(el('p', 'fd-note warn', NEWER_NOTE(currentSlot())));
+    if (canContinue) {
       const go = button('fd-btn primary two-line', '', () => this.hooks.onContinue());
-      go.append(el('b', '', 'Continue'), el('span', '', `World ${currentSlot()} · ${describeSlot(slotInfo(currentSlot()))}`));
+      go.append(el('b', '', 'Continue'), el('span', '', `World ${currentSlot()} · ${describeSlot(currentInfo)}`));
       go.dataset.first = '';
       box.append(go);
     }
-    const fresh = button('fd-btn' + (hasWorld ? '' : ' primary'), 'New Game', () => this.newGame());
-    if (!hasWorld) fresh.dataset.first = '';
+    const fresh = button('fd-btn' + (canContinue ? '' : ' primary'), 'New Game', () => this.newGame());
+    if (!canContinue) fresh.dataset.first = '';
     box.append(fresh, button('fd-btn', 'Load World', () => this.show('load')), button('fd-btn', 'Settings', () => this.hooks.onSettings()));
     if (import.meta.env.DEV) box.append(button('fd-link', 'Animation lab ↗', () => window.open('/animation.html', '_blank', 'noopener')));
     this.chip = el('div', 'fd-chip');
@@ -533,10 +586,13 @@ export class FrontDoor {
         });
         if (current) play.dataset.first = '';
         if (info.newer) Object.assign(play, { disabled: true, title: NEWER_NOTE(n) });
-        row.append(play, button('fd-btn small danger', 'Delete', async () => {
+        row.append(play, button('fd-btn small danger', 'Delete', async (btn) => {
           if (!await ask({ title: `Delete World ${n}?`, text: `${describeSlot(info)}. Everything in it will be gone: your base, items and progress. This cannot be undone.`, yes: 'Delete it', no: 'Keep it', danger: true })) return;
+          btn.disabled = true;
+          await deleteWorld(n);
           clearSave(n);
           if (n === currentSlot()) {
+            this.hooks.hasWorld = false;
             this.hooks.beforeLeave(true);
             location.reload();
           } else this.show('load');

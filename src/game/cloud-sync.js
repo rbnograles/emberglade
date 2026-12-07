@@ -221,6 +221,35 @@ export function initialFrontDoorScreen({ cloudEnabled, cloudAccount, cloudSettle
 }
 
 /**
+ * Determines whether locally cached `localStorage` worlds must be discarded before syncing a
+ * signed-in cloud account.
+ *
+ * How: Returns `true` when:
+ * - `isNewAccount` is true (a brand-new signup never owns worlds left on the device),
+ * - `localOwner` is recorded and differs from `userId` (switching to a different account), or
+ * - `isFreshLogin` is true and `localOwner` is missing (explicit login over legacy unowned saves
+ *   left behind before owner tracking or from a prior pre-fix sign-out).
+ * Returns `false` when the same account returns (`localOwner === userId`), or when an already-signed-in
+ * browser adopts its existing session at startup (`isFreshLogin === false`, `localOwner === null`).
+ * Why: Prevents a previous account's cached worlds from showing a Continue button for a brand-new or
+ * different account and stops `reconcile()` from uploading those leftover worlds into the new account's
+ * Supabase rows.
+ * Benefits:
+ * - Eliminates cross-account save leakage on shared browsers and back-to-back account signups.
+ * - Preserves seamless offline-progress sync for returning already-signed-in players.
+ *
+ * @param {{ localOwner: string|null, userId: string|null, isNewAccount?: boolean, isFreshLogin?: boolean }} input
+ * @returns {boolean} True when cached local worlds should be wiped before cloud reconciliation.
+ */
+export function shouldClearLocalSaves({ localOwner, userId, isNewAccount = false, isFreshLogin = false }) {
+  if (!userId) return false;
+  if (isNewAccount) return true;
+  if (localOwner && localOwner !== userId) return true;
+  if (isFreshLogin && !localOwner) return true;
+  return false;
+}
+
+/**
  * Decides how to reconcile one world slot between this device and the cloud database.
  *
  * How:
