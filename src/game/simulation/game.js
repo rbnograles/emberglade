@@ -6487,12 +6487,17 @@ export class Game {
       e.cool -= dt;
       if (e.poise > 0) e.poise -= dt; // the stagger guard wears off (see woundEnemy)
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
+      if (e.clawStrike && !e.strike) e.clawStrike = false;
       // wild: it is charging at what it hunts, or has been unleashed (a giant on the rampage flattens the country)
       // Frame-0 Fear Aura deterrence: any cowed or Rare-repelled creature inside the aura flees immediately
       // and can never sneak in a melee hit or ranged shot between 0.5s aura pulses.
       if (!e.disaster && this.fear?.isCowed?.(e)) {
         e.fear = Math.max(e.fear ?? 0, FEAR_FLEE);
       }
+      const clawReady = e.kind === 'manticore' && !e.flying && hunting && !winding && e.cool <= 0 &&
+        e.stun <= 0 && !(e.fear > 0) && Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : 1.1) &&
+        Math.hypot(d, qy - e.y) < strikeAt && !this.campWardAt(quarry.x, quarry.z, qy) &&
+        this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z);
       let mx = 0, mz = 0, knocked = false, wild = !!e.unleashed;
       if (winding) {
         // rearing up to slam or roar: it does not move, and nothing knocks it aside
@@ -6509,6 +6514,8 @@ export class Game {
         const fx = e.x - p.x, fz = e.z - p.z, fd = Math.hypot(fx, fz) || 1;
         mx = (fx / fd) * spec.speed * 1.25 * pace * dt;
         mz = (fz / fd) * spec.speed * 1.25 * pace * dt;
+      } else if (clawReady) {
+        e.dir = Math.atan2(-dz, dx);
       } else if (guardPost) {
         const dist = Math.hypot(guardPost.x - e.x, guardPost.z - e.z);
         if (dist > 0.2) {
@@ -6637,7 +6644,7 @@ export class Game {
       if (guardingBoss && hunting && d < sightRange && !winding && !moved && e.stun <= 0 && !(e.fear > 0)) {
         e.engaged = Math.max(e.engaged ?? 0, 2);
         if (d > 0.05) e.dir = Math.atan2(-dz, dx);
-        if (spec.ranged || d >= strikeAt || !meleeVertical) this.fireBossShot(e, spec, quarry, qy, home, recover);
+        if (!clawReady && (spec.ranged || d >= strikeAt || !meleeVertical)) this.fireBossShot(e, spec, quarry, qy, home, recover);
       }
       // Secondary thrown attacks (boulders from golems/giants, gale gusts from winged beasts, brine jets from sea bosses)
       // engage players who enter the creature's domain in the air, across water, on cliffs, or out of melee reach.
@@ -6665,10 +6672,11 @@ export class Game {
         }
       }
       // a creature cannot reach someone on another floor, or with rock between them
-      if (hunting && !spec.ranged && !winding && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
-        meleeVertical && !this.campWardAt(quarry.x, quarry.z, qy) && (sea || this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z))) {
+      if (clawReady || (hunting && !spec.ranged && !winding && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
+        meleeVertical && !this.campWardAt(quarry.x, quarry.z, qy) && (sea || this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3 * recover;
         e.strike = 0.35;
+        if (clawReady) e.clawStrike = true;
         const ax = quarry.x, az = quarry.z;
         if (prey) this.villagers.hurt(prey, spec.damage);
         else this.hurt(spec.damage * this.rules.enemyDamage, e);
@@ -7600,6 +7608,7 @@ export class Game {
     e.skillIndex = 0;
     e.activeSkill = null;
     e.skillShow = 0;
+    if (e.clawStrike) e.clawStrike = false;
     e.poison = 0;
     e.slow = 0;
     e.burn = null;
@@ -7823,6 +7832,7 @@ export class Game {
       this.quakes.splice(this.quakes.indexOf(q), 1);
       const spec = ENEMY_KINDS[q.kind], e = q.by;
       if (q.kind === 'cockatrice' && (q.look === 'slam' || q.look === 'nova')) e.strike = 0.35;
+      if (q.kind === 'manticore' && (q.look === 'barrage' || q.look === 'nova' || q.fireLine)) e.strike = 0.35;
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
       if (q.rushTo) {
         const { x: rx, z: rz, home } = q.rushTo;

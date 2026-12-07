@@ -2,6 +2,7 @@ import { Vox } from '../../engine/voxel.js';
 import { EYE, WHITE, pair, part } from '../../characters/animals.js';
 import { beast, giant, bird, serpent, limb, shade, tones, bellied, sbox } from '../shared.js';
 import { buildCockatriceRig } from './cockatrice-rig.js';
+import { buildManticoreRig } from './manticore-rig.js';
 
 // megalodon: a great grey shark, white underneath, with a mouth that is mostly teeth
 function megalodon() {
@@ -130,7 +131,7 @@ function leviathan() {
 export const MYTHIC_RIGS = {
   // Green Meadow
   griffin: beast({ c: 0xd9a441, seed: 120, face: 0xf4efe2, mane: 0xf4efe2, beak: 0xf2a43a, snout: 0, wings: 0xf4efe2, wingEdge: 0x8a6a3a, feathered: true, tail: 'long', tip: 0x8a6a3a, claws: true, eye: 0xff8a2a }),
-  manticore: beast({ c: 0xb5452c, seed: 121, mane: 0x5a1f14, fangs: true, wings: 0x5a1f14, span: 5, tail: 'sting', tailC: 0x3a2a2a, tip: HOT, head: [4, 5, 6], claws: true }),
+  manticore: buildManticoreRig(),
   cockatrice: buildCockatriceRig(),
   // Autumn Woods
   wendigo: giant({ c: 0x8a8478, seed: 123, face: 0xf3e6cc, horns: 'antler', arms: 'claw', torso: [6, 4], leg: 6, eye: 0xff5a3a, mouth: 0x2a1a1a, dark: 0x4a463e }),

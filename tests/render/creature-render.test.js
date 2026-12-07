@@ -67,3 +67,38 @@ describe('Cockatrice', () => {
     expect(parts.find((part) => part.kind === 'tail').mesh.rotation.z).toBeLessThan(0);
   });
 });
+
+it('builds and poses the Manticore at its intended scale', () => {
+  const rig = ENEMY_RIGS.manticore;
+  const triangles = [rig.body, ...rig.parts.map((part) => part.model)].reduce((sum, mesh) => sum + mesh.idx.length / 3, 0);
+  expect(triangles).toBeLessThanOrEqual(35000);
+  const enemy = { id: 1, kind: 'manticore', x: 0, y: 0, z: 0, hp: ENEMY_KINDS.manticore.hp };
+  const view = new Enemies(new Scene(), { enemies: [enemy], projectiles: [] });
+  view.update(0, -enemy.id);
+  const { group, parts } = view.shown.get(enemy.id);
+  const bounds = new Box3().setFromObject(group, true);
+  const size = bounds.getSize(new Vector3());
+  expect(size.x).toBeCloseTo(14.4, 1);
+  expect(size.y).toBeCloseTo(9.5, 1);
+  expect(bounds.min.y).toBeCloseTo(0);
+
+  enemy.previewRest = true;
+  view.update(0.3, -enemy.id);
+  expect(group.position.y).toBeLessThan(0);
+  expect(new Box3().setFromObject(group, true).min.y).toBeCloseTo(0, 1);
+
+  const [left, right, hind] = parts.filter((part) => part.kind === 'leg').map((part) => part.mesh);
+  Object.assign(enemy, { previewRest: false, previewSprint: true });
+  view.update(0.3, Math.PI / 22 - enemy.id);
+  expect(left.rotation.z).toBeCloseTo(right.rotation.z);
+  expect(left.rotation.z).toBeGreaterThan(0);
+  expect(hind.rotation.z).toBeLessThan(0);
+
+  Object.assign(enemy, { previewSprint: false, clawStrike: true, strike: 0.35 * 0.65 });
+  view.update(0.05, -enemy.id);
+  expect(left.rotation.z).toBeGreaterThan(1);
+  expect(group.rotation.y).toBeGreaterThan(0);
+  enemy.strike = 0.35 * 0.4;
+  view.update(0.05, -enemy.id);
+  expect(left.rotation.z).toBeLessThan(0);
+});
