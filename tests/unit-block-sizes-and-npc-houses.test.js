@@ -90,7 +90,7 @@ describe('modular NPC house registry and Plan storey expansion', () => {
     }
     const camp = buildHesperCampPlan({ natural: () => ({ h: 0 }) }, 0, 0, 0);
     expect(camp.cells.size).toBeGreaterThan(100);
-    expect(camp.totem).toEqual({ x: 0, z: 3 });
+    expect(camp.totem).toEqual({ x: 0, z: 0 });
   });
 
   it('expands 2-block-storey walls, roofs, doors, and stairs cleanly onto 1x1x1 layers', () => {

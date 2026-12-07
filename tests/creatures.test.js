@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { Game, VEHICLES, heightOfKind, hitBodyOf } from '../src/game/game.js';
+import * as THREE from 'three';
+import { Game, VEHICLES, ENEMY_KINDS, heightOfKind, hitBodyOf, wardBodyOf } from '../src/game/game.js';
 import { floorFor, floorBelow, lineOpen } from '../src/world/floors.js';
 import { canFlyKind } from '../src/game/mythics.js';
+import { CAMP_WARD_HEIGHT } from '../src/world/camp.js';
+import { ENEMY_RIGS } from '../src/render/creatures.js';
+import { CampSmoke } from '../src/render/camp-smoke.js';
 
 // A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
 function madeWorld(tiles = {}) {
@@ -49,7 +53,7 @@ describe('Hesper’s ward', () => {
     expect(g.projectiles).toHaveLength(0);
   });
 
-  it.each([[0.7, 14], [0.25, 1]])('lets shots pass at time %s and height %s', (time, y) => {
+  it.each([[0.7, CAMP_WARD_HEIGHT + 1], [0.25, 1]])('lets shots pass at time %s and height %s', (time, y) => {
     const g = wardWorld(time);
     g.projectiles.push({ x: -14, z: 0.5, y, vx: 30, vz: 0, life: 2, damage: 1 });
     g.updateProjectiles(1);
@@ -58,11 +62,50 @@ describe('Hesper’s ward', () => {
 
   it('stops a giant before its body enters the dome', () => {
     const g = wardWorld();
-    const radius = hitBodyOf('golem').r;
+    const radius = wardBodyOf('golem').r;
     const e = g.spawnEnemy(13.5 + radius + 0.1, 0.5, 'golem', 0);
     Object.assign(e, { unleashed: true, cool: Infinity, slamIn: Infinity });
     run(g, 1);
     expect(Math.hypot(e.x - 0.5, e.z - 0.5) - radius).toBeGreaterThanOrEqual(13);
+  });
+
+  it('keeps long-headed creatures like thornback boars and mosshounds fully outside the dome', () => {
+    const g = wardWorld();
+    for (const [kind, drawnReach] of [['thornback', 3.06], ['mosshound', 1.96], ['brute', 2.15]]) {
+      const e = g.spawnEnemy(13.5 + 1.0, 0.5, kind, 0);
+      Object.assign(e, { unleashed: true, cool: Infinity, slamIn: Infinity });
+      run(g, 1);
+      expect(Math.hypot(e.x - 0.5, e.z - 0.5) - drawnReach, kind).toBeGreaterThanOrEqual(13);
+    }
+  });
+
+  it('covers the full rendered mesh radius and height of every creature rig in wardBodyOf', () => {
+    for (const [kind, rig] of Object.entries(ENEMY_RIGS)) {
+      const spec = ENEMY_KINDS[kind];
+      if (!spec) continue;
+      let maxR = 0, maxY = 0;
+      const scan = (mesh) => {
+        if (!mesh?.pos) return;
+        for (let i = 0; i < mesh.pos.length; i += 3) {
+          maxR = Math.max(maxR, Math.hypot(mesh.pos[i], mesh.pos[i + 2]));
+          maxY = Math.max(maxY, mesh.pos[i + 1]);
+        }
+      };
+      scan(rig.body);
+      for (const part of rig.parts) scan(part.model);
+      const ward = wardBodyOf(kind);
+      expect(ward.r, `${kind} ward radius`).toBeGreaterThanOrEqual(maxR * spec.size + 0.3);
+      expect(ward.h, `${kind} ward height`).toBeGreaterThanOrEqual(maxY * spec.size - 0.02);
+    }
+  });
+
+  it('keeps untamed wildlife outside the nighttime ward while letting tame animals stay inside', () => {
+    const g = wardWorld();
+    const wildDeer = g.wildlife.spawn('deer', 13.5, 0.5);
+    const tameHen = g.wildlife.spawn('hen', 2.5, 0.5, { tame: true });
+    g.wildlife.tick(0.1);
+    expect(Math.hypot(wildDeer.x - 0.5, wildDeer.z - 0.5) - 0.91).toBeGreaterThanOrEqual(13);
+    expect(Math.hypot(tameHen.x - 0.5, tameHen.z - 0.5)).toBeLessThan(13);
   });
 
   it('blocks boss strikes and charges into the dome', () => {
@@ -86,6 +129,41 @@ describe('Hesper’s ward', () => {
     expect(g.interact(0, 1)).toBe(true);
     expect(g.interact(0, 1)).toBe(true);
     expect(beams).toEqual(Array(2).fill({ x: 0.5, y: 0, z: 1.5 }));
+  });
+
+  it('renders a continuous centered light pillar from the totem top to the barrier apex at night', () => {
+    const origDocument = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 64, height: 64,
+        getContext: () => ({
+          createRadialGradient: () => ({ addColorStop() {} }),
+          fillRect() {},
+        }),
+      }),
+    };
+    try {
+      const g = wardWorld(0.7);
+      g.gen.camp = { x: 10, z: 20, h: 4, radius: 16, totem: { x: 10, z: 20 }, fire: null };
+      Object.assign(g.player, { x: 12.5, z: 22.5, y: 4 });
+      const scene = new THREE.Scene();
+      const smoke = new CampSmoke(scene, g);
+      smoke.update(0.1);
+      expect(smoke.ward.visible).toBe(true);
+      expect(smoke.ward.scale.x).toBe(1);
+      expect(smoke.ward.position.x).toBe(10.5);
+      expect(smoke.ward.position.y).toBe(4);
+      expect(smoke.ward.position.z).toBe(20.5);
+      expect(smoke.shell.scale.x).toBe(16);
+      expect(smoke.shell.scale.y).toBe(CAMP_WARD_HEIGHT);
+      smoke.wardBeamCore.geometry.computeBoundingBox();
+      const box = smoke.wardBeamCore.geometry.boundingBox;
+      expect(box.min.y).toBeLessThanOrEqual(3);
+      expect(box.max.y).toBeCloseTo(CAMP_WARD_HEIGHT, 1);
+      expect(smoke.wardApex.position.y).toBeCloseTo(CAMP_WARD_HEIGHT - 0.08, 2);
+    } finally {
+      globalThis.document = origDocument;
+    }
   });
 });
 

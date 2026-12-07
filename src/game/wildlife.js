@@ -1,6 +1,8 @@
 import { ITEMS } from './items.js';
 import { VEHICLES, normalizeVehicle } from './vehicle-rules.js';
 import { floorFor, floorBelow } from '../world/floors.js';
+import { campWardBodyLimit } from '../world/camp.js';
+import { animalWardBodyOf } from './creature-bounds.js';
 
 // An animal steps up or down a little, and needs a body's height of room.
 const STEP = { up: 0.55, down: 0.55, height: 1 };
@@ -165,7 +167,9 @@ export class Wildlife {
         const kinds = Object.keys(WILDLIFE).filter(k => WILDLIFE[k].biomes.includes(tile.biome));
         if (kinds.length && !tile.water && !tile.lava && !g.gen.arenaAt?.(tx, tz) && !g.gen.colosseumAt?.(tx, tz) && !g.blocked(x,z,0.3,true)) {
           const kind = kinds[Math.floor(Math.random()*kinds.length)];
-          if (Math.random() < (WILDLIFE[kind].rare ?? 1)) this.spawn(kind, x, z); // the rare ones mostly stay away
+          const wardLimit = g.isNight && g.gen.camp ? campWardBodyLimit(g.gen.camp, tile.h, animalWardBodyOf(kind)) : 0;
+          const inWard = wardLimit > 0 && Math.hypot(x - (g.gen.camp.x + 0.5), z - (g.gen.camp.z + 0.5)) < wardLimit;
+          if (!inWard && Math.random() < (WILDLIFE[kind].rare ?? 1)) this.spawn(kind, x, z); // the rare ones mostly stay away
         }
       }
     }
@@ -174,6 +178,9 @@ export class Wildlife {
       // the floor it stands on, kept every frame: the ground under it may have been dug away or built up
       const here = g.gen.tile(Math.floor(a.x), Math.floor(a.z));
       a.y = floorFor(here, a.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, a.y ?? here.h);
+      if (!a.tame && g.isNight && g.gen.camp) {
+        this.repelFromWard(a);
+      }
       // nothing wild lives in the Sunken Colosseum: one found there (walked or fallen in) is gone
       if (d > 48 || (!a.tame && g.gen.colosseumAt?.(Math.floor(a.x), Math.floor(a.z)))) {
         if (!a.tame) this.list.splice(i,1);
@@ -210,9 +217,61 @@ export class Wildlife {
       const nx = Math.floor(x), nz = Math.floor(z);
       const tile = g.gen.tile(nx, nz), floor = floorFor(tile, a.y, STEP);
       const enteringArena = !a.tame && !inArena && (!!g.gen.arenaAt?.(nx, nz) || !!g.gen.colosseumAt?.(nx, nz));
-      if (floor !== null && !enteringArena && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
+      const enteringWard = !a.tame && floor !== null && this.wardBlocks(a.kind, x, z, floor);
+      if (floor !== null && !enteringArena && !enteringWard && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
         a.x = x; a.z = z; a.y = floor; a.moving = true;
       } else { a.roam = 0; a.rest = 0.4; }
     }
+  }
+
+  /**
+   * Checks whether an untamed wild animal at `(x, z, y)` would overlap Hesper's active nighttime
+   * ward dome.
+   *
+   * How: Evaluates `campWardBodyLimit(camp, y, animalWardBodyOf(kind))` against the horizontal
+   * distance to the ward center `(camp.x + 0.5, camp.z + 0.5)`.
+   * Why: Keeps wild deer, boars, and foxes from walking through or straddling the glowing barrier
+   * ring at night while letting tame livestock stay inside camp.
+   * Benefits:
+   * - Consistent barrier collision across both hostile creatures and untamed wildlife.
+   *
+   * @param {string} kind - Animal identifier in `WILDLIFE`.
+   * @param {number} x - Candidate world X.
+   * @param {number} z - Candidate world Z.
+   * @param {number} y - Candidate world Y.
+   * @returns {boolean} True when the ward blocks the wild animal.
+   */
+  wardBlocks(kind, x, z, y) {
+    const g = this.game, camp = g.gen.camp;
+    if (!g.isNight || !camp) return false;
+    const limit = campWardBodyLimit(camp, y, animalWardBodyOf(kind));
+    return limit > 0 && Math.hypot(x - (camp.x + 0.5), z - (camp.z + 0.5)) < limit;
+  }
+
+  /**
+   * Pushes an untamed wild animal radially outside Hesper's nighttime ward dome if it overlaps the
+   * barrier at dusk.
+   *
+   * How: Projects `(a.x, a.z)` outward along the radial vector from `(camp.x + 0.5, camp.z + 0.5)`
+   * to `limit + 0.01` whenever its visual radius intersects the dome.
+   * Why: Wild animals roaming through camp during the day would otherwise straddle the barrier ring
+   * when night begins.
+   * Benefits:
+   * - Clean nighttime perimeter with zero animal clipping; tame animals are unaffected.
+   *
+   * @param {Object} a - Untamed animal entity.
+   * @returns {void}
+   */
+  repelFromWard(a) {
+    const camp = this.game.gen.camp;
+    const limit = campWardBodyLimit(camp, a.y, animalWardBodyOf(a.kind));
+    if (!limit) return;
+    const cx = camp.x + 0.5, cz = camp.z + 0.5;
+    const dx = a.x - cx, dz = a.z - cz;
+    const distance = Math.hypot(dx, dz);
+    if (distance >= limit) return;
+    const radius = limit + 0.01;
+    a.x = cx + (distance ? dx / distance : 1) * radius;
+    a.z = cz + (distance ? dz / distance : 0) * radius;
   }
 }

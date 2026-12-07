@@ -48,24 +48,34 @@ describe('quest buildings', () => {
     gen.setCamp(camp);
     const tile = (dx, dz) => gen.tile(camp.x + dx, camp.z + dz);
     const at = (dx, y, dz) => materialAt(gen.seed, tile(dx, dz), camp.x + dx, camp.h + y, camp.z + dz);
-    expect(at(-3, 0, -7)).toBe('stone_bricks');
-    expect(at(0, 5, -7)).toBe('dark_oak_planks');
-    expect(solidAt(tile(1, -7), camp.h + 4, camp.h + 6)).toBe(false);
-    expect(at(0, 11, -4)).toBe('deepslate');
-    expect(at(-4, 11, -4)).toBe('cobblestone');
-    expect(at(-2, 11, -7)).toBe('stone_bricks');
-    expect(at(0, 3, -11)).toBe('deepslate');
+    expect(at(-3, 0, -10)).toBe('stone_bricks');
+    expect(at(0, 5, -10)).toBe('dark_oak_planks');
+    expect(solidAt(tile(1, -10), camp.h + 4, camp.h + 6)).toBe(false);
+    expect(at(0, 11, -7)).toBe('deepslate');
+    expect(at(-4, 11, -7)).toBe('cobblestone');
+    expect(at(-2, 11, -10)).toBe('stone_bricks');
+    expect(at(0, 3, -14)).toBe('deepslate');
     const pieces = [...camp.houseColumns.values()].flatMap(({ put }) => put);
     expect(pieces.every(([lo, hi, id]) => hi - lo === CUBE && blockHeight(id) === CUBE && PLACEABLE[id])).toBe(true);
-    expect(solidAt(tile(2, -4), camp.h + 0.01, camp.h + 1.5)).toBe(false);
-    expect(tile(0, -4).slabs).toContainEqual([camp.h + 3, camp.h + 4]);
-    expect(gen.object(camp.x + 1, camp.z - 4)?.t).toBe('door');
+    expect(solidAt(tile(2, -7), camp.h + 0.01, camp.h + 1.5)).toBe(false);
+    expect(tile(0, -7).slabs).toContainEqual([camp.h + 3, camp.h + 4]);
+    expect(gen.object(camp.x + 1, camp.z - 7)?.t).toBe('door');
+    // Totem sits at the exact ward center with open sky above it, and every cabin block fits inside the dome.
+    expect(camp.totem).toEqual({ x: camp.x, z: camp.z });
+    expect(camp.houseColumns.has('0,0')).toBe(false);
+    for (const [key, col] of camp.houseColumns) {
+      const [dx, dz] = key.split(',').map(Number);
+      const topY = Math.max(...col.put.map(([, hi]) => hi));
+      for (const ox of [0, 1]) for (const oz of [0, 1]) {
+        expect(campWardContains(camp, camp.x + dx + ox, camp.z + dz + oz, topY), `${key} corner (${ox},${oz})`).toBe(true);
+      }
+    }
 
-    const roof = tile(0, -4);
+    const roof = tile(0, -7);
     const top = camp.h + 12;
     const edited = { h: roof.h, slabs: [[camp.h + 3, camp.h + 4], [top - 2, top - 1]], put: roof.put.slice(0, -1) };
-    gen.setGround(camp.x, camp.z - 4, edited);
-    expect(tile(0, -4).slabs.at(-1)[1]).toBe(top - 1);
+    gen.setGround(camp.x, camp.z - 7, edited);
+    expect(tile(0, -7).slabs.at(-1)[1]).toBe(top - 1);
   });
 
   it('protects the round camp volume at night and clears it at dawn', () => {
@@ -124,16 +134,16 @@ describe('quest buildings', () => {
     const g = new Game(null, { seed: 1, mode: 'story' });
     const p = g.player;
     const camp = g.gen.camp;
-    Object.assign(p, { x: camp.x + 0.5, z: camp.z + 5.5, y: camp.h, vy: 0 });
-    walk(g, 0.08, 0, 50);
-    walk(g, 0, -0.075, 120);
+    Object.assign(p, { x: camp.x + 2.5, z: camp.z + 0.5, y: camp.h, vy: 0 });
+    walk(g, 0.08, 0, 25);
+    walk(g, 0, -0.07, 100);
     expect(p.x).toBeCloseTo(camp.x + 4.5);
-    expect(p.z).toBeCloseTo(camp.z - 3.5);
-    expect(g.interact(camp.x + 1, camp.z - 4)).toBe(true);
+    expect(p.z).toBeCloseTo(camp.z - 6.5);
+    expect(g.interact(camp.x + 1, camp.z - 7)).toBe(true);
     walk(g, -0.075, 0, 53);
     expect(p.x).toBeLessThan(camp.x + 1);
 
-    Object.assign(p, { x: camp.x + 1.5, z: camp.z - 4.5, y: camp.h, vy: 0 });
+    Object.assign(p, { x: camp.x + 1.5, z: camp.z - 7.5, y: camp.h, vy: 0 });
     walk(g, -0.04, 0, 75);
     expect(p.y - camp.h).toBeCloseTo(2);
     walk(g, 0, 0.04, 75);

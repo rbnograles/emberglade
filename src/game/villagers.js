@@ -119,7 +119,7 @@ export function hesperOf(camp) {
   return {
     id: HESPER_ID, name: 'Hesper', role: 'wanderer', guard: false, calm: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
     village: "Hesper's camp", place: 'camp', home, x: home.x, z: home.z, dir: 0, moving: false, wait: 0,
-    circuit: [[camp.fire.x + 3, camp.fire.z, 'Tending the hearth'], [camp.x + 3, camp.z - 4, 'Working by the cabin'],
+    circuit: [[camp.fire.x + 3, camp.fire.z, 'Tending the hearth'], [camp.x + 3, camp.z - 7, 'Working by the cabin'],
       [camp.totem.x - 2, camp.totem.z, 'Checking the ward'], [Math.floor(home.x), Math.floor(home.z), 'Watching the clearing']],
     look: { skin: 0xd9a47a, hair: 0xf2efe6, shirt: 0x2f3d6a, pants: 0x3a3040, style: 'long', accent: 0xe0b04a, extra: ['hood', 'mantle'] },
   };
