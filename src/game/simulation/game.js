@@ -787,6 +787,8 @@ export class Game {
     }
     // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
     checkTitleUnlocks(this);
+    // a save from before the goal history: count the campfire, tools and shelter Hesper already saw
+    if (!this.goals.hadHistory) this.story?.seedGoalHistory?.(this.goals);
     // auto-complete intro goals and Hesper's Day 2 tool step if the player already owns or equips them (or a higher tier)
     this.syncAutoGoals(true);
     this.story?.syncIntroSteps?.();
@@ -3593,7 +3595,8 @@ export class Game {
       let changed = false;
       let ready = true;
       for (const [reqKey, want] of entries) {
-        const owned = ownedRequirementCount(this, reqKey, ITEMS);
+        // what the player holds now, or has done before this goal opened (a campfire for Hesper)
+        const owned = Math.max(ownedRequirementCount(this, reqKey, ITEMS), this.goals.carried(reqKey));
         const cur = this.goals.progress[reqKey] ?? 0;
         if (owned > cur) {
           this.goals.progress[reqKey] = Math.min(want, owned);
@@ -3628,6 +3631,7 @@ export class Game {
     else if (key.startsWith('craft:')) this.stats.crafted += step;
     else if (key === 'dig' || key.startsWith('collect:')) this.stats.mined += step;
     else if (key === 'enhance') this.stats.enhanced += step;
+    this.goals.remember(key, n);
     this.story.note(key, n);
     this.story.syncIntroSteps?.();
     this.quests.note(key, n);

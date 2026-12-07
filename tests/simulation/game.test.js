@@ -1228,18 +1228,17 @@ describe('game rules', () => {
     g.inv.slots[0] = { id: 'woven_hat', n: 1 };
     g.wear(0);
     expect(g.goals.index).toBe(goalIndex('Build a shelter'));
-    g.inv.slots[0] = { id: 'wood_wall', n: 6 };
+    g.inv.slots[0] = { id: 'wood_wall', n: 4 };
     g.inv.slots[1] = { id: 'door', n: 1 };
-    g.inv.slots[2] = { id: 'wood_floor', n: 2 };
+    g.inv.slots[2] = { id: 'bed', n: 1 };
     g.selected = 0;
-    const walls = [[-1, -2], [0, -2], [1, -2], [-1, 2], [0, 2], [1, 2]];
-    for (const [x, z] of [...walls, [1, 1], [0, 1], [-1, 1]]) g.world.set(x, z, { t: 'empty' }); // clear the site
+    const walls = [[-1, -2], [0, -2], [1, -2], [-1, 2]];
+    for (const [x, z] of [...walls, [1, 1], [0, 1]]) g.world.set(x, z, { t: 'empty' }); // clear the site
     for (const [x, z] of walls) g.secondary(x, z, true);
     g.selected = 1;
     g.secondary(1, 1, true);
     g.selected = 2;
     g.secondary(0, 1, true);
-    g.secondary(-1, 1, true);
     expect(g.goals.index).toBe(goalIndex('Sleep in a bed'));
     g.time = 0.7;
     g.sleep();
