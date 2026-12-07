@@ -1,15 +1,39 @@
 import { CUBE, place } from '../terrain/columns.js';
 
-// Coordinates are relative to the ward. The entrance faces east toward the plaza path.
+/**
+ * Northward Z offset applied to Hesper's cabin relative to the ward center `(0, 0)`.
+ * Keeps the south roof eaves (`z = -3`) and south wall (`z = -4`) three full tiles clear of the
+ * centered ward totem and its vertical light beam while keeping the entire house under the dome.
+ */
+export const HESPER_HOUSE_OFFSET_Z = -3;
+
+/**
+ * Builds Hesper's two-storey autumn cabin and north workshop in coordinates relative to the camp
+ * ward center `(0, 0)`.
+ *
+ * How: Shifts every cabin block, prop, and loft landing north by `HESPER_HOUSE_OFFSET_Z` (`-3`),
+ * placing the main walls across `x ∈ [-3..2], z ∈ [-10..-4]`, roof eaves across `z ∈ [-11..-3]`,
+ * front door at `(1, -7)` facing east, and north workshop across `z ∈ [-14..-11]`.
+ * Why: Leaves the central `(0, 0)` ward plaza completely open to the sky so Hesper's ward totem
+ * sits at the exact horizontal center of the barrier dome and beams straight to its apex.
+ * Benefits:
+ * - Zero overlap between the roof eaves and the central totem or its vertical light beam.
+ * - Preserves every interior block, stair chain, window, door, and workshop prop intact.
+ *
+ * @param {import('./plan.js').Plan} plan - Camp structure plan receiving interior props and floors.
+ * @param {number} ground - Leveled camp ground elevation.
+ * @returns {Map<string, Object>} Solid block column map keyed by `"dx,dz"` relative to camp center.
+ */
 export function buildHesperHouse(plan, ground) {
   const blocks = new Map();
+  const dz = HESPER_HOUSE_OFFSET_Z;
   const cube = (x, z, y, id) => {
-    const key = `${x},${z}`;
+    const key = `${x},${z + dz}`;
     if (!blocks.has(key)) blocks.set(key, new Map());
     blocks.get(key).set(y, id);
   };
   const prop = (x, z, t, extra = {}, level = 0) => {
-    plan.level(x, z, level).obj = { t, placed: true, ...extra };
+    plan.level(x, z + dz, level).obj = { t, placed: true, ...extra };
   };
 
   for (let x = -3; x <= 2; x++) for (let z = -7; z <= -1; z++) {
@@ -76,10 +100,10 @@ export function buildHesperHouse(plan, ground) {
   // Chained 1x1x1 loft staircase: (1,-5) floor -> (0,-5) 0..1 -> (-1,-5) 1..2 -> (-2,-5) landing -> (-2,-4) 2..3 -> (-2,-3) 3..4 -> (-2,-2) thin floor.
   prop(0, -5, 'stairs', { rotation: 2 }, 0);
   prop(-1, -5, 'stairs', { rotation: 2 }, 1);
-  plan.level(-2, -5, 2).floor = 'spruce_planks';
+  plan.level(-2, -5 + dz, 2).floor = 'spruce_planks';
   prop(-2, -4, 'stairs', { rotation: 1 }, 2);
   prop(-2, -3, 'stairs', { rotation: 1 }, 3);
-  plan.level(-2, -2, 4).floor = 'spruce_planks';
+  plan.level(-2, -2 + dz, 4).floor = 'spruce_planks';
   prop(1, -6, 'chest', {}, 4);
   prop(1, -3, 'lamp', {}, 4);
 

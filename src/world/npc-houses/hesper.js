@@ -13,7 +13,7 @@ import { Plan } from '../settlements/plan.js';
 import { buildHesperHouse } from '../settlements/hesper-house.js';
 import { CROPS } from '../features/crops.js';
 
-export const HESPER_CAMP_RADIUS = 13;
+export const HESPER_CAMP_RADIUS = 16;
 export const HESPER_SPOT = [1, 1];
 
 export const HESPER_HOUSE_META = Object.freeze({
@@ -40,17 +40,27 @@ const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 /**
  * Builds Hesper's complete ward plaza, autumn cabin, hearth seating, crop beds, and south stairs.
  *
+ * How: Places the `ward_totem` at `(0, 0)` (the exact center of the circular clearing and barrier
+ * dome), surrounds it with a 5×5 dressed-stone plaza, shifts Hesper's cabin north (`z ∈ [-14..-3]`)
+ * inside `HESPER_CAMP_RADIUS = 16`, and links the central plaza to the cabin front door (`x = 4, z = -7`)
+ * and south hearth (`z = 8`).
+ * Why: Aligns the physical ward totem directly beneath the apex of the glowing nighttime barrier so
+ * the vertical totem light beam rises straight from the crystal to the dome crown.
+ * Benefits:
+ * - Exact visual and geometric symmetry between the totem, clearing perimeter, and dome barrier.
+ * - Full cabin, workshop, and chimney fit cleanly inside the protective dome hemisphere.
+ *
  * @param {Object} gen - Terrain generator exposing `natural(x, z)`.
  * @param {number} x - Camp center X.
  * @param {number} z - Camp center Z.
  * @param {number} h - Leveled camp elevation.
  * @param {number} [radius=HESPER_CAMP_RADIUS] - Ward plaza radius.
- * @returns {{ cells: Map<string, Object>, approach: Map<string, number>, totem: { x: number, z: number }, fire: { x: number, z: number }, hesper: { x: number, z: number } }}
+ * @returns {{ cells: Map<string, Object>, approach: Map<string, number>, houseColumns: Map<string, Object>, totem: { x: number, z: number }, fire: { x: number, z: number }, hesper: { x: number, z: number } }}
  */
 export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
   const plan = new Plan();
   const approach = new Map();
-  const totemZ = 3, fireZ = 8;
+  const totemZ = 0, fireZ = 8;
 
   for (let dz = -radius; dz <= radius; dz++) {
     for (let dx = -radius; dx <= radius; dx++) {
@@ -58,8 +68,9 @@ export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
       if (r > radius) continue;
       const entry = Math.abs(dx) <= 1 && dz >= fireZ + 2;
       const plaza = Math.abs(dx) <= 2 && Math.abs(dz - totemZ) <= 2;
-      const cabinPath = (dz === 5 && dx >= 0 && dx <= 4) || (dx === 4 && dz >= -4 && dz < 5);
-      if (r >= radius - 1 || plaza || entry || cabinPath) plan.floor(dx, dz, 'dressed_stone');
+      const fireWalk = dx === 0 && dz >= 2 && dz <= fireZ;
+      const cabinPath = (dz === 0 && dx >= 2 && dx <= 4) || (dx === 4 && dz >= -7 && dz <= 0);
+      if (r >= radius - 1 || plaza || entry || fireWalk || cabinPath) plan.floor(dx, dz, 'dressed_stone');
     }
   }
 
@@ -88,7 +99,7 @@ export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
   plan.obj(0, fireZ, placed('campfire', { fixed: true }));
   for (const side of [-1, 1]) {
     plan.obj(side * 2, fireZ, placed('chair', { rotation: side < 0 ? 0 : 2 }));
-    plan.put(side * 4, totemZ + 3, 0, placed('camp_flag', { fixed: true }), 'dressed_stone');
+    plan.put(side * 4, 6, 0, placed('camp_flag', { fixed: true }), 'dressed_stone');
     plan.obj(side * 3, fireZ + 2, placed('lantern'));
     for (const dz of [-3, -1, 1]) plan.obj(side * 6, dz, placed('planter', { rotation: side < 0 ? 2 : 0 }));
   }

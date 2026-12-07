@@ -7,7 +7,7 @@ import { buildHesperCampPlan, HESPER_CAMP_RADIUS, HESPER_SPOT } from '../npc-hou
 export const STARTER_BIOMES = new Set(['meadow']);
 export const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine']);
 export const CAMP_RADIUS = HESPER_CAMP_RADIUS;
-export const CAMP_WARD_HEIGHT = 13;
+export const CAMP_WARD_HEIGHT = 18;
 export const CAMP_CLEAR_OF_SETTLEMENTS = 140; // clear of 3× villages & castles
 export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;

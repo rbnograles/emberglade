@@ -40,13 +40,14 @@ describe("Hesper's camp", () => {
   it('lays out a furnished cabin, ward and fire on a level, circular clearing', () => {
     const gen = withCamp(1), c = gen.camp;
     expect(c.radius).toBeGreaterThan(9);
+    expect(c.totem).toEqual({ x: c.x, z: c.z });
     expect(gen.object(c.totem.x, c.totem.z)).toMatchObject({ t: 'ward_totem', fixed: true });
     for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
       expect(gen.object(c.totem.x + dx, c.totem.z + dz)).toBeNull();
     }
     expect(gen.object(c.fire.x, c.fire.z)).toMatchObject({ t: 'campfire', fixed: true });
-    expect(c.cells.get('1,-4').obj).toMatchObject({ t: 'door', rotation: 1 });
-    expect(c.cells.get('-1,-6').obj.t).toBe('bed');
+    expect(c.cells.get('1,-7').obj).toMatchObject({ t: 'door', rotation: 1 });
+    expect(c.cells.get('-1,-9').obj.t).toBe('bed');
     expect(gen.campAt(c.x + c.radius, c.z + c.radius)).toBeNull();
     expect(gen.object(c.fire.x - 2, c.fire.z)).toMatchObject({ t: 'chair' });
     expect(gen.object(c.fire.x + 2, c.fire.z)).toMatchObject({ t: 'chair' });

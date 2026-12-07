@@ -5628,12 +5628,13 @@ export class SkillFx {
       if (Math.random() < dt * 16) this.sparks.aura(p.x, py + 0.12, p.z, auraHex, { radius: 0.56, intensity: 1.0 });
     } else {
       const presence = this.game.fear?.auraVisual?.();
-      const intensity = presence?.intensity ?? 0.8;
-      if (presence?.active && Math.random() < dt * 12 * intensity) {
-        this.sparks.aura(p.x, py + 0.1, p.z, presence.color, {
+      const intensity = presence?.intensity ?? 1.0;
+      if (presence?.active && Math.random() < dt * 16 * intensity) {
+        this.sparks.aura(p.x, py + 0.12, p.z, presence.color, {
           accent: presence.accent,
-          radius: 0.52,
+          radius: 0.56,
           intensity,
+          fire: true,
         });
       }
     }

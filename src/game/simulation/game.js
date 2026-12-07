@@ -61,6 +61,7 @@ import { matchRecipe, ingredients, layout, GRID } from '../equipment/crafting.js
 import { Goals, GOALS, rewardText, ownedRequirementCount } from '../progression/goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from '../story/story.js';
 import { campFor, campAtSpot, campWardContains, campWardCrosses, campWardBodyLimit, friendlyGround, planStarterOres, planDewhavenTotems, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../../world/features/camp.js';
+import { resolveWardBody } from '../creatures/creature-bounds.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../../world/settlements/exile-city.js';
 import { planBeginningCity, beginningCityAtSpot } from '../../world/settlements/beginning-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../../world/features/twelve.js';
@@ -334,6 +335,22 @@ export const hitBodyOf = (kind) => {
   const spec = ENEMY_KINDS[kind], size = spec?.size ?? 1, r = bodyOf(kind) + 0.15, h = 0.9 * size;
   return spec && isGreat(spec.tier) ? { r: Math.max(r, 1.1 * size), h: Math.max(h, 2 * size) } : { r, h };
 };
+
+/**
+ * Returns the visual ward collision envelope `{ r, h }` for a hostile creature kind.
+ *
+ * How: Delegates to `resolveWardBody(kind, hitBodyOf(kind))` so the ward uses the full rendered
+ * voxel mesh radius and height (plus visual clearance) rather than the narrower combat hitbox.
+ * Why: Prevents long heads, snouts, tusks, horns, and tails from poking through Hesper's barrier
+ * dome while keeping combat hitboxes unchanged.
+ * Benefits:
+ * - Every creature stops cleanly outside the glowing cyan ring regardless of facing angle.
+ * - Tall creatures standing below `camp.h` still collide accurately with the dome shell.
+ *
+ * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
+ * @returns {{ r: number, h: number }} Ward collision radius and height in world tiles.
+ */
+export const wardBodyOf = (kind) => resolveWardBody(kind, hitBodyOf(kind));
 
 /**
  * Computes the submerged vertical base coordinate `y` for any sea creature (`snapper`,
@@ -6094,6 +6111,11 @@ export class Game {
    * @returns {Object|null} The new creature, or null when the aura keeps it away.
    */
   spawnWild(x, z, kind, y = null, level = null) {
+    if (this.isNight && this.gen.camp) {
+      const startY = y ?? this.ground(x, z);
+      const limit = campWardBodyLimit(this.gen.camp, startY, wardBodyOf(kind));
+      if (limit > 0 && Math.hypot(x - (this.gen.camp.x + 0.5), z - (this.gen.camp.z + 0.5)) < limit) return null;
+    }
     const gate = this.fear.allowSpawn(kind, x, z, level);
     if (!gate.ok) return null;
     const e = this.spawnEnemy(x, z, kind, y);
@@ -7005,10 +7027,26 @@ export class Game {
     return this.isNight && campWardContains(this.gen.camp, x, z, y);
   }
 
+  /**
+   * Checks whether moving creature `e` from `(e.x, e.z)` to `(x, z)` would clip Hesper's nighttime
+   * ward dome with any part of the creature's rendered body.
+   *
+   * How: Computes the ward exclusion radius via `campWardBodyLimit(camp, e.y, wardBodyOf(e.kind))`
+   * and tests the closest point along the movement segment against that radius.
+   * Why: Prevents creatures from stepping or lunging far enough forward for their heads or tusks
+   * to pierce the glowing barrier shell.
+   * Benefits:
+   * - Stops both slow steps and fast charges cleanly at the outer edge of the cyan ring.
+   *
+   * @param {Object} e - Active enemy entity.
+   * @param {number} x - Candidate world X.
+   * @param {number} z - Candidate world Z.
+   * @returns {boolean} True when the segment crosses into the creature's ward exclusion zone.
+   */
   creatureWardBlocks(e, x, z) {
     const camp = this.gen.camp;
     if (!this.isNight || !camp) return false;
-    const limit = campWardBodyLimit(camp, e.y, hitBodyOf(e.kind));
+    const limit = campWardBodyLimit(camp, e.y, wardBodyOf(e.kind));
     if (!limit) return false;
     const px = e.x - camp.x - 0.5, pz = e.z - camp.z - 0.5;
     const dx = x - e.x, dz = z - e.z;
@@ -7017,11 +7055,26 @@ export class Game {
     return Math.hypot(px + dx * t, pz + dz * t) < limit;
   }
 
-  // A creature can already overlap the dome at dusk or after a change in floor height.
+  /**
+   * Pushes any creature whose rendered body overlaps Hesper's active nighttime ward dome outside
+   * the barrier perimeter.
+   *
+   * How: Measures distance from the ward center `(camp.x + 0.5, camp.z + 0.5)` against
+   * `campWardBodyLimit(camp, e.y, wardBodyOf(e.kind))` and projects `(e.x, e.z)` radially outward
+   * to `limit + 0.01` when inside.
+   * Why: Dusk activation, terrain elevation changes, or knockback can leave a creature overlapping
+   * the dome; radial projection immediately clears its full rendered head and body outside.
+   * Benefits:
+   * - Eliminates visual head/tusk clipping at dusk and during combat around the barrier perimeter.
+   *
+   * @param {Object} e - Active enemy entity.
+   * @returns {void}
+   */
   repelCreatureFromWard(e) {
     const camp = this.gen.camp;
     if (!this.isNight || !camp) return;
-    const limit = campWardBodyLimit(camp, e.y, hitBodyOf(e.kind));
+    const limit = campWardBodyLimit(camp, e.y, wardBodyOf(e.kind));
+    if (!limit) return;
     const cx = camp.x + 0.5, cz = camp.z + 0.5;
     const dx = e.x - cx, dz = e.z - cz;
     const distance = Math.hypot(dx, dz);

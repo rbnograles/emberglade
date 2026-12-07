@@ -7,8 +7,11 @@ import { CAMP_WARD_HEIGHT } from '../../world/features/camp.js';
 const FADE_FROM = 200, FADE_TO = 290;
 const PUFFS = 30, RISE = 44, DRIFT = 7, CYCLE = 40; // tiles tall, tiles of lean at the top, seconds for a puff to climb
 const WARD_COLOR = 0x55eaff;
+const WARD_CORE_COLOR = 0xc8fbff;
 const BEAM_SECONDS = 2.5, BEAM_HEIGHT = 60;
 const TOTEM_TOP = 3;
+const WARD_BEAM_START = TOTEM_TOP - 0.15;
+const WARD_BEAM_HEIGHT = CAMP_WARD_HEIGHT - WARD_BEAM_START;
 
 function puffTexture() {
   const c = document.createElement('canvas');
@@ -75,9 +78,44 @@ export class CampSmoke {
     );
     ring.position.y = 0.09;
     this.ward.add(ring);
-    const glow = new THREE.PointLight(WARD_COLOR, 16, 7);
-    glow.position.y = 2.7;
+    this.ring = ring;
+    const glow = new THREE.PointLight(WARD_COLOR, 18, 9);
+    glow.position.y = TOTEM_TOP;
     this.ward.add(glow);
+    this.wardGlow = glow;
+
+    // Continuous vertical light pillar rising from the centered totem crystal straight to the dome apex.
+    this.wardBeamCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.11, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, WARD_BEAM_START + WARD_BEAM_HEIGHT / 2, 0),
+      new THREE.MeshBasicMaterial({
+        color: WARD_CORE_COLOR, transparent: true, opacity: 0.85, depthWrite: false, fog: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+      }),
+    );
+    this.wardBeamHalo = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.22, WARD_BEAM_HEIGHT, 12, 1, true).translate(0, WARD_BEAM_START + WARD_BEAM_HEIGHT / 2, 0),
+      new THREE.MeshBasicMaterial({
+        color: WARD_COLOR, transparent: true, opacity: 0.3, depthWrite: false, fog: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+      }),
+    );
+    this.wardApex = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 1.15, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: WARD_COLOR, transparent: true, opacity: 0.55, depthWrite: false, fog: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+      }),
+    );
+    this.wardApex.position.y = CAMP_WARD_HEIGHT - 0.08;
+    this.wardApexCore = new THREE.Mesh(
+      new THREE.CircleGeometry(0.38, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: WARD_CORE_COLOR, transparent: true, opacity: 0.8, depthWrite: false, fog: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
+      }),
+    );
+    this.wardApexCore.position.y = CAMP_WARD_HEIGHT - 0.06;
+    this.ward.add(this.wardBeamCore, this.wardBeamHalo, this.wardApex, this.wardApexCore);
     scene.add(this.ward);
 
     this.beam = new THREE.Group();
@@ -103,6 +141,23 @@ export class CampSmoke {
     });
   }
 
+  /**
+   * Updates Hesper's campfire smoke, interactive totem beam surge, and nighttime ward dome.
+   *
+   * How: Keeps `this.ward` at unit scale centered on `(camp.x + 0.5, camp.h, camp.z + 0.5)` so
+   * `this.shell` and `this.ring` scale independently to `camp.radius` and `CAMP_WARD_HEIGHT`,
+   * while the continuous vertical totem light pillar (`wardBeamCore`, `wardBeamHalo`, `wardApex`)
+   * rises unstretched from the crystal tip (`TOTEM_TOP`) straight to the dome apex with a gentle
+   * energy pulse.
+   * Why: Visually connects the centered ward totem to the top of the protective barrier dome all
+   * night long instead of leaving the totem unlit between manual interactions.
+   * Benefits:
+   * - Makes the ward source unmistakable from inside and outside the clearing.
+   * - Preserves the separate 60-tile `wardbeam` sky pulse when players interact with any totem.
+   *
+   * @param {number} dt - Elapsed frame time in seconds.
+   * @returns {void}
+   */
   update(dt) {
     const g = this.game, camp = g.gen.camp;
     this.clock += dt;
@@ -118,9 +173,16 @@ export class CampSmoke {
     this.ward.visible = !!camp && g.isNight && Math.hypot(g.player.x - camp.x, g.player.z - camp.z) < 100;
     if (this.ward.visible) {
       this.ward.position.set(camp.x + 0.5, camp.h, camp.z + 0.5);
-      this.ward.scale.set(camp.radius, 1, camp.radius);
-      this.shell.scale.y = CAMP_WARD_HEIGHT;
+      this.shell.scale.set(camp.radius, CAMP_WARD_HEIGHT, camp.radius);
+      this.ring.scale.set(camp.radius, 1, camp.radius);
       this.shell.material.uniforms.time.value = this.clock;
+      const pulse = 0.5 + 0.5 * Math.sin(this.clock * 2.6);
+      this.wardBeamCore.material.opacity = 0.78 + 0.14 * pulse;
+      this.wardBeamHalo.material.opacity = 0.24 + 0.1 * pulse;
+      this.wardApex.material.opacity = 0.42 + 0.2 * pulse;
+      this.wardApex.scale.setScalar(0.92 + 0.14 * pulse);
+      this.wardApexCore.material.opacity = 0.72 + 0.18 * pulse;
+      this.wardGlow.intensity = 16 + 4 * pulse;
     }
     const fire = camp?.fire;
     const lit = !!fire && g.world.get(fire.x, fire.z)?.t === 'campfire';
