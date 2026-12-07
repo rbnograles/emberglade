@@ -105,6 +105,7 @@ export class Chunks {
     this.objectMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // Window panes: dark glass by day, lit warm from inside once the stars are out (see setGlow).
     this.glassMat = new THREE.MeshLambertMaterial({ color: 0xaedef0, emissive: 0xffd6a6, emissiveIntensity: 0, transparent: true, opacity: 0.36, depthWrite: false, vertexColors: true });
+    this.windowGlow = { value: 0 };
     // the layers of the cliffs: four colours each for limestone, earth and sandstone, in that order
     this.rockTints = { value: [ROCK_COLORS.stacks, ROCK_COLORS.table, ROCK_COLORS.canyon].flat().map((hex) => new THREE.Color(...rgb(hex))) };
     // Seconds, for everything that moves by itself: wind in the leaves, waves, the glow of lava.
@@ -131,7 +132,17 @@ export class Chunks {
       windy(shader);
       addSeeThrough(shader, this.seeThrough);
     };
-    this.glassMat.onBeforeCompile = (shader) => addSeeThrough(shader, this.seeThrough);
+    this.glassMat.onBeforeCompile = (shader) => {
+      addSeeThrough(shader, this.seeThrough);
+      shader.uniforms.uWindowGlow = this.windowGlow;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindowGlow;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          if (vColor.b < 0.5) {
+            diffuseColor.a = mix(diffuseColor.a, 0.96, uWindowGlow);
+            totalEmissiveRadiance = vec3(1.0, 0.4, 0.085) * uWindowGlow * 1.85;
+          }`);
+    };
     // Where in the world a pixel is, snapped to an eighth of a tile, so every effect below is drawn
     // in little squares that match the voxels. Kept within one 64-tile block so the numbers stay
     // small enough to be exact on a phone.
@@ -446,7 +457,8 @@ export class Chunks {
     // the panes of every window, drawn apart so they can glow at night: [ground, storey 1, ...]
     const panes = upper.map(() => []);
     const pane = (obj, x, y, z, level) => {
-      const id = obj.t === 'window' || obj.t === 'window_red' ? 'window_glass' : obj.t + '_clear';
+      const id = obj.post && obj.warm ? 'lantern_post_glass_amber'
+        : obj.t === 'window' || obj.t === 'window_red' ? (obj.warm ? 'window_glass_amber' : 'window_glass') : obj.t + '_clear';
       if (M.has(id)) panes[level ?? 0].push({ m: M.get(id), x, y, z, rot: turnOf(obj) });
     };
     c.fires = [];
@@ -498,8 +510,8 @@ export class Chunks {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
         pane(obj, px, y, pz, level);
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
-        if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true });
-        if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
+        if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true, warm: obj.warm });
+        if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true, warm: obj.warm });
         if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
       }
     };
@@ -509,11 +521,12 @@ export class Chunks {
       const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
       const j = small ? 0.25 : 0;
       const tall = obj.t.startsWith('tree_');
-      const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
+      const kind = obj.blossomGrove ? 'tree_blossom_grove' : obj.t;
+      const alt = obj.tier ? kind + '@' + obj.tier : kind + '#' + ((hash2(x, z, 95) * 3) | 0);
       const placed = {
-        m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
+        m: M.get(obj.blossomPetals ? 'blossom_petals' : obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : kind),
         x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
-        rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
+        rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? (obj.blossomGrove ? 1.35 : 0.8) + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
         ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
       };
       list.push(placed);
@@ -610,11 +623,13 @@ export class Chunks {
           c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
-          add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
+          add(obj.post && obj.warm ? 'lantern_post_amber' : obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
           if (!tile.water) pane(obj, px, y, pz, 0);
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
-          if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true });
-          if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
+          if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) {
+            c.fires.push({ x: px, y: y + (obj.post ? 0.9 : 0), z: pz, lantern: true, warm: obj.warm, post: obj.post, landmark: obj.landmarkLight });
+          }
+          if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true, warm: obj.warm });
           if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
         } else natural(obj, x, z, y);
       }
@@ -658,6 +673,7 @@ export class Chunks {
   // How far night has come, 0 by day to 1 under the stars: the window panes glow with it.
   setGlow(k) {
     this.glassMat.emissiveIntensity = k * 0.5;
+    this.windowGlow.value = k;
   }
 
   // Meshes of the 3x3 chunks around a position, for cursor picking and camera clearance.

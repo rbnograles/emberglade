@@ -72,6 +72,14 @@ const HERALD_EVERY = 20;
  */
 export const kindLevel = (kind) => levelOf(kind, ENEMY_KINDS[kind]?.tier);
 
+/** Keep Common through Unique levels inside the home region's band. */
+export function regionCreatureLevel(kind, region, level = null) {
+  const tier = ENEMY_KINDS[kind]?.tier ?? 'common';
+  return ['common', 'uncommon', 'rare', 'unique'].includes(tier)
+    ? clampLevelToRegion(region, level ?? kindLevel(kind))
+    : level;
+}
+
 /**
  * Resolves the effective combat level of a live enemy instance.
  *

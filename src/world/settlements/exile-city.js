@@ -35,8 +35,9 @@
 import { hash2 } from '../../core/noise.js';
 import { landmarkNear, LOWLAND } from '../features/camp.js';
 import { regionCells } from '../geography/region-map.js';
-import { Plan, expandPlanStoreys } from './plan.js';
-import { roundTower, roofOver } from './structures.js';
+import { StructureGenerator } from './structure-generator.js';
+import { InteriorDesigner } from './interior-designer.js';
+import { roundTower, roofOver } from './building-kit.js';
 import { spireId } from './castle-roofs.js';
 import { mightAt } from '../../game/settlements/garrison.js';
 import { insideShape, shapePerimeter, shapeBastions, shapeAxisRadius } from './settlement-shapes.js';
@@ -187,7 +188,7 @@ function gothicBuilding(plan, {
       }
     }
   }
-  roofOver(plan, x0, x1, z0, z1, storeys, roof, ridge);
+  roofOver(plan, x0, x1, z0, z1, storeys - 1, roof, ridge);
   if (spire) {
     plan.level(midX, midZ, storeys + 1).roof = spireId('', spireRadius);
   }
@@ -313,337 +314,343 @@ export function makeExileCity(gen, x, z) {
  * @returns {Map<string, Object>} Cell blueprint map.
  */
 function buildExileCityCells(R, innerR, eastWall, bridgeEnd, bastionX) {
-  const plan = new Plan();
-  const darkSpire3 = spireId('', 3);
-  const darkSpire2 = spireId('', 2);
+  return VelarisGenerator.generate(R, innerR, eastWall, bridgeEnd, bastionX).cells;
+}
 
-  // 1. Paved central Grand Sanctum Plaza + Concentric Ring Boulevard + 5 Radial Star Avenues
-  for (let dz = -24; dz <= 24; dz++) {
-    for (let dx = -24; dx <= 24; dx++) {
-      if (Math.hypot(dx, dz) <= 25) plan.floor(dx, dz, 'stone_floor');
+export class VelarisGenerator extends StructureGenerator {
+  static storeyHeight = 2;
+
+  static layout(plan, R, innerR, eastWall, bridgeEnd, bastionX) {
+    const darkSpire3 = spireId('', 3);
+    const darkSpire2 = spireId('', 2);
+
+    // 1. Paved central Grand Sanctum Plaza + Concentric Ring Boulevard + 5 Radial Star Avenues
+    for (let dz = -24; dz <= 24; dz++) {
+      for (let dx = -24; dx <= 24; dx++) {
+        if (Math.hypot(dx, dz) <= 25) plan.floor(dx, dz, 'stone_floor');
+      }
     }
-  }
-  // Concentric Gothic ring avenue around radius 42..46
-  for (let dz = -48; dz <= 48; dz++) {
-    for (let dx = -48; dx <= 48; dx++) {
-      const dist = Math.hypot(dx, dz);
-      if (dist >= 41.5 && dist <= 46.5) plan.floor(dx, dz, 'stone_floor');
+    // Concentric Gothic ring avenue around radius 42..46
+    for (let dz = -48; dz <= 48; dz++) {
+      for (let dx = -48; dx <= 48; dx++) {
+        const dist = Math.hypot(dx, dz);
+        if (dist >= 41.5 && dist <= 46.5) plan.floor(dx, dz, 'stone_floor');
+      }
     }
-  }
 
-  // 5 star tip vectors & 5 star valley vectors
-  const starTips = shapeBastions(VELARIS_SHAPE, R, { ...VELARIS_STAR_OPTS, inset: 3 });
-  const valleyDirs = [];
-  for (let i = 0; i < VELARIS_STAR_POINTS; i++) {
-    const a = VELARIS_STAR_PHASE + ((i + 0.5) / VELARIS_STAR_POINTS) * Math.PI * 2;
-    valleyDirs.push([Math.cos(a), Math.sin(a), Math.round(Math.cos(a) * innerR), Math.round(Math.sin(a) * innerR)]);
-  }
-  for (const [tx, tz] of starTips) {
-    starAvenue(plan, 0, 0, Math.round(tx * 0.92), Math.round(tz * 0.92), 2);
-  }
-  for (const [, , vx, vz] of valleyDirs) {
-    starAvenue(plan, 0, 0, vx, vz, 2);
-  }
-  // Direct East Viaduct axis boulevard from center to East star wall
-  starAvenue(plan, 0, 0, eastWall, 0, 2);
-
-  // 2. 5-Storey 5-Pointed Star Curtain Walls with battlements, arrow loops, wall-walk & open valley gates
-  const { wall, walk } = shapePerimeter(VELARIS_SHAPE, R, VELARIS_STAR_OPTS);
-  const wallH = 5;
-  const isGateTile = (dx, dz) => {
-    // Open archway at the East Viaduct entry (dz in -2..2, dx > 0)
-    if (dx > 0 && Math.abs(dx - eastWall) <= 3 && Math.abs(dz) <= 2) return true;
-    // Open 5-tile-wide archways at all 5 star valleys (including South main gate at (0, 56))
+    // 5 star tip vectors & 5 star valley vectors
+    const starTips = shapeBastions(VELARIS_SHAPE, R, { ...VELARIS_STAR_OPTS, inset: 3 });
+    const valleyDirs = [];
+    for (let i = 0; i < VELARIS_STAR_POINTS; i++) {
+      const a = VELARIS_STAR_PHASE + ((i + 0.5) / VELARIS_STAR_POINTS) * Math.PI * 2;
+      valleyDirs.push([Math.cos(a), Math.sin(a), Math.round(Math.cos(a) * innerR), Math.round(Math.sin(a) * innerR)]);
+    }
+    for (const [tx, tz] of starTips) {
+      starAvenue(plan, 0, 0, Math.round(tx * 0.92), Math.round(tz * 0.92), 2);
+    }
     for (const [, , vx, vz] of valleyDirs) {
-      if (Math.hypot(dx - vx, dz - vz) <= 3.4) return true;
+      starAvenue(plan, 0, 0, vx, vz, 2);
     }
-    return false;
-  };
+    // Direct East Viaduct axis boulevard from center to East star wall
+    starAvenue(plan, 0, 0, eastWall, 0, 2);
 
-  for (const { dx, dz, rot } of wall) {
-    if (isGateTile(dx, dz)) {
-      plan.floor(dx, dz, 'stone_floor');
-      plan.put(dx, dz, 3, fixed('stone_wall'));
-      plan.put(dx, dz, 4, fixed('stone_wall'));
+    // 2. 5-Storey 5-Pointed Star Curtain Walls with battlements, arrow loops, wall-walk & open valley gates
+    const { wall, walk } = shapePerimeter(VELARIS_SHAPE, R, VELARIS_STAR_OPTS);
+    const wallH = 5;
+    const isGateTile = (dx, dz) => {
+      // Open archway at the East Viaduct entry (dz in -2..2, dx > 0)
+      if (dx > 0 && Math.abs(dx - eastWall) <= 3 && Math.abs(dz) <= 2) return true;
+      // Open 5-tile-wide archways at all 5 star valleys (including South main gate at (0, 56))
+      for (const [, , vx, vz] of valleyDirs) {
+        if (Math.hypot(dx - vx, dz - vz) <= 3.4) return true;
+      }
+      return false;
+    };
+
+    for (const { dx, dz, rot } of wall) {
+      if (isGateTile(dx, dz)) {
+        plan.floor(dx, dz, 'stone_floor');
+        plan.put(dx, dz, 3, fixed('stone_wall'));
+        plan.put(dx, dz, 4, fixed('stone_wall'));
+        plan.put(dx, dz, wallH, fixed('battlement'));
+        continue;
+      }
+      for (let l = 0; l < wallH; l++) {
+        const isLoop = l === wallH - 1 && (Math.abs(dx + dz) % 5 === 0);
+        const isButtress = l <= 1 && (Math.abs(dx - dz) % 6 === 0);
+        plan.put(
+          dx, dz, l,
+          isLoop ? fixed('slit_window', { rotation: rot }) : fixed(isButtress ? 'brick_wall' : 'stone_wall'),
+          l ? null : 'stone_floor',
+        );
+      }
       plan.put(dx, dz, wallH, fixed('battlement'));
-      continue;
     }
-    for (let l = 0; l < wallH; l++) {
-      const isLoop = l === wallH - 1 && (Math.abs(dx + dz) % 5 === 0);
-      const isButtress = l <= 1 && (Math.abs(dx - dz) % 6 === 0);
-      plan.put(
-        dx, dz, l,
-        isLoop ? fixed('slit_window', { rotation: rot }) : fixed(isButtress ? 'brick_wall' : 'stone_wall'),
-        l ? null : 'stone_floor',
-      );
+    for (const { dx, dz } of walk) {
+      plan.floor(dx, dz, 'stone_floor');
+      plan.level(dx, dz, wallH).floor = 'stone_floor';
     }
-    plan.put(dx, dz, wallH, fixed('battlement'));
-  }
-  for (const { dx, dz } of walk) {
-    plan.floor(dx, dz, 'stone_floor');
-    plan.level(dx, dz, wallH).floor = 'stone_floor';
-  }
 
-  // South Star-Valley Gate Approach Apron + Lantern Beacons
-  const southWall = shapeAxisRadius(VELARIS_SHAPE, R, 0, 1, VELARIS_STAR_OPTS);
-  for (let dz = southWall; dz <= southWall + 7; dz++) {
-    for (let dx = -3; dx <= 3; dx++) plan.floor(dx, dz, 'stone_floor');
-  }
-  for (const [lx, lz] of [
-    [-4, southWall + 2], [4, southWall + 2], [-4, southWall + 6], [4, southWall + 6],
-    [-4, southWall - 3], [4, southWall - 3],
-  ]) {
-    plan.put(lx, lz, 0, fixed('lantern'), 'stone_floor');
-  }
-
-  // 3. Five Soaring 11-Storey Star-Tip Gothic Spire Towers + Five 9-Storey Valley Flanking Towers
-  for (const [tx, tz] of starTips) {
-    roundTower(plan, tx, tz, 4, 11, { wall: 'stone_wall', spire: darkSpire3 });
-    // Paved bastion courtyard inside each star tip
-    const bx = Math.round(tx * 0.78);
-    const bz = Math.round(tz * 0.78);
-    for (let dz = -5; dz <= 5; dz++) {
-      for (let dx = -5; dx <= 5; dx++) {
-        if (Math.hypot(dx, dz) <= 5.5) plan.floor(bx + dx, bz + dz, 'stone_floor');
-      }
+    // South Star-Valley Gate Approach Apron + Lantern Beacons
+    const southWall = shapeAxisRadius(VELARIS_SHAPE, R, 0, 1, VELARIS_STAR_OPTS);
+    for (let dz = southWall; dz <= southWall + 7; dz++) {
+      for (let dx = -3; dx <= 3; dx++) plan.floor(dx, dz, 'stone_floor');
     }
-    plan.put(bx, bz, 0, fixed('campfire'), 'stone_floor');
-  }
-  for (const [ux, uz, vx, vz] of valleyDirs) {
-    // Flanking twin Gothic spire turrets 7 tiles either side of each valley gate
-    const px = -uz;
-    const pz = ux;
-    for (const side of [-6, 6]) {
-      const fx = Math.round(vx + px * side);
-      const fz = Math.round(vz + pz * side);
-      roundTower(plan, fx, fz, 2, 9, { wall: 'stone_wall', spire: darkSpire2 });
+    for (const [lx, lz] of [
+      [-4, southWall + 2], [4, southWall + 2], [-4, southWall + 6], [4, southWall + 6],
+      [-4, southWall - 3], [4, southWall - 3],
+    ]) {
+      plan.put(lx, lz, 0, fixed('lantern'), 'stone_floor');
     }
-  }
 
-  // 4. Central Grand Cathedral of Absolution (5-storey Gothic Palace, Crimson Roof + 14-Storey Great Spire)
-  const keepX0 = -6, keepX1 = 6, keepZ0 = -11, keepZ1 = -1;
-  for (let l = 0; l <= 4; l++) {
-    for (let kz = keepZ0; kz <= keepZ1; kz++) {
-      for (let kx = keepX0; kx <= keepX1; kx++) {
-        const onEdge = kx === keepX0 || kx === keepX1 || kz === keepZ0 || kz === keepZ1;
-        const isDoorway = kz === keepZ1 && Math.abs(kx) <= 2 && l <= 2;
-        if (!onEdge) {
-          plan.put(kx, kz, l, null, l === 0 ? 'wood_floor' : null);
-          continue;
+    // 3. Five Soaring 11-Storey Star-Tip Gothic Spire Towers + Five 9-Storey Valley Flanking Towers
+    for (const [tx, tz] of starTips) {
+      roundTower(plan, tx, tz, 4, 11, { wall: 'stone_wall', spire: darkSpire3 });
+      // Paved bastion courtyard inside each star tip
+      const bx = Math.round(tx * 0.78);
+      const bz = Math.round(tz * 0.78);
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -5; dx <= 5; dx++) {
+          if (Math.hypot(dx, dz) <= 5.5) plan.floor(bx + dx, bz + dz, 'stone_floor');
         }
-        if (isDoorway) {
-          if (l === 0) plan.put(kx, kz, 0, null, 'stone_floor');
-          continue;
+      }
+      plan.put(bx, bz, 0, fixed('campfire'), 'stone_floor');
+    }
+    for (const [ux, uz, vx, vz] of valleyDirs) {
+      // Flanking twin Gothic spire turrets 7 tiles either side of each valley gate
+      const px = -uz;
+      const pz = ux;
+      for (const side of [-6, 6]) {
+        const fx = Math.round(vx + px * side);
+        const fz = Math.round(vz + pz * side);
+        roundTower(plan, fx, fz, 2, 9, { wall: 'stone_wall', spire: darkSpire2 });
+      }
+    }
+
+    // 4. Central Grand Cathedral of Absolution (5-storey Gothic Palace, Crimson Roof + 14-Storey Great Spire)
+    const keepX0 = -6, keepX1 = 6, keepZ0 = -11, keepZ1 = -1;
+    for (let l = 0; l <= 4; l++) {
+      for (let kz = keepZ0; kz <= keepZ1; kz++) {
+        for (let kx = keepX0; kx <= keepX1; kx++) {
+          const onEdge = kx === keepX0 || kx === keepX1 || kz === keepZ0 || kz === keepZ1;
+          const isDoorway = kz === keepZ1 && Math.abs(kx) <= 2 && l <= 2;
+          if (!onEdge) {
+            plan.put(kx, kz, l, null, l === 0 ? 'wood_floor' : null);
+            continue;
+          }
+          if (isDoorway) {
+            if (l === 0) plan.put(kx, kz, 0, null, 'stone_floor');
+            continue;
+          }
+          const isWin = (l >= 1 && l <= 3) && (kx === 0 || Math.abs(kx) === 3 || kz === -6 || kz === -9);
+          const rot = kz === keepZ0 ? 2 : kz === keepZ1 ? 0 : kx === keepX0 ? 3 : 1;
+          const block = isWin ? fixed('window', { rotation: rot }) : fixed(l === 0 ? 'brick_wall' : 'stone_wall');
+          plan.put(kx, kz, l, block, l ? null : 'stone_floor');
         }
-        const isWin = (l >= 1 && l <= 3) && (kx === 0 || Math.abs(kx) === 3 || kz === -6 || kz === -9);
-        const rot = kz === keepZ0 ? 2 : kz === keepZ1 ? 0 : kx === keepX0 ? 3 : 1;
-        const block = isWin ? fixed('window', { rotation: rot }) : fixed(l === 0 ? 'brick_wall' : 'stone_wall');
-        plan.put(kx, kz, l, block, l ? null : 'stone_floor');
       }
     }
-  }
-  roofOver(plan, keepX0, keepX1, keepZ0, keepZ1, 5, 'clay', 'x');
-  roundTower(plan, 0, -9, 3, 14, { wall: 'stone_wall', spire: darkSpire3 });
-  roundTower(plan, -7, -11, 2, 11, { wall: 'stone_wall', spire: darkSpire2 });
-  roundTower(plan, 7, -11, 2, 11, { wall: 'stone_wall', spire: darkSpire2 });
-  roundTower(plan, -7, -2, 2, 10, { wall: 'stone_wall', spire: darkSpire2 });
-  roundTower(plan, 7, -2, 2, 10, { wall: 'stone_wall', spire: darkSpire2 });
+    roofOver(plan, keepX0, keepX1, keepZ0, keepZ1, 4, 'clay', 'x');
+    roundTower(plan, 0, -9, 3, 14, { wall: 'stone_wall', spire: darkSpire3 });
+    roundTower(plan, -7, -11, 2, 11, { wall: 'stone_wall', spire: darkSpire2 });
+    roundTower(plan, 7, -11, 2, 11, { wall: 'stone_wall', spire: darkSpire2 });
+    roundTower(plan, -7, -2, 2, 10, { wall: 'stone_wall', spire: darkSpire2 });
+    roundTower(plan, 7, -2, 2, 10, { wall: 'stone_wall', spire: darkSpire2 });
 
-  // Cathedral Interior: Pardon Dais, Shrine of Unbound Scales, archives & eternal flames
-  plan.put(0, -5, 0, fixed('table'), 'wood_floor');
-  plan.put(-3, -5, 0, fixed('table'), 'wood_floor');
-  plan.put(3, -5, 0, fixed('table'), 'wood_floor');
-  for (const sx of [-5, -4, 4, 5]) plan.put(sx, -9, 0, fixed('shelf'), 'wood_floor');
-  plan.put(-4, -3, 0, fixed('lamp'), 'wood_floor');
-  plan.put(4, -3, 0, fixed('lamp'), 'wood_floor');
-  plan.put(-2, -8, 0, fixed('chair', { rotation: 1 }), 'wood_floor');
-  plan.put(2, -8, 0, fixed('chair', { rotation: 3 }), 'wood_floor');
-  plan.put(-4, 1, 0, fixed('campfire'), 'stone_floor');
-  plan.put(4, 1, 0, fixed('campfire'), 'stone_floor');
-  plan.put(-4, 4, 0, fixed('lantern'), 'stone_floor');
-  plan.put(4, 4, 0, fixed('lantern'), 'stone_floor');
+    // Cathedral Interior: Pardon Dais, Shrine of Unbound Scales, archives & eternal flames
+    plan.put(0, -5, 0, fixed('table'), 'wood_floor');
+    plan.put(-3, -5, 0, fixed('table'), 'wood_floor');
+    plan.put(3, -5, 0, fixed('table'), 'wood_floor');
+    for (const sx of [-5, -4, 4, 5]) plan.put(sx, -9, 0, fixed('shelf'), 'wood_floor');
+    plan.put(-4, -3, 0, fixed('lamp'), 'wood_floor');
+    plan.put(4, -3, 0, fixed('lamp'), 'wood_floor');
+    plan.put(-2, -8, 0, fixed('chair', { rotation: 1 }), 'wood_floor');
+    plan.put(2, -8, 0, fixed('chair', { rotation: 3 }), 'wood_floor');
+    plan.put(-4, 1, 0, fixed('campfire'), 'stone_floor');
+    plan.put(4, 1, 0, fixed('campfire'), 'stone_floor');
+    plan.put(-4, 4, 0, fixed('lantern'), 'stone_floor');
+    plan.put(4, 4, 0, fixed('lantern'), 'stone_floor');
 
-  // 5. Inner Sanctum Core Civic Buildings (preserving all iconic Velaris merchant & citizen locations!)
-  // NW: Hall of Edicts & Royal Archives
-  gothicBuilding(plan, { x0: -18, x1: -11, z0: -18, z1: -11, storeys: 3, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor', spire: true, spireRadius: 1 });
-  for (const sx of [-17, -15, -13]) plan.put(sx, -17, 0, fixed('shelf'), 'wood_floor');
-  plan.put(-15, -14, 0, fixed('table'), 'wood_floor');
-  plan.put(-13, -14, 0, fixed('lamp'), 'wood_floor');
+    // 5. Inner Sanctum Core Civic Buildings (preserving all iconic Velaris merchant & citizen locations!)
+    // NW: Hall of Edicts & Royal Archives
+    gothicBuilding(plan, { x0: -18, x1: -11, z0: -18, z1: -11, storeys: 3, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor', spire: true, spireRadius: 1 });
+    for (const sx of [-17, -15, -13]) plan.put(sx, -17, 0, fixed('shelf'), 'wood_floor');
+    plan.put(-15, -14, 0, fixed('table'), 'wood_floor');
+    plan.put(-13, -14, 0, fixed('lamp'), 'wood_floor');
 
-  // NE: Sanctuary Forge & Armory
-  gothicBuilding(plan, { x0: 11, x1: 18, z0: -18, z1: -11, storeys: 3, doorSide: 's', roof: 'castle', ridge: 'x', floor: 'stone_floor', spire: true, spireRadius: 1 });
-  plan.put(13, -16, 0, fixed('workbench'), 'stone_floor');
-  plan.put(16, -16, 0, fixed('campfire'), 'stone_floor');
-  plan.put(15, -13, 0, fixed('chest'), 'stone_floor');
-  plan.put(12, -13, 0, fixed('lantern'), 'stone_floor');
+    // NE: Sanctuary Forge & Armory
+    gothicBuilding(plan, { x0: 11, x1: 18, z0: -18, z1: -11, storeys: 3, doorSide: 's', roof: 'castle', ridge: 'x', floor: 'stone_floor', spire: true, spireRadius: 1 });
+    plan.put(13, -16, 0, fixed('workbench'), 'stone_floor');
+    plan.put(16, -16, 0, fixed('campfire'), 'stone_floor');
+    plan.put(15, -13, 0, fixed('chest'), 'stone_floor');
+    plan.put(12, -13, 0, fixed('lantern'), 'stone_floor');
 
-  // SE: Grand Market Hall & Neutral Bazaar
-  gothicBuilding(plan, { x0: 10, x1: 18, z0: 6, z1: 15, storeys: 2, doorSide: 'w', roof: 'clay', ridge: 'z', floor: 'brick_floor' });
-  plan.put(14, 8, 0, fixed('table'), 'brick_floor');
-  plan.put(14, 12, 0, fixed('table'), 'brick_floor');
-  plan.put(16, 10, 0, fixed('chest'), 'brick_floor');
-  plan.put(12, 8, 0, fixed('lantern'), 'brick_floor');
-  plan.put(12, 13, 0, fixed('lantern'), 'brick_floor');
+    // SE: Grand Market Hall & Neutral Bazaar
+    gothicBuilding(plan, { x0: 10, x1: 18, z0: 6, z1: 15, storeys: 2, doorSide: 'w', roof: 'clay', ridge: 'z', floor: 'brick_floor' });
+    plan.put(14, 8, 0, fixed('table'), 'brick_floor');
+    plan.put(14, 12, 0, fixed('table'), 'brick_floor');
+    plan.put(16, 10, 0, fixed('chest'), 'brick_floor');
+    plan.put(12, 8, 0, fixed('lantern'), 'brick_floor');
+    plan.put(12, 13, 0, fixed('lantern'), 'brick_floor');
 
-  // SW: Exile's Hearth Tavern & Inn
-  gothicBuilding(plan, { x0: -18, x1: -10, z0: 6, z1: 15, storeys: 3, doorSide: 'e', roof: 'clay', ridge: 'z', floor: 'wood_floor' });
-  plan.put(-16, 8, 0, fixed('bed'), 'wood_floor');
-  plan.put(-16, 12, 0, fixed('bed'), 'wood_floor');
-  plan.put(-13, 10, 0, fixed('table'), 'wood_floor');
-  plan.put(-13, 11, 0, fixed('chair', { rotation: 0 }), 'wood_floor');
-  plan.put(-15, 10, 0, fixed('campfire'), 'wood_floor');
-  plan.put(-12, 8, 0, fixed('lamp'), 'wood_floor');
+    // SW: Exile's Hearth Tavern & Inn
+    gothicBuilding(plan, { x0: -18, x1: -10, z0: 6, z1: 15, storeys: 3, doorSide: 'e', roof: 'clay', ridge: 'z', floor: 'wood_floor' });
+    plan.put(-16, 8, 0, fixed('bed'), 'wood_floor');
+    plan.put(-16, 12, 0, fixed('bed'), 'wood_floor');
+    plan.put(-13, 10, 0, fixed('table'), 'wood_floor');
+    plan.put(-13, 11, 0, fixed('chair', { rotation: 0 }), 'wood_floor');
+    plan.put(-15, 10, 0, fixed('campfire'), 'wood_floor');
+    plan.put(-12, 8, 0, fixed('lamp'), 'wood_floor');
 
-  // West Plaza: Chapel of the Unbound Scales
-  gothicBuilding(plan, { x0: -18, x1: -11, z0: -5, z1: 2, storeys: 3, doorSide: 'e', roof: 'castle', ridge: 'z', floor: 'stone_floor', spire: true, spireRadius: 2 });
-  plan.put(-16, -2, 0, fixed('table'), 'stone_floor');
-  plan.put(-16, 0, 0, fixed('lamp'), 'stone_floor');
-  plan.put(-16, -4, 0, fixed('lamp'), 'stone_floor');
+    // West Plaza: Chapel of the Unbound Scales
+    gothicBuilding(plan, { x0: -18, x1: -11, z0: -5, z1: 2, storeys: 3, doorSide: 'e', roof: 'castle', ridge: 'z', floor: 'stone_floor', spire: true, spireRadius: 2 });
+    plan.put(-16, -2, 0, fixed('table'), 'stone_floor');
+    plan.put(-16, 0, 0, fixed('lamp'), 'stone_floor');
+    plan.put(-16, -4, 0, fixed('lamp'), 'stone_floor');
 
-  // East Plaza: Apothecary & Neutral Brokers' House
-  gothicBuilding(plan, { x0: 11, x1: 18, z0: -8, z1: -3, storeys: 2, doorSide: 'w', roof: 'castle', ridge: 'x', floor: 'wood_floor' });
-  plan.put(16, -6, 0, fixed('shelf'), 'wood_floor');
-  plan.put(14, -5, 0, fixed('table'), 'wood_floor');
-  plan.put(16, -4, 0, fixed('lamp'), 'wood_floor');
+    // East Plaza: Apothecary & Neutral Brokers' House
+    gothicBuilding(plan, { x0: 11, x1: 18, z0: -8, z1: -3, storeys: 2, doorSide: 'w', roof: 'castle', ridge: 'x', floor: 'wood_floor' });
+    plan.put(16, -6, 0, fixed('shelf'), 'wood_floor');
+    plan.put(14, -5, 0, fixed('table'), 'wood_floor');
+    plan.put(16, -4, 0, fixed('lamp'), 'wood_floor');
 
-  // North Cloister & South Gatehouse Inner Buildings
-  gothicBuilding(plan, { x0: -9, x1: -4, z0: -18, z1: -13, storeys: 2, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor' });
-  plan.put(-7, -16, 0, fixed('bed'), 'wood_floor');
-  gothicBuilding(plan, { x0: 4, x1: 9, z0: -18, z1: -13, storeys: 2, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor' });
-  plan.put(7, -16, 0, fixed('bed'), 'wood_floor');
-  gothicBuilding(plan, { x0: -9, x1: -4, z0: 12, z1: 18, storeys: 2, doorSide: 'n', roof: 'castle', ridge: 'x', floor: 'stone_floor' });
-  plan.put(-7, 16, 0, fixed('chest'), 'stone_floor');
-  gothicBuilding(plan, { x0: 4, x1: 9, z0: 12, z1: 18, storeys: 2, doorSide: 'n', roof: 'castle', ridge: 'x', floor: 'stone_floor' });
-  plan.put(7, 16, 0, fixed('chest'), 'stone_floor');
+    // North Cloister & South Gatehouse Inner Buildings
+    gothicBuilding(plan, { x0: -9, x1: -4, z0: -18, z1: -13, storeys: 2, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor' });
+    plan.put(-7, -16, 0, fixed('bed'), 'wood_floor');
+    gothicBuilding(plan, { x0: 4, x1: 9, z0: -18, z1: -13, storeys: 2, doorSide: 's', roof: 'clay', ridge: 'x', floor: 'wood_floor' });
+    plan.put(7, -16, 0, fixed('bed'), 'wood_floor');
+    gothicBuilding(plan, { x0: -9, x1: -4, z0: 12, z1: 18, storeys: 2, doorSide: 'n', roof: 'castle', ridge: 'x', floor: 'stone_floor' });
+    plan.put(-7, 16, 0, fixed('chest'), 'stone_floor');
+    gothicBuilding(plan, { x0: 4, x1: 9, z0: 12, z1: 18, storeys: 2, doorSide: 'n', roof: 'castle', ridge: 'x', floor: 'stone_floor' });
+    plan.put(7, 16, 0, fixed('chest'), 'stone_floor');
 
-  // 6. Outer Star-Ring Districts & 5 Star Bastion Quarters (20 Grand Gothic Halls across the 5× Star!)
-  const outerDistricts = [
-    // Middle ring grand palaces & guild halls (radius ~28..38)
-    { cx: -28, cz: -24, w: 9, d: 8, storeys: 3, doorSide: 's', roof: 'clay', spire: true },
-    { cx: 28, cz: -24, w: 9, d: 8, storeys: 3, doorSide: 's', roof: 'castle', spire: true },
-    { cx: -32, cz: 0, w: 8, d: 10, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
-    { cx: 30, cz: 14, w: 9, d: 8, storeys: 3, doorSide: 'w', roof: 'clay', spire: false },
-    { cx: -28, cz: 24, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: true },
-    { cx: 28, cz: 26, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: true },
-    { cx: -14, cz: 32, w: 10, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: false },
-    { cx: 14, cz: 32, w: 10, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: false },
-    { cx: -14, cz: -32, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'castle', spire: true },
-    { cx: 14, cz: -32, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'clay', spire: true },
-    // North Star Bastion District (tip at 0, -97)
-    { cx: -10, cz: -56, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
-    { cx: 10, cz: -56, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
-    { cx: 0, cz: -70, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'clay', spire: true },
-    // NE Star Bastion District (tip around +92, -30)
-    { cx: 52, cz: -22, w: 9, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
-    { cx: 66, cz: -14, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'clay', spire: false },
-    // SE Star Bastion District (tip around +57, +78)
-    { cx: 36, cz: 48, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: true },
-    { cx: 46, cz: 62, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
-    // SW Star Bastion District (tip around -57, +78)
-    { cx: -36, cz: 48, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: true },
-    { cx: -46, cz: 62, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
-    // NW Star Bastion District (tip around -92, -30)
-    { cx: -52, cz: -22, w: 9, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
-    { cx: -66, cz: -14, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'castle', spire: false },
-  ];
+    // 6. Outer Star-Ring Districts & 5 Star Bastion Quarters (20 Grand Gothic Halls across the 5× Star!)
+    const outerDistricts = [
+      // Middle ring grand palaces & guild halls (radius ~28..38)
+      { cx: -28, cz: -24, w: 9, d: 8, storeys: 3, doorSide: 's', roof: 'clay', spire: true },
+      { cx: 28, cz: -24, w: 9, d: 8, storeys: 3, doorSide: 's', roof: 'castle', spire: true },
+      { cx: -32, cz: 0, w: 8, d: 10, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
+      { cx: 30, cz: 14, w: 9, d: 8, storeys: 3, doorSide: 'w', roof: 'clay', spire: false },
+      { cx: -28, cz: 24, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: true },
+      { cx: 28, cz: 26, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: true },
+      { cx: -14, cz: 32, w: 10, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: false },
+      { cx: 14, cz: 32, w: 10, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: false },
+      { cx: -14, cz: -32, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'castle', spire: true },
+      { cx: 14, cz: -32, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'clay', spire: true },
+      // North Star Bastion District (tip at 0, -97)
+      { cx: -10, cz: -56, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
+      { cx: 10, cz: -56, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
+      { cx: 0, cz: -70, w: 10, d: 8, storeys: 4, doorSide: 's', roof: 'clay', spire: true },
+      // NE Star Bastion District (tip around +92, -30)
+      { cx: 52, cz: -22, w: 9, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
+      { cx: 66, cz: -14, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'clay', spire: false },
+      // SE Star Bastion District (tip around +57, +78)
+      { cx: 36, cz: 48, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'clay', spire: true },
+      { cx: 46, cz: 62, w: 8, d: 8, storeys: 3, doorSide: 'w', roof: 'castle', spire: true },
+      // SW Star Bastion District (tip around -57, +78)
+      { cx: -36, cz: 48, w: 9, d: 8, storeys: 3, doorSide: 'n', roof: 'castle', spire: true },
+      { cx: -46, cz: 62, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
+      // NW Star Bastion District (tip around -92, -30)
+      { cx: -52, cz: -22, w: 9, d: 8, storeys: 3, doorSide: 'e', roof: 'clay', spire: true },
+      { cx: -66, cz: -14, w: 8, d: 8, storeys: 3, doorSide: 'e', roof: 'castle', spire: false },
+    ];
 
-  for (const b of outerDistricts) {
-    const hw = Math.floor(b.w / 2);
-    const hd = Math.floor(b.d / 2);
-    const x0 = b.cx - hw, x1 = b.cx + hw, z0 = b.cz - hd, z1 = b.cz + hd;
-    // Verify all 4 corners lie cleanly inside the star wall
-    if (
-      !insideShape(VELARIS_SHAPE, x0, z0, R - 4, VELARIS_STAR_OPTS)
-      || !insideShape(VELARIS_SHAPE, x1, z0, R - 4, VELARIS_STAR_OPTS)
-      || !insideShape(VELARIS_SHAPE, x0, z1, R - 4, VELARIS_STAR_OPTS)
-      || !insideShape(VELARIS_SHAPE, x1, z1, R - 4, VELARIS_STAR_OPTS)
-    ) continue;
-    gothicBuilding(plan, {
-      x0, x1, z0, z1,
-      storeys: b.storeys,
-      doorSide: b.doorSide,
-      roof: b.roof,
-      ridge: b.w >= b.d ? 'x' : 'z',
-      floor: b.roof === 'clay' ? 'wood_floor' : 'stone_floor',
-      spire: b.spire,
-      spireRadius: 1,
-    });
-    plan.put(b.cx, b.cz, 0, fixed('table'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
-    plan.put(b.cx - 1, b.cz - 1, 0, fixed('lamp'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
-    plan.put(b.cx + 1, b.cz + 1, 0, fixed('shelf'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
-  }
+    for (const b of outerDistricts) {
+      const hw = Math.floor(b.w / 2);
+      const hd = Math.floor(b.d / 2);
+      const x0 = b.cx - hw, x1 = b.cx + hw, z0 = b.cz - hd, z1 = b.cz + hd;
+      // Verify all 4 corners lie cleanly inside the star wall
+      if (
+        !insideShape(VELARIS_SHAPE, x0, z0, R - 4, VELARIS_STAR_OPTS)
+        || !insideShape(VELARIS_SHAPE, x1, z0, R - 4, VELARIS_STAR_OPTS)
+        || !insideShape(VELARIS_SHAPE, x0, z1, R - 4, VELARIS_STAR_OPTS)
+        || !insideShape(VELARIS_SHAPE, x1, z1, R - 4, VELARIS_STAR_OPTS)
+      ) continue;
+      gothicBuilding(plan, {
+        x0, x1, z0, z1,
+        storeys: b.storeys,
+        doorSide: b.doorSide,
+        roof: b.roof,
+        ridge: b.w >= b.d ? 'x' : 'z',
+        floor: b.roof === 'clay' ? 'wood_floor' : 'stone_floor',
+        spire: b.spire,
+        spireRadius: 1,
+      });
+      plan.put(b.cx, b.cz, 0, fixed('table'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
+      plan.put(b.cx - 1, b.cz - 1, 0, fixed('lamp'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
+      plan.put(b.cx + 1, b.cz + 1, 0, fixed('shelf'), b.roof === 'clay' ? 'wood_floor' : 'stone_floor');
+      InteriorDesigner.hall(plan, { x0, x1, z0, z1, front: b.doorSide, fixed: true });
+    }
 
-  // Courtyard Sanctuary Gardens & Market Stalls
-  for (const [gx, gz] of [
-    [-8, 4], [-9, 4], [-8, 5], [-9, 5],
-    [8, 4], [9, 4], [8, 5], [9, 5],
-    [-8, -9], [-9, -9], [8, -9], [9, -9],
-    [-6, 9], [-7, 9], [6, 9], [7, 9],
-  ]) {
-    plan.put(gx, gz, 0, fixed('flower'), 'stone_floor');
-  }
-  plan.put(7, 2, 0, fixed('table'), 'stone_floor');
-  plan.put(8, 2, 0, fixed('lantern'), 'stone_floor');
-  plan.put(-7, 2, 0, fixed('table'), 'stone_floor');
-  plan.put(-8, 2, 0, fixed('lantern'), 'stone_floor');
+    // Courtyard Sanctuary Gardens & Market Stalls
+    for (const [gx, gz] of [
+      [-8, 4], [-9, 4], [-8, 5], [-9, 5],
+      [8, 4], [9, 4], [8, 5], [9, 5],
+      [-8, -9], [-9, -9], [8, -9], [9, -9],
+      [-6, 9], [-7, 9], [6, 9], [7, 9],
+    ]) {
+      plan.put(gx, gz, 0, fixed('flower'), 'stone_floor');
+    }
+    plan.put(7, 2, 0, fixed('table'), 'stone_floor');
+    plan.put(8, 2, 0, fixed('lantern'), 'stone_floor');
+    plan.put(-7, 2, 0, fixed('table'), 'stone_floor');
+    plan.put(-8, 2, 0, fixed('lantern'), 'stone_floor');
 
-  // 7. Grand Eastern Viaduct Bridge (projecting east from eastWall to bridgeEnd) + Crimson Bastion Keep at (bastionX, 0)
-  const bridgeStart = eastWall + 1;
-  for (let bx = bridgeStart; bx <= bridgeEnd; bx++) {
-    for (let bz = -2; bz <= 2; bz++) {
-      plan.floor(bx, bz, 'stone_floor');
-      if (Math.abs(bz) === 2) {
-        plan.put(bx, bz, 0, fixed(bx % 2 === 0 ? 'battlement' : 'stone_pier'), 'stone_floor');
+    // 7. Grand Eastern Viaduct Bridge (projecting east from eastWall to bridgeEnd) + Crimson Bastion Keep at (bastionX, 0)
+    const bridgeStart = eastWall + 1;
+    for (let bx = bridgeStart; bx <= bridgeEnd; bx++) {
+      for (let bz = -2; bz <= 2; bz++) {
+        plan.floor(bx, bz, 'stone_floor');
+        if (Math.abs(bz) === 2) {
+          plan.put(bx, bz, 0, fixed(bx % 2 === 0 ? 'battlement' : 'stone_pier'), 'stone_floor');
+        }
       }
     }
-  }
-  const watchSpots = [bridgeStart + 4, Math.round((bridgeStart + bridgeEnd) / 2), bridgeEnd - 4];
-  for (const bx of watchSpots) {
-    for (const side of [-3, 3]) {
-      for (let l = 0; l <= 4; l++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dz = -1; dz <= 1; dz++) {
-            const onEdge = Math.abs(dx) === 1 || Math.abs(dz) === 1;
-            const tx = bx + dx, tz = side + dz;
-            if (!onEdge) {
-              plan.put(tx, tz, l, null, l === 0 ? 'stone_floor' : 'wood_floor');
-            } else if (l === 4) {
-              plan.put(tx, tz, l, fixed('battlement'));
-            } else {
-              const isLoop = l === 3 && (dx === 0 || dz === 0);
-              plan.put(tx, tz, l, isLoop ? fixed('slit_window') : fixed(l === 0 ? 'brick_wall' : 'stone_wall'), l ? null : 'stone_floor');
+    const watchSpots = [bridgeStart + 4, Math.round((bridgeStart + bridgeEnd) / 2), bridgeEnd - 4];
+    for (const bx of watchSpots) {
+      for (const side of [-3, 3]) {
+        for (let l = 0; l <= 4; l++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const onEdge = Math.abs(dx) === 1 || Math.abs(dz) === 1;
+              const tx = bx + dx, tz = side + dz;
+              if (!onEdge) {
+                plan.put(tx, tz, l, null, l === 0 ? 'stone_floor' : 'wood_floor');
+              } else if (l === 4) {
+                plan.put(tx, tz, l, fixed('battlement'));
+              } else {
+                const isLoop = l === 3 && (dx === 0 || dz === 0);
+                plan.put(tx, tz, l, isLoop ? fixed('slit_window') : fixed(l === 0 ? 'brick_wall' : 'stone_wall'), l ? null : 'stone_floor');
+              }
             }
           }
         }
+        for (let bz = -1; bz <= 1; bz++) {
+          plan.put(bx, bz, 3, fixed('stone_wall'));
+          plan.put(bx, bz, 4, fixed('battlement'));
+        }
       }
-      for (let bz = -1; bz <= 1; bz++) {
-        plan.put(bx, bz, 3, fixed('stone_wall'));
-        plan.put(bx, bz, 4, fixed('battlement'));
+      plan.put(bx, -1, 0, fixed('lantern'), 'stone_floor');
+      plan.put(bx, 1, 0, fixed('lantern'), 'stone_floor');
+    }
+
+    // Eastern Cylindrical Crimson-and-Stone Bastion Keep at (bastionX, 0)
+    const bastionCells = roundTower(plan, bastionX, 0, 4, 8, { wall: 'stone_wall', fight: 'ballista' });
+    for (const c of bastionCells) {
+      if (!c.ring) continue;
+      for (let l = 0; l <= 7; l++) {
+        if (c.dx <= -3 && Math.abs(c.dz) <= 1 && l <= 2) {
+          plan.put(c.x, c.z, l, null, l === 0 ? 'stone_floor' : null);
+          continue;
+        }
+        if ((l === 1 || l === 2 || l === 4 || l === 5) && (Math.abs(c.dx) >= 3 || Math.abs(c.dz) >= 3)) {
+          const cur = plan.level(c.x, c.z, l).obj;
+          if (cur?.t === 'stone_wall') plan.put(c.x, c.z, l, fixed('brick_wall'), l ? null : 'stone_floor');
+        }
       }
     }
-    plan.put(bx, -1, 0, fixed('lantern'), 'stone_floor');
-    plan.put(bx, 1, 0, fixed('lantern'), 'stone_floor');
+    plan.put(bastionX, 0, 8, fixed('campfire'), 'stone_floor');
+    plan.put(bastionX, 0, 0, fixed('lantern'), 'stone_floor');
   }
-
-  // Eastern Cylindrical Crimson-and-Stone Bastion Keep at (bastionX, 0)
-  const bastionCells = roundTower(plan, bastionX, 0, 4, 8, { wall: 'stone_wall', fight: 'ballista' });
-  for (const c of bastionCells) {
-    if (!c.ring) continue;
-    for (let l = 0; l <= 7; l++) {
-      if (c.dx <= -3 && Math.abs(c.dz) <= 1 && l <= 2) {
-        plan.put(c.x, c.z, l, null, l === 0 ? 'stone_floor' : null);
-        continue;
-      }
-      if ((l === 1 || l === 2 || l === 4 || l === 5) && (Math.abs(c.dx) >= 3 || Math.abs(c.dz) >= 3)) {
-        const cur = plan.level(c.x, c.z, l).obj;
-        if (cur?.t === 'stone_wall') plan.put(c.x, c.z, l, fixed('brick_wall'), l ? null : 'stone_floor');
-      }
-    }
-  }
-  plan.put(bastionX, 0, 8, fixed('campfire'), 'stone_floor');
-  plan.put(bastionX, 0, 0, fixed('lantern'), 'stone_floor');
-
-  return expandPlanStoreys(plan).cells;
 }
 
 /**

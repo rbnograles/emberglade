@@ -28,8 +28,8 @@
 import { hash2 } from '../../core/noise.js';
 import { landmarkNear } from '../features/camp.js';
 import { regionCells } from '../geography/region-map.js';
-import { Plan, expandPlanStoreys } from './plan.js';
-import { roundTower, roofOver, timberHouse, field } from './structures.js';
+import { StructureGenerator } from './structure-generator.js';
+import { roundTower, roofOver, timberHouse, field } from './building-kit.js';
 import { spireId } from './castle-roofs.js';
 import { insideShape, shapePerimeter, shapeBastions, shapeAxisRadius } from './settlement-shapes.js';
 import { mightAt } from '../../game/settlements/garrison.js';
@@ -139,145 +139,150 @@ export function makeBeginningCity(gen, x, z) {
  * @returns {Map<string, Object>} Cell blueprint keyed by `"dx,dz"`.
  */
 function buildBeginningCityCells(seed) {
-  const plan = new Plan();
-  const R = BEGINNING_RADIUS;
-  const wallR = R - 2; // 52
-  const style = { base: 'stone_wall', upper: 'timber_wall', roof: 'clay', floor: 'wood_floor', spire: '_red' };
-  const slateStyle = { base: 'stone_wall', upper: 'timber_wall', roof: 'castle', floor: 'wood_floor', spire: '' };
+  return BeginningCityGenerator.generate(seed).cells;
+}
 
-  // 1. Central Dawn Hearth Plaza + Cardinal Grand Boulevards + Inner Ring Avenue
-  for (let dz = -10; dz <= 10; dz++) {
-    for (let dx = -10; dx <= 10; dx++) {
-      if (Math.hypot(dx, dz) <= 11) plan.floor(dx, dz, 'stone_floor');
+export class BeginningCityGenerator extends StructureGenerator {
+  static storeyHeight = 2;
+
+  static layout(plan, seed) {
+    const R = BEGINNING_RADIUS;
+    const wallR = R - 2; // 52
+    const style = { base: 'stone_wall', upper: 'timber_wall', roof: 'clay', floor: 'wood_floor', spire: '_red' };
+    const slateStyle = { base: 'stone_wall', upper: 'timber_wall', roof: 'castle', floor: 'wood_floor', spire: '' };
+
+    // 1. Central Dawn Hearth Plaza + Cardinal Grand Boulevards + Inner Ring Avenue
+    for (let dz = -10; dz <= 10; dz++) {
+      for (let dx = -10; dx <= 10; dx++) {
+        if (Math.hypot(dx, dz) <= 11) plan.floor(dx, dz, 'stone_floor');
+      }
     }
-  }
-  for (let i = -R - 2; i <= R + 2; i++) {
-    for (let w = -2; w <= 2; w++) {
-      plan.floor(i, w, 'stone_floor');
-      plan.floor(w, i, 'stone_floor');
+    for (let i = -R - 2; i <= R + 2; i++) {
+      for (let w = -2; w <= 2; w++) {
+        plan.floor(i, w, 'stone_floor');
+        plan.floor(w, i, 'stone_floor');
+      }
     }
-  }
-  for (let dz = -28; dz <= 28; dz++) {
-    for (let dx = -28; dx <= 28; dx++) {
-      const dist = Math.hypot(dx, dz);
-      if (dist >= 24.5 && dist <= 27.5) plan.floor(dx, dz, 'stone_floor');
+    for (let dz = -28; dz <= 28; dz++) {
+      for (let dx = -28; dx <= 28; dx++) {
+        const dist = Math.hypot(dx, dz);
+        if (dist >= 24.5 && dist <= 27.5) plan.floor(dx, dz, 'stone_floor');
+      }
     }
-  }
 
-  // Central Dawn Hearth, Well & Welcoming Market Stalls
-  plan.put(0, 0, 0, fixed('campfire'), 'stone_floor');
-  for (const [lx, lz] of [[-5, -5], [5, -5], [-5, 5], [5, 5], [-3, 10], [3, 10], [-3, -10], [3, -10]]) {
-    plan.put(lx, lz, 0, fixed('lantern'), 'stone_floor');
-  }
-  plan.put(4, 1, 0, fixed('workbench'), 'stone_floor');
-  for (const [mx, mz] of [[-6, 3], [6, 3], [-6, -3], [6, -3]]) {
-    plan.put(mx, mz, 0, fixed('table'), 'stone_floor');
-    plan.roof(mx, mz, 'clay_peak_0');
-  }
+    // Central Dawn Hearth, Well & Welcoming Market Stalls
+    plan.put(0, 0, 0, fixed('campfire'), 'stone_floor');
+    for (const [lx, lz] of [[-5, -5], [5, -5], [-5, 5], [5, 5], [-3, 10], [3, 10], [-3, -10], [3, -10]]) {
+      plan.put(lx, lz, 0, fixed('lantern'), 'stone_floor');
+    }
+    plan.put(4, 1, 0, fixed('workbench'), 'stone_floor');
+    for (const [mx, mz] of [[-6, 3], [6, 3], [-6, -3], [6, -3]]) {
+      plan.put(mx, mz, 0, fixed('table'), 'stone_floor');
+      plan.roof(mx, mz, 'clay_peak_0');
+    }
 
-  // 2. 3-Storey Octagonal Curtain Wall with Battlements, Wall-Walk & 4 Open Grand Gatehouses
-  const { wall, walk } = shapePerimeter(BEGINNING_SHAPE, wallR);
-  const axisR = shapeAxisRadius(BEGINNING_SHAPE, wallR, 0, 1);
-  const isGate = (dx, dz) => (Math.abs(dx) <= 2 && Math.abs(Math.abs(dz) - axisR) <= 1)
-    || (Math.abs(dz) <= 2 && Math.abs(Math.abs(dx) - axisR) <= 1);
+    // 2. 3-Storey Octagonal Curtain Wall with Battlements, Wall-Walk & 4 Open Grand Gatehouses
+    const { wall, walk } = shapePerimeter(BEGINNING_SHAPE, wallR);
+    const axisR = shapeAxisRadius(BEGINNING_SHAPE, wallR, 0, 1);
+    const isGate = (dx, dz) => (Math.abs(dx) <= 2 && Math.abs(Math.abs(dz) - axisR) <= 1)
+      || (Math.abs(dz) <= 2 && Math.abs(Math.abs(dx) - axisR) <= 1);
 
-  for (const { dx, dz, rot } of wall) {
-    if (isGate(dx, dz)) {
+    for (const { dx, dz, rot } of wall) {
+      if (isGate(dx, dz)) {
+        plan.floor(dx, dz, 'stone_floor');
+        plan.put(dx, dz, 3, fixed('stone_wall'));
+        plan.put(dx, dz, 4, fixed('battlement'));
+        continue;
+      }
+      for (let l = 0; l < 3; l++) {
+        const isLoop = l === 2 && (Math.abs(dx + dz) % 5 === 0);
+        plan.put(dx, dz, l, isLoop ? fixed('slit_window', { rotation: rot }) : fixed(l === 0 ? 'brick_wall' : 'stone_wall'), l ? null : 'stone_floor');
+      }
+      plan.put(dx, dz, 3, fixed('battlement'));
+    }
+    for (const { dx, dz } of walk) {
       plan.floor(dx, dz, 'stone_floor');
-      plan.put(dx, dz, 3, fixed('stone_wall'));
-      plan.put(dx, dz, 4, fixed('battlement'));
-      continue;
+      plan.level(dx, dz, 3).floor = 'stone_floor';
     }
-    for (let l = 0; l < 3; l++) {
-      const isLoop = l === 2 && (Math.abs(dx + dz) % 5 === 0);
-      plan.put(dx, dz, l, isLoop ? fixed('slit_window', { rotation: rot }) : fixed(l === 0 ? 'brick_wall' : 'stone_wall'), l ? null : 'stone_floor');
+
+    // 8 Octagonal Corner Spire Watchtowers
+    for (const [bx, bz] of shapeBastions(BEGINNING_SHAPE, wallR - 1, { inset: 1 })) {
+      roundTower(plan, bx, bz, 3, 7, { wall: 'stone_wall', spire: spireId('_red', 2) });
     }
-    plan.put(dx, dz, 3, fixed('battlement'));
-  }
-  for (const { dx, dz } of walk) {
-    plan.floor(dx, dz, 'stone_floor');
-    plan.level(dx, dz, 3).floor = 'stone_floor';
-  }
-
-  // 8 Octagonal Corner Spire Watchtowers
-  for (const [bx, bz] of shapeBastions(BEGINNING_SHAPE, wallR - 1, { inset: 1 })) {
-    roundTower(plan, bx, bz, 3, 7, { wall: 'stone_wall', spire: spireId('_red', 2) });
-  }
-  // Gate lantern pairs
-  for (const s of [-1, 1]) {
-    plan.put(-3, s * (axisR - 2), 0, fixed('lantern'), 'stone_floor');
-    plan.put(3, s * (axisR - 2), 0, fixed('lantern'), 'stone_floor');
-    plan.put(s * (axisR - 2), -3, 0, fixed('lantern'), 'stone_floor');
-    plan.put(s * (axisR - 2), 3, 0, fixed('lantern'), 'stone_floor');
-  }
-
-  // 3. Landmark Civic Buildings around the Inner Plaza
-  // NE: Adventurers' Guild Hall of Beginning (with Guild Board)
-  const gh = timberHouse(plan, { x0: 9, x1: 19, z0: -18, z1: -10, front: 's', storeys: 3, style, furnish: false, chimney: true, porch: true });
-  gh.cell(2, gh.d - 1, 0).obj = fixed('banner_wall', { rotation: 1 });
-  gh.cell(8, gh.d - 1, 0).obj = fixed('banner_wall_blue', { rotation: 1 });
-  plan.put(12, -9, 0, fixed('guild_board'), 'stone_floor');
-  plan.put(14, -14, 0, fixed('table'), 'wood_floor');
-  plan.put(16, -16, 0, fixed('shelf'), 'wood_floor');
-  plan.put(12, -14, 0, fixed('lantern'), 'wood_floor');
-
-  // NW: Elder Rowan's Hall of the First Watch
-  timberHouse(plan, { x0: -19, x1: -9, z0: -18, z1: -10, front: 's', storeys: 3, style: slateStyle, gableFront: true, chimney: true, porch: true });
-
-  // SW: Dawnlight Inn & Travellers' Hearth
-  timberHouse(plan, { x0: -19, x1: -9, z0: 10, z1: 18, front: 'n', storeys: 3, style, gableFront: true, chimney: true, porch: true });
-
-  // SE: Starter Forge, Smithy & Artisan Market Hall
-  timberHouse(plan, { x0: 9, x1: 19, z0: 10, z1: 18, front: 'n', storeys: 2, style: slateStyle, furnish: false, chimney: true, porch: true });
-  plan.put(13, 14, 0, fixed('workbench'), 'wood_floor');
-  plan.put(16, 14, 0, fixed('campfire'), 'wood_floor');
-  plan.put(12, 16, 0, fixed('chest'), 'wood_floor');
-  plan.put(16, 12, 0, fixed('lantern'), 'wood_floor');
-
-  // 4. Outer Octagonal Ring Townhouses, Artisan Shops & Fertile Starter Farms
-  const outerHouses = [
-    [-36, -28, -16, -8, 'e', style],
-    [-36, -28, 8, 16, 'e', slateStyle],
-    [28, 36, -16, -8, 'w', slateStyle],
-    [28, 36, 8, 16, 'w', style],
-    [-16, -8, -36, -28, 's', style],
-    [8, 16, -36, -28, 's', slateStyle],
-    [-16, -8, 28, 36, 'n', slateStyle],
-    [8, 16, 28, 36, 'n', style],
-    [-30, -22, -30, -22, 's', style],
-    [22, 30, -30, -22, 's', slateStyle],
-    [-30, -22, 22, 30, 'n', slateStyle],
-    [22, 30, 22, 30, 'n', style],
-  ];
-  for (let i = 0; i < outerHouses.length; i++) {
-    const [x0, x1, z0, z1, front, st] = outerHouses[i];
-    if (
-      !insideShape(BEGINNING_SHAPE, x0, z0, wallR - 4)
-      || !insideShape(BEGINNING_SHAPE, x1, z0, wallR - 4)
-      || !insideShape(BEGINNING_SHAPE, x0, z1, wallR - 4)
-      || !insideShape(BEGINNING_SHAPE, x1, z1, wallR - 4)
-    ) continue;
-    timberHouse(plan, { x0, x1, z0, z1, front, storeys: i % 3 === 0 ? 3 : 2, style: st, gableFront: i % 2 === 0, chimney: true, porch: true });
-  }
-
-  // 4 Starter Crop Fields inside the octagonal perimeter
-  let farmIdx = 0;
-  const farmRand = () => hash2(farmIdx++, 19, seed + 701);
-  for (const [fx, fz] of [[-38, -22], [38, -22], [-38, 22], [38, 22]]) {
-    if (insideShape(BEGINNING_SHAPE, fx, fz, wallR - 6)) {
-      field(plan, fx, fz, farmRand);
-    }
-  }
-
-  // Sunlit avenue lanterns
-  for (const d of [16, 26, 36, 44]) {
+    // Gate lantern pairs
     for (const s of [-1, 1]) {
-      plan.put(3 * s, d * s, 0, fixed('lantern'), 'stone_floor');
-      plan.put(-d * s, 3 * s, 0, fixed('lantern'), 'stone_floor');
+      plan.put(-3, s * (axisR - 2), 0, fixed('lantern'), 'stone_floor');
+      plan.put(3, s * (axisR - 2), 0, fixed('lantern'), 'stone_floor');
+      plan.put(s * (axisR - 2), -3, 0, fixed('lantern'), 'stone_floor');
+      plan.put(s * (axisR - 2), 3, 0, fixed('lantern'), 'stone_floor');
+    }
+
+    // 3. Landmark Civic Buildings around the Inner Plaza
+    // NE: Adventurers' Guild Hall of Beginning (with Guild Board)
+    const gh = timberHouse(plan, { x0: 9, x1: 19, z0: -18, z1: -10, front: 's', storeys: 3, style, furnish: false, chimney: true, porch: true });
+    gh.cell(2, gh.d - 1, 0).obj = fixed('banner_wall', { rotation: 1 });
+    gh.cell(8, gh.d - 1, 0).obj = fixed('banner_wall_blue', { rotation: 1 });
+    plan.put(12, -9, 0, fixed('guild_board'), 'stone_floor');
+    plan.put(14, -14, 0, fixed('table'), 'wood_floor');
+    plan.put(16, -16, 0, fixed('shelf'), 'wood_floor');
+    plan.put(12, -14, 0, fixed('lantern'), 'wood_floor');
+
+    // NW: Elder Rowan's Hall of the First Watch
+    timberHouse(plan, { x0: -19, x1: -9, z0: -18, z1: -10, front: 's', storeys: 3, style: slateStyle, gableFront: true, chimney: true, porch: true });
+
+    // SW: Dawnlight Inn & Travellers' Hearth
+    timberHouse(plan, { x0: -19, x1: -9, z0: 10, z1: 18, front: 'n', storeys: 3, style, gableFront: true, chimney: true, porch: true });
+
+    // SE: Starter Forge, Smithy & Artisan Market Hall
+    timberHouse(plan, { x0: 9, x1: 19, z0: 10, z1: 18, front: 'n', storeys: 2, style: slateStyle, furnish: false, chimney: true, porch: true });
+    plan.put(13, 14, 0, fixed('workbench'), 'wood_floor');
+    plan.put(16, 14, 0, fixed('campfire'), 'wood_floor');
+    plan.put(12, 16, 0, fixed('chest'), 'wood_floor');
+    plan.put(16, 12, 0, fixed('lantern'), 'wood_floor');
+
+    // 4. Outer Octagonal Ring Townhouses, Artisan Shops & Fertile Starter Farms
+    const outerHouses = [
+      [-36, -28, -16, -8, 'e', style],
+      [-36, -28, 8, 16, 'e', slateStyle],
+      [28, 36, -16, -8, 'w', slateStyle],
+      [28, 36, 8, 16, 'w', style],
+      [-16, -8, -36, -28, 's', style],
+      [8, 16, -36, -28, 's', slateStyle],
+      [-16, -8, 28, 36, 'n', slateStyle],
+      [8, 16, 28, 36, 'n', style],
+      [-30, -22, -30, -22, 's', style],
+      [22, 30, -30, -22, 's', slateStyle],
+      [-30, -22, 22, 30, 'n', slateStyle],
+      [22, 30, 22, 30, 'n', style],
+    ];
+    for (let i = 0; i < outerHouses.length; i++) {
+      const [x0, x1, z0, z1, front, st] = outerHouses[i];
+      if (
+        !insideShape(BEGINNING_SHAPE, x0, z0, wallR - 4)
+        || !insideShape(BEGINNING_SHAPE, x1, z0, wallR - 4)
+        || !insideShape(BEGINNING_SHAPE, x0, z1, wallR - 4)
+        || !insideShape(BEGINNING_SHAPE, x1, z1, wallR - 4)
+      ) continue;
+      timberHouse(plan, { x0, x1, z0, z1, front, storeys: i % 3 === 0 ? 3 : 2, style: st, gableFront: i % 2 === 0, chimney: true, porch: true });
+    }
+
+    // 4 Starter Crop Fields inside the octagonal perimeter
+    let farmIdx = 0;
+    const farmRand = () => hash2(farmIdx++, 19, seed + 701);
+    for (const [fx, fz] of [[-38, -22], [38, -22], [-38, 22], [38, 22]]) {
+      if (insideShape(BEGINNING_SHAPE, fx, fz, wallR - 6)) {
+        field(plan, fx, fz, farmRand);
+      }
+    }
+
+    // Sunlit avenue lanterns
+    for (const d of [16, 26, 36, 44]) {
+      for (const s of [-1, 1]) {
+        plan.put(3 * s, d * s, 0, fixed('lantern'), 'stone_floor');
+        plan.put(-d * s, 3 * s, 0, fixed('lantern'), 'stone_floor');
+      }
     }
   }
-
-  return expandPlanStoreys(plan).cells;
 }
 
 /**
@@ -353,6 +358,8 @@ export function planBeginningCity(gen, camp = null, clear = () => true) {
  * @returns {Object} Villager NPC record compatible with `Villagers` and `villagerTip`.
  */
 function beginningNpc(city, { id, name, role, dx, dz, dir = 0, still = false, guard = false, lv = 20, look }) {
+  const band = city.residentBand;
+  if (band) lv = Math.round(band.min + (band.cap - band.min) * (lv - 1) / 34);
   const home = { x: city.x + dx + 0.5, z: city.z + dz + 0.5 };
   const m = mightAt(lv);
   const maxHp = Math.max(24, Math.round(20 * m.hp * (guard ? 1.5 : 1.1)));
@@ -398,7 +405,8 @@ function beginningNpc(city, { id, name, role, dx, dz, dir = 0, still = false, gu
  * @param {Object} city - `gen.beginningCity` descriptor.
  * @returns {Array<Object>} Array of 14 starter city NPC records.
  */
-export function beginningCityFolk(city) {
+export function beginningCityFolk({ x, z }, residentBand = null) {
+  const city = { x, z, residentBand };
   return [
     beginningNpc(city, {
       id: 'beginning:elder',

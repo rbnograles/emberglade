@@ -79,8 +79,9 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(cell(-2, 0).obj.t).toBe('stone_wall');
     expect(cell(-2, -2)).toBe(null); // round, so its corners are open ground
     expect(g.plannedFloorAt(lm.x, lm.z)).toBe('stone_floor');
-    expect(cell(1, 0).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x - 1, lm.z, 2).obj.t).toBe('stone_stairs');
+    expect(cell(-1, 0).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x, lm.z - 1, 1).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x + 1, lm.z - 1, 2)).toMatchObject({ floor: 'wood_floor', obj: null });
     expect(g.upperAt(lm.x, lm.z, 2).floor).toBe('wood_floor');
     expect(g.upperAt(lm.x - 2, lm.z, 2).obj.t).toBe('brick_wall');
     expect(g.upperAt(lm.x, lm.z, 16).obj.t).toBe('lantern');

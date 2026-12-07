@@ -1,6 +1,6 @@
 ---
 name: emberglade-buildings
-description: How a single Emberglade building (house, inn, barn, chapel, guild hall, shop, farmhouse, windmill, lighthouse, watchtower) is designed to read as polished, how its rooms are furnished, and how it is built from Plan pieces in src/world/structures.js. Use when adding or changing a building builder (timberHouse, chapel, inn, barn, guildHall), adding a building piece (wall, window, frame post, trim, chimney, flower box, lantern, furniture), furnishing interiors, giving a region or season its own house style, or when the user sends Minecraft house or interior references ("ganito yung bahay", "make it cozy", "like this house").
+description: How a single Emberglade building (house, inn, barn, chapel, guild hall, shop, farmhouse, windmill, lighthouse, watchtower) is designed to read as polished, how its rooms are furnished, and how it is built from Plan pieces in src/world/settlements/building-kit.js. Use when adding or changing a building builder (timberHouse, chapel, inn, barn, guildHall), adding a building piece (wall, window, frame post, trim, chimney, flower box, lantern, furniture), furnishing interiors, giving a region or season its own house style, or when the user sends Minecraft house or interior references ("ganito yung bahay", "make it cozy", "like this house").
 ---
 
 # Emberglade buildings
@@ -142,8 +142,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 
 - **Plan block for tile.** Copy the footprint one Minecraft block to one tile.
 - **Count floors, not blocks, for height.** A Minecraft floor (usually 4 to 5 blocks with its
-  ceiling) is one Emberglade storey. A storey is 1.5 tiles tall (`STOREY_TILES`), about one
-  person.
+  ceiling) is one Emberglade room storey. The building kit expands it to two one-block layers.
 - **Details smaller than a block become voxels inside a piece.** Stair blocks used as sills,
   trapdoors as shutters, fences as railings and buttons as studs can't be placed as pieces. They
   are carved into a piece's own `Vox` model: the window model carries its frame, sill and
@@ -155,7 +154,13 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 
 ## The code
 
-- **`Plan`** (`world/structures.js`) holds cells keyed `"x,z"`. Each cell is `{ obj, floor, roof,
+- Extend `StructureGenerator` for a new site. Give the site its own file and implement `layout(plan, ...args)`.
+  Use `generate()` from the site descriptor so the compiler checks pieces and layer limits.
+- Use `timberHouse()` from `building-kit.js` for an occupied building. It applies `InteriorDesigner` and reserves stair space.
+  Choose the room's purpose with the `interior` option. For an authored room, place fixtures clear of every entrance and landing.
+- Use `StairLayout.outdoor()` for broad approach stairs. Match each terrain rise to the stair piece.
+  Test ascent and descent in the game. Include a path along the seam between two lanes.
+- **`Plan`** (`src/world/settlements/plan.js`) holds cells keyed `"x,z"`. Each cell is `{ obj, floor, roof,
   up }`, and `up[level]` holds the storeys above the ground.
   - `plan.put(x, z, level, obj, floor, roof)` sets one cell;
   - `plan.level(x, z, l)` returns any storey's cell;
@@ -193,7 +198,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 ## Verify, every time
 
 1. **It builds in Node.** Plan the settlement and count its cells for the building you changed.
-   `planSettlement(seed, cellX, cellZ, natural)` is exported from `world/structures.js`.
+   `planSettlement(seed, cellX, cellZ, natural)` is exported from `src/world/settlements/structures.js`.
 2. **Look at it in the game.** Start `dev-second` (port 5183) and open a never-used
    `*.localhost` name (see the dev-page memories). `?play` skips the menu, and
    `window.__emberglade` exposes `game`, `camera` and `setView`. Walk or teleport to a village,

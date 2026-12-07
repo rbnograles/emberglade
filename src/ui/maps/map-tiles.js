@@ -91,6 +91,9 @@ export function tileColour(t, tx = 0, tz = 0, detailed = false) {
   if (t.lava) return 0xff7a1a;
   if (t.ice) return 0xbfe6f5;
   const alt = detailed ? (tx + tz) & 1 : 0;
+  if (t.water && t.settlementLayout === 'blossom_lake') {
+    return shade(WATER_COLORS[alt], Math.max(0.65, 1.32 - (t.h - t.bed) * 0.16));
+  }
   if (t.water) return WATER_COLORS[alt];
   if (t.shore) return SHORE.ground[alt];
   if (detailed && t.path) return 0xc7b188;
@@ -158,8 +161,14 @@ export function sampleChunk(gen, level, cx, cz) {
         const k = Math.max(-0.22, Math.min(0.22, (t.h - above[i]) * relief));
         if (k) c = shade(c, 1 + k);
       }
-      // Render 5× Star Velaris, City of Beginning, and 3× shaped cities/castles/fortresses with crisp stone/roof silhouettes on the map
-      if (!detailed && t.settled) {
+      // The lakeside plan shows its paving and top roof at tile scale.
+      if (perTile && t.settlementLayout === 'blossom_lake' && !t.water) {
+        const cell = gen.settledAt(tx, tz);
+        const upperRoof = cell?.up && Object.values(cell.up).findLast(layer => layer?.roof)?.roof;
+        const roof = upperRoof ?? cell?.roof;
+        if (roof) c = 0x475269;
+        else if (cell?.floor) c = floorTint(cell.floor);
+      } else if (!detailed && t.settled && !t.water) {
         if (perTile) {
           const roof = gen.roofAt?.(tx, tz), floor = roof ? null : (gen.plannedFloorAt ?? gen.floorAt)?.call(gen, tx, tz);
           if (roof) c = roofTint(roof);

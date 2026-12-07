@@ -1,6 +1,7 @@
 import { fbm, hash2 } from '../../core/noise.js';
 import { BIOMES, SHORE, SEABED } from '../terrain/biomes.js';
 import { CELL, planSettlement, settlementCovers } from '../settlements/structures.js';
+import { asBlossomVillage, isBlossomVillageSite } from '../settlements/blossom-village.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from '../geography/landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout, dungeonFootprintClear } from '../features/dungeons.js';
 import { fortressCovers } from '../settlements/fortresses.js';
@@ -346,8 +347,19 @@ export class Worldgen {
     // floor's own material under a roof or a storey, and brown earth in the open, as a road is.
     if (landmarks && !t.water && !t.lava && !t.slabs) {
       if (t.settled) t.planned = this.settledCell(x, z);
-      const paved = t.settled ? groundBlock(t.planned) : t.road ? (this.roads.at(x, z)?.causeway ? 'cobblestone' : 'earth') : null;
+      const paved = t.settled ? groundBlock(t.planned, st?.layout === 'blossom_lake')
+        : t.road ? (this.roads.at(x, z)?.causeway ? 'cobblestone' : 'earth') : null;
       if (paved) t.put = [[t.h - CUBE, t.h, paved]];
+      if (t.retainingBase !== undefined) {
+        const top = paved ? t.h - CUBE : t.h;
+        const courses = [];
+        for (let y = t.retainingBase; y < top; y += CUBE) {
+          const roll = hash2(x + Math.floor(y) * 7, z, this.seed + 362);
+          const brick = roll < 0.18 ? 'cobblestone' : roll < 0.26 ? 'deepslate' : 'stone_bricks';
+          courses.push([y, Math.min(y + CUBE, top), brick]);
+        }
+        if (courses.length) t.put = [...courses, ...(t.put ?? [])];
+      }
     }
     const house = camp?.houseColumns?.get(`${x - camp.x},${z - camp.z}`);
     if (house) Object.assign(t, house);
@@ -585,10 +597,29 @@ export class Worldgen {
   }
 
   // The settlement planned for one square of the settlement grid, or null. Worked out once.
-  settlementFor(cellX, cellZ) {
+  baseSettlementFor(cellX, cellZ) {
     const key = cellX + ',' + cellZ;
     if (!this.settlements.has(key)) this.settlements.set(key, planSettlement(this.seed, cellX, cellZ, (x, z) => this.natural(x, z)));
     return this.settlements.get(key);
+  }
+
+  settlementFor(cellX, cellZ) {
+    const st = this.baseSettlementFor(cellX, cellZ);
+    if (!isBlossomVillageSite(st)) return st;
+    // Search from the centre so map workers and the game select the same village in any visit order.
+    if (!this.blossomVillage) {
+      const limit = Math.max(Math.abs(cellX), Math.abs(cellZ));
+      findSite: for (let ring = 0; ring <= limit; ring++) {
+        for (let z = -ring; z <= ring; z++) for (let x = -ring; x <= ring; x++) {
+          if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
+          const candidate = this.baseSettlementFor(x, z);
+          if (!isBlossomVillageSite(candidate)) continue;
+          this.blossomVillage = asBlossomVillage(candidate, this.seed);
+          break findSite;
+        }
+      }
+    }
+    return st.key === this.blossomVillage.key ? this.blossomVillage : st;
   }
 
   // The settlement whose shaped ground this tile is part of, or null.

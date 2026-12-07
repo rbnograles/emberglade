@@ -9,7 +9,7 @@
  *
  * @module world/npc-houses/hesper
  */
-import { Plan } from '../settlements/plan.js';
+import { StructureGenerator } from '../settlements/structure-generator.js';
 import { buildHesperHouse } from '../settlements/hesper-house.js';
 import { CROPS } from '../features/crops.js';
 
@@ -58,67 +58,71 @@ const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
  * @returns {{ cells: Map<string, Object>, approach: Map<string, number>, houseColumns: Map<string, Object>, totem: { x: number, z: number }, fire: { x: number, z: number }, hesper: { x: number, z: number } }}
  */
 export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
-  const plan = new Plan();
-  const approach = new Map();
-  const totemZ = 0, fireZ = 8;
+  return HesperCampGenerator.generate(gen, x, z, h, radius);
+}
 
-  for (let dz = -radius; dz <= radius; dz++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const r = Math.hypot(dx, dz);
-      if (r > radius) continue;
-      const entry = Math.abs(dx) <= 1 && dz >= fireZ + 2;
-      const plaza = Math.abs(dx) <= 2 && Math.abs(dz - totemZ) <= 2;
-      const fireWalk = dx === 0 && dz >= 2 && dz <= fireZ;
-      const cabinPath = (dz === 0 && dx >= 2 && dx <= 4) || (dx === 4 && dz >= -7 && dz <= 0);
-      if (r >= radius - 1 || plaza || entry || fireWalk || cabinPath) plan.floor(dx, dz, 'dressed_stone');
-    }
-  }
+export class HesperCampGenerator extends StructureGenerator {
+  static layout(plan, gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
+    const approach = new Map();
+    const totemZ = 0, fireZ = 8;
 
-  const houseColumns = buildHesperHouse(plan, h);
-
-  for (let length = 3; length <= 6; length++) {
-    const south = gen.natural(x, z + radius + length);
-    if (south.water || south.ice || south.lava || south.h >= h - 0.65) break;
-    if (h - south.h > length * 0.75) continue;
-    let landing = h;
-    for (let i = 0; i < length; i++) {
-      const rise = Math.min(0.75, landing - south.h);
-      landing -= rise;
-      const dz = radius + i;
-      const steps = { 0.25: 'stone_steps_quarter', 0.5: 'stone_steps_half', 0.75: 'stone_steps' }[rise];
-      for (let dx = -1; dx <= 1; dx++) {
-        approach.set(dx + ',' + dz, landing);
-        plan.floor(dx, dz, 'dressed_stone');
-        if (steps) plan.obj(dx, dz, placed(steps, { rotation: 3 }));
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const r = Math.hypot(dx, dz);
+        if (r > radius) continue;
+        const entry = Math.abs(dx) <= 1 && dz >= fireZ + 2;
+        const plaza = Math.abs(dx) <= 2 && Math.abs(dz - totemZ) <= 2;
+        const fireWalk = dx === 0 && dz >= 2 && dz <= fireZ;
+        const cabinPath = (dz === 0 && dx >= 2 && dx <= 4) || (dx === 4 && dz >= -7 && dz <= 0);
+        if (r >= radius - 1 || plaza || entry || fireWalk || cabinPath) plan.floor(dx, dz, 'dressed_stone');
       }
     }
-    break;
-  }
 
-  plan.obj(0, totemZ, placed('ward_totem', { fixed: true }));
-  plan.obj(0, fireZ, placed('campfire', { fixed: true }));
-  for (const side of [-1, 1]) {
-    plan.obj(side * 2, fireZ, placed('chair', { rotation: side < 0 ? 0 : 2 }));
-    plan.put(side * 4, 6, 0, placed('camp_flag', { fixed: true }), 'dressed_stone');
-    plan.obj(side * 3, fireZ + 2, placed('lantern'));
-    for (const dz of [-3, -1, 1]) plan.obj(side * 6, dz, placed('planter', { rotation: side < 0 ? 2 : 0 }));
-  }
+    const houseColumns = buildHesperHouse(plan, h);
 
-  for (const [side, north, south] of [[-1, 'wheat', 'carrot'], [1, 'turnip', 'pumpkin']]) {
-    for (let dx = 5; dx <= 9; dx++) plan.floor(side * dx, 6, 'dressed_stone');
-    for (const [dz, species] of [[5, north], [7, south]]) {
-      for (let dx = 7; dx <= 9; dx++) {
-        plan.obj(side * dx, dz, placed('soil', { species, crop: CROPS[species].days, wet: false }));
+    for (let length = 3; length <= 6; length++) {
+      const south = gen.natural(x, z + radius + length);
+      if (south.water || south.ice || south.lava || south.h >= h - 0.65) break;
+      if (h - south.h > length * 0.75) continue;
+      let landing = h;
+      for (let i = 0; i < length; i++) {
+        const rise = Math.min(0.75, landing - south.h);
+        landing -= rise;
+        const dz = radius + i;
+        const steps = { 0.25: 'stone_steps_quarter', 0.5: 'stone_steps_half', 0.75: 'stone_steps' }[rise];
+        for (let dx = -1; dx <= 1; dx++) {
+          approach.set(dx + ',' + dz, landing);
+          plan.floor(dx, dz, 'dressed_stone');
+          if (steps) plan.obj(dx, dz, placed(steps, { rotation: 3 }));
+        }
+      }
+      break;
+    }
+
+    plan.obj(0, totemZ, placed('ward_totem', { fixed: true }));
+    plan.obj(0, fireZ, placed('campfire', { fixed: true }));
+    for (const side of [-1, 1]) {
+      plan.obj(side * 2, fireZ, placed('chair', { rotation: side < 0 ? 0 : 2 }));
+      plan.put(side * 4, 6, 0, placed('camp_flag', { fixed: true }), 'dressed_stone');
+      plan.obj(side * 3, fireZ + 2, placed('lantern'));
+      for (const dz of [-3, -1, 1]) plan.obj(side * 6, dz, placed('planter', { rotation: side < 0 ? 2 : 0 }));
+    }
+
+    for (const [side, north, south] of [[-1, 'wheat', 'carrot'], [1, 'turnip', 'pumpkin']]) {
+      for (let dx = 5; dx <= 9; dx++) plan.floor(side * dx, 6, 'dressed_stone');
+      for (const [dz, species] of [[5, north], [7, south]]) {
+        for (let dx = 7; dx <= 9; dx++) {
+          plan.obj(side * dx, dz, placed('soil', { species, crop: CROPS[species].days, wet: false }));
+        }
       }
     }
-  }
 
-  return {
-    cells: plan.cells,
-    approach,
-    houseColumns,
-    totem: { x, z: z + totemZ },
-    fire: { x, z: z + fireZ },
-    hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },
-  };
+    return {
+      approach,
+      houseColumns,
+      totem: { x, z: z + totemZ },
+      fire: { x, z: z + fireZ },
+      hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },
+    };
+  }
 }

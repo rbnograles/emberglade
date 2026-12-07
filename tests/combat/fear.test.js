@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../../src/game/simulation/game.js';
 import {
   FearAura, cowedBy, defyChance, exemptFromFear, kindLevel, enemyLevel,
-  wildSpawnLevel, scaleEnemyToLevel,
+  wildSpawnLevel, regionCreatureLevel, scaleEnemyToLevel,
   FEAR_AWAKEN, FEAR_RADIUS, FEAR_FLEE, DEFY_MAX, DEFY_MIN, NEAR_LEVEL_BAND,
 } from '../../src/game/combat/fear.js';
 import { rankPieceId, RANK_SET, tierPieceId, TIER_SET } from '../../src/game/equipment/armour.js';
@@ -26,6 +26,13 @@ const newGame = (level = 1, { haki = false } = {}) => {
 };
 
 describe('fear aura rules', () => {
+  it('guards Common to Unique levels without changing greater creatures', () => {
+    const band = { min: 56, cap: 75 };
+    expect(regionCreatureLevel('gloomling', band)).toBe(56);
+    expect(regionCreatureLevel('thornback', band, 90)).toBe(75);
+    expect(regionCreatureLevel('hydra', band, kindLevel('hydra'))).toBe(kindLevel('hydra'));
+  });
+
   it('sleeps below the awakening level', () => {
     expect(cowedBy('gloomling', FEAR_AWAKEN - 1)).toBe(false);
     expect(cowedBy('gloomling', FEAR_AWAKEN)).toBe(true);
@@ -234,15 +241,18 @@ describe('near-level commons, frame-0 deterrence, Conqueror\'s Will & armor set 
     expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'sovereign', repelsRare: true });
   });
 
-  it('scales raid wave creatures near the player level so Lv 105 players do not fight Lv 1 raiders', () => {
+  it('uses the region cap for ordinary raiders and keeps scripted raid levels', () => {
     const g = newGame(105);
-    g.raids.spawnWave(g.player.x + 12, g.player.z + 12, 3, ['gloomling', 'brute', 'spitter']);
+    const x = g.player.x + 12, z = g.player.z + 12;
+    const band = g.gen.regionAt(x, z);
+    g.raids.spawnWave(x, z, 3, ['gloomling', 'brute', 'spitter']);
     const raiders = g.enemies.filter((e) => e.raid);
     expect(raiders.length).toBe(3);
-    for (const r of raiders) {
-      expect(enemyLevel(r)).toBeGreaterThanOrEqual(100);
-      expect(r.hp).toBeGreaterThan(50);
-    }
+    expect(raiders.map(enemyLevel)).toEqual(Array(3).fill(band.cap));
+
+    g.raids.spawnWave(x, z, 1, ['brute'], 90, 90, 'test-quest');
+    const scripted = g.enemies.find((e) => e.storyRaidId === 'test-quest');
+    expect(enemyLevel(scripted)).toBe(90);
   });
 
   it('wires auraVisual onto PlayerModel presenceAura flame mantle without tinting on hurt', async () => {

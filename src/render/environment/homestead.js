@@ -317,7 +317,7 @@ export function homesteadModels(m) {
       const rise = Math.min(x, 7 - x);
       roof.box(x, rise, 0, x, rise + 1, 7, (a, b, z) => tiles[(x + (z >> 1)) % 3]);
     }
-    add(roofId, roof);
+    add(roofId, roof, 0.125, true);
     m.set(stairsId, stairModel(stairsId, treads));
   }
   for (const id of ['stone_steps', 'stone_steps_half', 'stone_steps_quarter']) {
@@ -363,6 +363,7 @@ export function homesteadModels(m) {
     // weathered copper: teal with a fresher streak, and a gilt ridge
     copper: [(x, y, z) => [0x4f9a8c, 0x5fae9c, 0x438577][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x3d5a52, 0xc9a24a],
     terracotta: [(x, y, z) => [0xe07a32, 0xf08c42, 0xcc6a2a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x9a4e26, 0xf2e2c4],
+    pagoda: [(x, y, z) => [0x262c3a, 0x313a4a, 0x3e485b][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x292630, 0x4c4b58],
   };
   // Four steps to the tile, like a stair of blocks: a whole castle of roofs stays light to draw.
   // A gable end is a slope with a raised trim on one edge that flicks down at the eave; a ridge end
@@ -375,7 +376,9 @@ export function homesteadModels(m) {
       const ridge = Math.min(z, 3 - z);
       const rise = shape === 'slope' || gable || shape === 'dormer' ? z : shape === 'corner' ? Math.min(x, z)
         : shape === 'ridge' || ridgeEnd ? ridge : Math.min(x, 3 - x, ridge);
-      const top = tier * 4 + rise;
+      // On a pagoda, the corner lifts above the eave and falls back toward the next course.
+      const flare = shape === 'corner' && tier === 0 ? Math.max(0, 3 - x - z) : 0;
+      const top = material === 'pagoda' ? Math.floor((tier * 4 + rise) * 0.72) + flare : tier * 4 + rise;
       v.box(x, 0, z, x, top, z, fill).set(x, top, z, tile);
       if ((gable && x === edgeX) || (ridgeEnd && x === 0)) v.set(x, top + 1, z, trim);
     }
@@ -391,7 +394,8 @@ export function homesteadModels(m) {
       const pane = new Vox().box(-1, b + 1, -2, 0, b + 2, -2, 0xffffff);
       m.set(id.replace(/_dormer_/, '_dormer_glass_'), pane.build(0.25, { center: false, jitter: 0 }));
     }
-    add(id, v, 0.25);
+    // Eaves overhang the walls, so their underside is visible from the street.
+    add(id, v, 0.25, true);
   }
   add('stone_arch', new Vox().box(0, 0, 2, 0, 9, 5, stone).box(7, 0, 2, 7, 9, 5, stone)
     .box(0, 9, 2, 1, 10, 5, stone).box(6, 9, 2, 7, 10, 5, stone)
@@ -413,7 +417,7 @@ export function homesteadModels(m) {
         const top = k * RISE + Math.floor(((dir === 'n' ? z : 7 - z) * RISE) / 8);
         v.box(0, 0, z, 7, top, z, 0x39424f).box(0, top, z, 7, top + 1, z, slate);
       }
-      add('pitch_' + dir + k, v);
+      add('pitch_' + dir + k, v, 0.125, true);
     }
   }
   {
@@ -422,7 +426,7 @@ export function homesteadModels(m) {
       const top = 3 * RISE + Math.min(z, 7 - z, 1);
       v.box(0, 0, z, 7, top, z, 0x39424f).box(0, top, z, 7, top + 1, z, slate);
     }
-    add('pitch_ridge', v.box(0, 3 * RISE + 2, 3, 7, 3 * RISE + 3, 4, 0x2f3846));
+    add('pitch_ridge', v.box(0, 3 * RISE + 2, 3, 7, 3 * RISE + 3, 4, 0x2f3846), 0.125, true);
   }
   add('brick_wall', new Vox().box(0, 0, 0, 3, 5, 3, brick), 0.25, true);
   // timber framing: oak posts at the corners and beams at the foot, the middle and the top stand
@@ -547,6 +551,17 @@ export function homesteadModels(m) {
   const glass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);
   m.set('window_glass', glass.build(0.125, { center: false, jitter: 0 }));
+  const amberGlass = new Vox();
+  for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) amberGlass.set(x, y, 0, 0xffcb56);
+  m.set('window_glass_amber', amberGlass.build(0.125, { center: false, jitter: 0 }));
+  m.set('lantern_post_amber', new Vox().box(-1, 0, -1, 1, 12, 1, edge)
+    .box(-3, 0, -3, 3, 0, 3, 0x686771).box(-3, 12, -3, 3, 12, 3, iron)
+    .box(-3, 19, -3, 3, 19, 3, iron).box(-2, 20, -2, 2, 20, 2, iron)
+    .box(-3, 13, -3, -3, 18, -3, iron).box(-3, 13, 3, -3, 18, 3, iron)
+    .box(3, 13, -3, 3, 18, -3, iron).box(3, 13, 3, 3, 18, 3, iron)
+    .build(0.125, { center: false, jitter: 0 }));
+  m.set('lantern_post_glass_amber', new Vox().box(-2, 13, -2, 2, 18, 2, 0xffcb56)
+    .build(0.125, { center: false, jitter: 0 }));
   // Minecraft-proportioned Kitchen Table, Oak Chair, Bookshelf (16x16x16), and Barrel/Pantry Cabinet (16x16x16)
   m.set('table', new Vox()
     .box(-7, 0, -7, -5, 10, -5, edge).box(5, 0, -7, 7, 10, -5, edge)

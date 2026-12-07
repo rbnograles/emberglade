@@ -2,6 +2,8 @@ import { hash2 } from '../../core/noise.js';
 import { regionCells } from '../geography/region-map.js';
 import { landmarkNear } from './camp.js';
 import { THRONE } from '../../game/story/throne.js';
+import { StructureGenerator } from '../settlements/structure-generator.js';
+import { StairLayout } from '../settlements/stair-layout.js';
 
 // The Caldera of the Unmade (docs/world-lore.md): a sunken hall in the Volcano where the true Titan sits
 // on its throne. Hesper names it once all twelve seals are in the player's keeping (game/finale.js). It
@@ -82,22 +84,22 @@ export function calderaGround(site, x, z, h) {
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
 
 // What stands in the caldera: cells of { obj, floor, roof, up } keyed "dx,dz" from its centre.
-function makeCells() {
-  const cells = new Map();
-  const put = (dx, dz, obj, floor = null) => cells.set(dx + ',' + dz, { obj, floor, roof: null, up: null });
-  for (let dz = -FLOOR_R; dz <= FLOOR_R; dz++) {
-    for (let dx = -FLOOR_R; dx <= FLOOR_R; dx++) {
-      if (Math.hypot(dx, dz) > FLOOR_R || throneHeight(dx, dz) !== null || onStair(dx, dz) || stairWall(dx, dz) || PILLAR_AT.has(dx + ',' + dz)) continue;
-      put(dx, dz, null, 'stone_floor');
+export class CalderaGenerator extends StructureGenerator {
+  static layout(plan) {
+    for (let dz = -FLOOR_R; dz <= FLOOR_R; dz++) {
+      for (let dx = -FLOOR_R; dx <= FLOOR_R; dx++) {
+        if (Math.hypot(dx, dz) > FLOOR_R || throneHeight(dx, dz) !== null || onStair(dx, dz) || stairWall(dx, dz) || PILLAR_AT.has(dx + ',' + dz)) continue;
+        plan.floor(dx, dz, 'stone_floor');
+      }
     }
+    StairLayout.outdoor(plan, { x: 0, z: STAIR_Z0, length: FLOOR_R - STAIR_Z0 + 1,
+      halfWidth: STAIR_HALF, rotation: 1, type: 'stone_steps', fixed: true });
+    for (const s of [-1, 1]) {
+      for (const dz of [STAIR_Z0 + 1, STAIR_Z0 + 5, FLOOR_R + 2]) plan.obj(s * (STAIR_HALF + 1), dz, fixed('lantern'));
+      plan.obj(s * (HALF + 1), SEAT_Z0, fixed('campfire'));
+    }
+    for (const [dx, dz] of PILLARS) plan.obj(dx, dz, fixed('campfire'));
   }
-  for (let dz = STAIR_Z0; dz <= FLOOR_R; dz++) for (let dx = -STAIR_HALF; dx <= STAIR_HALF; dx++) put(dx, dz, fixed('stone_steps', { rotation: 1 })); // rising toward +z
-  for (const s of [-1, 1]) {
-    for (const dz of [STAIR_Z0 + 1, STAIR_Z0 + 5, FLOOR_R + 2]) put(s * (STAIR_HALF + 1), dz, fixed('lantern')); // lanterns down the stair
-    put(s * (HALF + 1), SEAT_Z0, fixed('campfire')); // a fire on the back of each arm of the throne, by the backrest
-  }
-  for (const [dx, dz] of PILLARS) put(dx, dz, fixed('campfire')); // the twelve fires
-  return cells;
 }
 
 /**
@@ -112,7 +114,7 @@ export function calderaAtSpot(gen, spot) {
   const rim = Math.max(DEPTH + 1, Math.round(gen.natural(x, z).h * 2) / 2), floor = rim - DEPTH;
   const mid = (dx, dz) => ({ x: x + dx + 0.5, z: z + dz + 0.5 });
   return {
-    kind: 'caldera', name: 'Caldera of the Unmade', x, z, h: rim, floor, radius: EDGE_R, cells: makeCells(),
+    kind: 'caldera', name: 'Caldera of the Unmade', x, z, h: rim, floor, radius: EDGE_R, cells: CalderaGenerator.generate().cells,
     titan: { ...mid(0, TITAN_DZ), y: floor, dir: TITAN_DIR }, // its feet, before the throne
     warden: { ...mid(0, WARDEN_DZ), y: rim }, // the head of the stair
     // the Titan's arena: the whole bowl to just past the rim, throne end included, so a fight that moves

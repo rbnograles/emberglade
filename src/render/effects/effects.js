@@ -56,14 +56,15 @@ export class Particles {
   }
 }
 
-const LIGHTS = 3, FLAMES = 8;
+const LIGHTS = 3, VILLAGE_LIGHTS = 9, FLAMES = 8;
 
 // Flickering flames on campfires, with point lights on the nearest few.
 export class Fires {
   constructor(scene) {
     this.lights = [];
-    for (let i = 0; i < LIGHTS; i++) {
+    for (let i = 0; i < LIGHTS + VILLAGE_LIGHTS; i++) {
       const l = new THREE.PointLight(0xff8a3a, 0, 14, 1.4);
+      l.visible = i < LIGHTS;
       scene.add(l);
       this.lights.push(l);
     }
@@ -82,6 +83,16 @@ export class Fires {
 
   update(fires, px, pz, t, night) {
     fires.sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz));
+    const lit = fires.slice(0, LIGHTS);
+    // Light the entrances and pier first, then fill the gaps along the streets.
+    for (const landmarks of [true, false]) {
+      for (const fire of fires) {
+        if (lit.length === this.lights.length) break;
+        if (!fire.warm || !fire.post || !!fire.landmark !== landmarks || Math.hypot(fire.x - px, fire.z - pz) > 62) continue;
+        if (lit.some(l => Math.hypot(l.x - fire.x, l.z - fire.z) < 9 && Math.abs(l.y - fire.y) < 4)) continue;
+        lit.push(fire);
+      }
+    }
     this.flames.forEach((f, i) => {
       const fire = fires[i];
       f.g.visible = !!fire && !fire.lantern; // lanterns glow without a flame
@@ -95,14 +106,16 @@ export class Fires {
       f.g.rotation.y = t * 1.5 + i;
     });
     this.lights.forEach((l, i) => {
-      const fire = fires[i];
+      const fire = lit[i];
+      if (i >= LIGHTS) l.visible = !!fire;
       if (!fire) {
         l.intensity = 0;
         return;
       }
       l.position.set(fire.x, fire.y + 1.1, fire.z);
-      l.color.setHex(fire.lantern ? 0xbfefff : 0xff8a3a);
-      l.intensity = (fire.lantern ? 0.8 : 1) * (night ? 11 : 3) * (1 + Math.sin(t * 13 + i * 3) * 0.08);
+      l.color.setHex(fire.warm ? 0xffa047 : fire.lantern ? 0xbfefff : 0xff8a3a);
+      l.intensity = (fire.warm ? (fire.post ? 3.2 : 1.8) : fire.lantern ? 0.8 : 1)
+        * (night ? 11 : 3) * (1 + Math.sin(t * 13 + i * 3) * 0.08);
     });
   }
 }

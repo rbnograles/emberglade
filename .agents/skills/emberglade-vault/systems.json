@@ -147,6 +147,13 @@
       "blurb": "Villages, castles, the City of Beginning, Velaris, fortresses, hermitages, Hesper's camp, ports and wild landmarks.",
       "match": [
         "src/world/settlements/structures.js",
+        "src/world/settlements/blossom-village.js",
+        "src/world/settlements/village.js",
+        "src/world/settlements/castle-city.js",
+        "src/world/settlements/building-kit.js",
+        "src/world/settlements/structure-generator.js",
+        "src/world/settlements/interior-designer.js",
+        "src/world/settlements/stair-layout.js",
         "src/world/settlements/plan.js",
         "src/world/settlements/houses.js",
         "src/world/settlements/hesper-house.js",
@@ -159,6 +166,12 @@
         "src/world/settlements/hermitage.js",
         "src/world/features/camp.js",
         "src/world/geography/landmarks.js",
+        "src/world/geography/lighthouse.js",
+        "src/world/geography/cottage.js",
+        "src/world/geography/ruin.js",
+        "src/world/geography/pier.js",
+        "src/world/geography/port.js",
+        "src/world/geography/wreck.js",
         "src/render/effects/camp-smoke.js",
         "src/render/effects/totem-beams.js",
         "src/render/environment/windmills.js"
@@ -171,6 +184,7 @@
       "match": [
         "src/game/simulation/dungeons.js",
         "src/world/features/dungeons.js",
+        "src/world/features/dungeon-entrance.js",
         "src/ui/story/dungeon.js",
         "src/world/features/chests.js",
         "src/render/effects/chestglow.js"

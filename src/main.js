@@ -122,11 +122,13 @@ import { createViewMode, isPointerOverGameField } from './ui/controls/view-mode.
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
-const slotNow = readSlot();
-let save = slotNow.status === 'ok' ? slotNow.save : null;
+const params = new URLSearchParams(location.search);
+const fallowdalePreview = import.meta.env.DEV && params.has('fallowdale');
+const slotNow = fallowdalePreview ? null : readSlot();
+let save = slotNow?.status === 'ok' ? slotNow.save : null;
 // A world saved by a newer build is not opened here (it would crash or be misread), and nothing here
 // writes over it: save.js and syncWorld refuse to. The title screen says why.
-if (slotNow.status === 'newer') {
+if (slotNow?.status === 'newer') {
   console.warn(`World ${currentSlot()} was saved by a newer build of the game (save version ${slotNow.version}), so it was left untouched.`);
 }
 // a world from before the regions: its hero travels to a new world (once; it is saved as one straight away)
@@ -135,11 +137,10 @@ if (needsNewWorld(save)) {
   save = migrateToNewWorld(save);
 } else if (needsRelocation(save)) await confirmRelocation(save);
 // What the new-game screen chose, when the page has just reloaded into a world that does not exist yet.
-const stashed = takeNewGame();
+const stashed = fallowdalePreview ? null : takeNewGame();
 const setup = save ? null : stashed;
 const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev server, vehicles never run out of fuel
 // ?play skips the title screen; ?bounty launches a live Outlaw Bounty playthrough (never overwrites saved worlds).
-const params = new URLSearchParams(location.search);
 const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
 const bossOverview = bossShowcase && params.get('camera') !== 'fight';
 const velarisShowcase = import.meta.env.DEV ? params.get('velaris') : null;
@@ -147,13 +148,13 @@ const fortressShowcase = import.meta.env.DEV ? params.get('fortress') : null;
 // ?arena on the dev server: the combat playground (dev/arena.js). Nothing done there is saved or synced.
 const arenaMode = import.meta.env.DEV && params.has('arena');
 game.arenaMode = arenaMode;
-if (arenaMode) cloud.hold = true; // every automatic cloud write waits on this, and it is never lifted here
-const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null || arenaMode;
+if (arenaMode || fallowdalePreview) cloud.hold = true;
+const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null || arenaMode || fallowdalePreview;
 const bountyDemo = params.has('bounty');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.
 const hasWorld = !!(save || setup || quickPlay);
 const keep = () => {
-  if (hasWorld && !bountyDemo && !bossShowcase && !velarisShowcase && fortressShowcase === null && !arenaMode) writeSave(game);
+  if (hasWorld && !fallowdalePreview && !bountyDemo && !bossShowcase && !velarisShowcase && fortressShowcase === null && !arenaMode) writeSave(game);
 };
 
 let pendingLocalSaveTimer = null;
@@ -174,7 +175,7 @@ let pendingLocalSaveTimer = null;
  * @param {string} eventType - Game event name from `PROGRESS_SYNC_EVENTS`.
  */
 function scheduleProgressSave(eventType) {
-  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase || velarisShowcase || fortressShowcase !== null || arenaMode) return;
+  if (!hasWorld || !hasPlayed || fallowdalePreview || bountyDemo || bossShowcase || velarisShowcase || fortressShowcase !== null || arenaMode) return;
   const cloudDelay = cloudSyncDelayFor(eventType);
   if (cloudDelay <= 800) {
     if (pendingLocalSaveTimer) {
@@ -263,6 +264,16 @@ function setupBountyPlaythrough(g) {
   }
 }
 if (bountyDemo) setupBountyPlaythrough(game);
+if (fallowdalePreview) {
+  const site = game.gen.settlementsNear(0, 0, 4000).find(st => st.layout === 'blossom_lake');
+  if (site) {
+    const spawn = { x: site.x, z: site.z + 42 };
+    const x = spawn.x + 0.5, z = spawn.z + 0.5;
+    Object.assign(game.player, { x, z, y: game.ground(x, z), vy: 0, spawn });
+    game.time = 0.58;
+    game.revealAround(x, z, 3);
+  }
+}
 if (fortressShowcase !== null) {
   const fKey = fortressShowcase.startsWith('fortress:') ? fortressShowcase : `fortress:${Number(fortressShowcase) || 0}`;
   const fort = game.gen.fortresses?.get(fKey) ?? [...(game.gen.fortresses?.values() ?? [])][0];
@@ -639,7 +650,7 @@ function openSkillSheet() {
   sheet.tab = 'skills';
   sheet.show();
 }
-const cloudReady = startCloud();
+const cloudReady = fallowdalePreview ? Promise.resolve() : startCloud();
 if (game.relocated) setTimeout(() => hud.toast('The world has been reshaped, so you wake at a new start. Your items came with you.'), 1200);
 const minimap = new Minimap(game);
 const keeperView = new KeeperView(scene, game, $('keeper-hud'));
@@ -1364,7 +1375,7 @@ const openingCutscene = new OpeningCutscene({
 function beginGameplay() {
   hasPlayed = true;
   front.hide();
-  if (shouldPlayOpening(game, { arenaMode })) {
+  if (!fallowdalePreview && shouldPlayOpening(game, { arenaMode })) {
     setPaused(true, { showMenu: false });
     openingCutscene.play(game);
   } else {
@@ -1428,7 +1439,7 @@ if (hasWorld && (setup || quickPlay || takeAutoplay())) {
   beginGameplay();
   // no playing without an account that has given its invite code: back to the front door if not
   // (the dev arena is a test bench, not play, and skips it)
-  if (cloud.enabled && !arenaMode) {
+  if (cloud.enabled && !arenaMode && !fallowdalePreview) {
     cloudReady.then(() => {
       if (cloud.account && cloud.invited) return;
       openingCutscene.stop();

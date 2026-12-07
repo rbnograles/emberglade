@@ -7,6 +7,7 @@ import { ENHANCEMENTS } from '../equipment/enhance.js';
 import { makeChain } from '../progression/chains.js';
 import { VEHICLES } from '../simulation/vehicle-rules.js';
 import { xpToNext } from '../progression/progress.js';
+import { kindLevel, regionCreatureLevel, scaleEnemyToLevel } from '../combat/fear.js';
 
 // A village job's experience (fetch, deliver, cargo, slay) is set for a newcomer (25 is about a fifth of a level at level 10). Past
 // level 10 it pays the same share of whatever level the character has reached, so a job is never worth
@@ -368,6 +369,12 @@ export class Quests {
       }
       if (!spot) continue;
       const e = g.spawnEnemy(spot[0], spot[1], q.kind);
+      if (!e) continue;
+      if (!q.chain) {
+        const level = kindLevel(q.kind);
+        const local = regionCreatureLevel(q.kind, g.gen.regionAt(q.x, q.z), level);
+        if (local !== level) scaleEnemyToLevel(e, local);
+      }
       e.quest = q.id;
       g.toast(`The ${q.name} is close. This is its lair`);
     }

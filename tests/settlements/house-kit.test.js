@@ -3,6 +3,7 @@ import { Worldgen } from '../../src/world/generation/worldgen.js';
 import { OBJECTS } from '../../src/world/features/objects.js';
 import { ITEMS } from '../../src/game/equipment/items.js';
 import { ROOF_COURSES, roofItem } from '../../src/world/settlements/castle-roofs.js';
+import { buildModels } from '../../src/render/engine/models.js';
 
 const villages = (seed = 7, n = 4) => new Worldgen(seed).settlementsNear(0, 0, 3000).filter((s) => s.kind === 'village').slice(0, n);
 const everyCell = function* (st) {
@@ -14,6 +15,14 @@ const everyCell = function* (st) {
 const count = (st, test) => { let n = 0; for (const [, l, c] of everyCell(st)) if (test(c, l)) n++; return n; };
 
 describe('house kit: trimmed gables', () => {
+  it('draws roof undersides for views from the street', () => {
+    const models = buildModels();
+    for (const id of ['roof', 'slate_roof', 'tile_roof', ...ROOF_COURSES.map(course => course.id)]) {
+      const { norm, pos } = models.get(id);
+      expect(norm.some((normal, i) => i % 3 === 1 && normal === -1 && pos[i] === 0), id).toBe(true);
+    }
+  });
+
   it('offers a left and right gable end and a ridge end in every roof material', () => {
     for (const mat of ['castle', 'clay', 'shingle']) {
       expect(ROOF_COURSES.some((r) => r.id === mat + '_gable_l_1')).toBe(true);

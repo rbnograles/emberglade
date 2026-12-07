@@ -293,6 +293,7 @@ export function buildModels() {
     ['tree_oak', GREENS, 11, 0xd94f4f], ['tree_orange', [0xe8872e, 0xf09a3e, 0xd97523], 12, null],
     ['tree_red', [0xd9432f, 0xe85a3a, 0xc23628], 13, null], ['tree_yellow', [0xe9c535, 0xf2d54e, 0xd9b02a], 14, null],
     ['tree_pink', [0xf08cb4, 0xf7a6c6, 0xe274a2], 15, 0xfff0f5], ['tree_purple', [0x9a6fd6, 0xad85e2, 0x8558c4], 16, 0xf2e6ff],
+    ['tree_blossom_grove', [0xf5a6c6, 0xfbc9dc, 0xe98db6], 17, 0xffedf4],
   ]) {
     m.set(id, tree(leaves, seed, accent));
     m.set(id + '#1', tree(leaves, seed, accent, 1));
@@ -310,6 +311,9 @@ export function buildModels() {
   m.set('bush', bush(true));
   m.set('bush_bare', bush(false));
   [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
+  m.set('blossom_petals', new Vox().box(-3, 0, -2, -2, 0, -1, 0xf3a5c8)
+    .box(1, 0, -3, 2, 0, -2, 0xfbcde2).box(-1, 0, 2, 0, 0, 3, 0xe68db8).set(3, 0, 1, 0xfbcde2)
+    .build(0.0625, { center: false, jitter: 0 }));
   m.set('tallgrass', tallgrass());
   m.set('glowcap', glowcap());
   m.set('vine', vine());

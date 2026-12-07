@@ -5,7 +5,7 @@ import { isQuestUnlocked, unlockRuleOf, newlyUnlockedFeatures } from '../progres
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from '../progression/progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from '../combat/actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
-import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from '../combat/fear.js';
+import { FearAura, FEAR_FLEE, wildSpawnLevel, regionCreatureLevel, scaleEnemyToLevel } from '../combat/fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from '../settlements/guild.js';
 import { Dungeons } from './dungeons.js';
 import { Quests, bearing } from '../story/quests.js';
@@ -87,7 +87,7 @@ import { SAVE_VERSION } from '../persistence/save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 11; // expanded camp clearing around the ward plaza
+const GEN_VERSION = 14; // shared generated interiors and stairways
 export const REACH = 3.5;
 const BREAK_FORGET = 1.2; // seconds without a blow before a half-broken block or piece mends
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
@@ -2433,8 +2433,12 @@ export class Game {
         if (solidAt(tile, feet + STEP_LIP + 1e-6, feet + PLAYER_HEIGHT)) return false;
         if (!tile.water && !tile.hollows && tile.h > feet + lip) {
           // The ramp covers the cliff face at its uphill edge. Keep checking the center height below.
-          const connects = up && tx === cx + up[0] && tz === cz + up[1] &&
-            feet >= rockAt.h - lip && Math.abs(tile.h - rockAt.h - stairRise) < 1e-6;
+          const uphillRow = up && (tx - cx) * up[0] + (tz - cz) * up[1] === 1;
+          const ramp = uphillRow ? this.world.get(tx - up[0], tz - up[1]) : null;
+          // On a wide flight the shoulder can cross the next step in the neighboring lane.
+          const connects = uphillRow && ramp?.t === stair.t && ramp.rotation === stair.rotation &&
+            feet >= rockAt.h - lip && Math.abs(tile.h - rockAt.h - stairRise) < 1e-6 &&
+            this.gen.tile(tx - up[0], tz - up[1]).h === rockAt.h;
           if (!connects) return false;
         }
       }
@@ -6120,6 +6124,7 @@ export class Game {
       const limit = campWardBodyLimit(this.gen.camp, startY, wardBodyOf(kind));
       if (limit > 0 && Math.hypot(x - (this.gen.camp.x + 0.5), z - (this.gen.camp.z + 0.5)) < limit) return null;
     }
+    level = regionCreatureLevel(kind, this.gen.regionAt(x, z), level);
     const gate = this.fear.allowSpawn(kind, x, z, level);
     if (!gate.ok) return null;
     const e = this.spawnEnemy(x, z, kind, y);

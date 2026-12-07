@@ -10,7 +10,7 @@
 //
 // Heights from the floor F: terraces F+3 .. F+30, colonnade walk F+30, colonnade 30 more to the rim,
 // which is the ground the pit was cut into. From the south a stone cutting climbs back to the rim.
-import { Plan } from '../settlements/plan.js';
+import { StructureGenerator } from '../settlements/structure-generator.js';
 import { startLandMask } from '../settlements/hermitage.js';
 import { cellX, cellZ, regionCells, RGRID_X } from '../geography/region-map.js';
 import { hash2 } from '../../core/noise.js';
@@ -105,25 +105,29 @@ export function colosseumCovers(site, x, z) {
 // Bare stone throughout (the ground is paved: see worldgen): no trees, bushes or grass, only the
 // paving, the lanterns, the parapet and the gong.
 function makePlan(site) {
-  const plan = new Plan();
-  for (let dz = -SITE_R; dz <= CUT_END + 1; dz++) for (let dx = -SITE_R; dx <= SITE_R; dx++) {
-    if (!colosseumCovers(site, site.x + dx, site.z + dz)) continue;
-    const r = Math.hypot(dx, dz), { part } = colosseumTile(site, dx, dz);
-    // the floor is the paved ground itself, open to whoever is fighting on it; lanterns for a night bout
-    if (part === 'floor') {
-      if (Math.abs(dx) === 9 && Math.abs(dz) === 9) plan.obj(dx, dz, placed('lantern'));
-    } else if (part === 'stair' || part === 'gate' || part === 'cut') {
-      plan.floor(dx, dz, 'stone_floor');
-      if (part === 'cut' && dz % 6 === 0 && Math.abs(dx) === GATE) plan.obj(dx, dz, placed('wall_lantern'));
-    } else if (part === 'rim') {
-      const cutSide = dz > 0 && Math.abs(dx) <= GATE + 2;
-      // a low parapet over the drop and along the cutting
-      if ((r < WALL_R + 1 && !cutSide) || (cutSide && Math.abs(dx) === GATE + 1 && dz >= WALL_R)) plan.obj(dx, dz, fixed('battlement'));
+  return ColosseumGenerator.generate(site);
+}
+
+export class ColosseumGenerator extends StructureGenerator {
+  static layout(plan, site) {
+    for (let dz = -SITE_R; dz <= CUT_END + 1; dz++) for (let dx = -SITE_R; dx <= SITE_R; dx++) {
+      if (!colosseumCovers(site, site.x + dx, site.z + dz)) continue;
+      const r = Math.hypot(dx, dz), { part } = colosseumTile(site, dx, dz);
+      // the floor is the paved ground itself, open to whoever is fighting on it; lanterns for a night bout
+      if (part === 'floor') {
+        if (Math.abs(dx) === 9 && Math.abs(dz) === 9) plan.obj(dx, dz, placed('lantern'));
+      } else if (part === 'stair' || part === 'gate' || part === 'cut') {
+        plan.floor(dx, dz, 'stone_floor');
+        if (part === 'cut' && dz % 6 === 0 && Math.abs(dx) === GATE) plan.obj(dx, dz, placed('wall_lantern'));
+      } else if (part === 'rim') {
+        const cutSide = dz > 0 && Math.abs(dx) <= GATE + 2;
+        // a low parapet over the drop and along the cutting
+        if ((r < WALL_R + 1 && !cutSide) || (cutSide && Math.abs(dx) === GATE + 1 && dz >= WALL_R)) plan.obj(dx, dz, fixed('battlement'));
+      }
     }
+    plan.put(GONG[0], GONG[1], 0, fixed('arena_gong'), 'stone_floor');
+    for (const side of [-1, 1]) plan.obj(side * (GATE + 2), CUT_END, placed('lantern'));
   }
-  plan.put(GONG[0], GONG[1], 0, fixed('arena_gong'), 'stone_floor');
-  for (const side of [-1, 1]) plan.obj(side * (GATE + 2), CUT_END, placed('lantern'));
-  return plan;
 }
 
 /**

@@ -48,7 +48,7 @@ describe('ports and cargo runs', { timeout: 120000 }, () => {
     for (let i = 0; i <= PORT_LENGTH; i++) for (let w = -2; w <= 2; w++) {
       const x = lm.x + dx * i + px * w, z = lm.z + dz * i + pz * w;
       expect(g.gen.tile(x, z).water, `${i},${w}`).toBe(false);
-      expect(g.gen.floorAt(x, z), `${i},${w}`).toBe('wood_floor');
+      expect(g.gen.plannedFloorAt(x, z), `${i},${w}`).toBe('wood_floor');
     }
     expect(g.gen.object(lm.x + dx * PORT_LENGTH, lm.z + dz * PORT_LENGTH).t).toBe('lantern');
     expect(g.gen.tile(lm.x + dx * (PORT_LENGTH + 3), lm.z + dz * (PORT_LENGTH + 3)).water).toBe(true);

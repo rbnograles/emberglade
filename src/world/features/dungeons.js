@@ -1,7 +1,7 @@
 import { hash2 } from '../../core/noise.js';
 import { tierSpots } from '../geography/region-map.js';
 import { placeNameFor } from '../geography/placenames.js';
-import { Plan, expandPlanStoreys } from '../settlements/plan.js';
+import { DungeonEntranceGenerator, DUNGEON_RADIUS } from './dungeon-entrance.js';
 
 /**
  * Spatial grid cell size (in tiles) for regional procedural Dungeon Structures.
@@ -24,7 +24,7 @@ export const DUNGEON_LAYOUT_VERSION = 3;
 export const MAX_DUNGEONS_PER_REGION = 1;
 
 /** Half-width of every walkable 3D overworld Dungeon Structure (`11 × 11` tiles, radius 5). */
-export const DUNGEON_RADIUS = 5;
+export { DUNGEON_RADIUS };
 export const GUILD_MANAGED_RATE = 0.7;
 
 /**
@@ -338,60 +338,19 @@ export function isDungeonRealm(x, z) {
  * @returns {Map<string, Object>} Plan cell map keyed by `"dx,dz"`.
  */
 export function buildDungeonStructure(key, tier, calamity = false) {
-  const plan = new Plan();
-  const R = DUNGEON_RADIUS; // 5 -> 11x11 footprint (-5..5)
-  const W = 4; // walled hall from -4..4 (9x9 interior/walls)
-  const wallType = calamity ? 'brick_wall' : 'stone_wall';
-
-  for (let dz = -R; dz <= R; dz++) {
-    for (let dx = -R; dx <= R; dx++) {
-      const c = plan.at(dx, dz);
-      c.floor = calamity && (Math.abs(dx) + Math.abs(dz)) % 2 === 0 ? 'brick_floor' : 'stone_floor';
-      const inHall = Math.abs(dx) <= W && Math.abs(dz) <= W;
-      if (!inHall) continue;
-
-      const onRim = Math.abs(dx) === W || Math.abs(dz) === W;
-      if (!onRim) c.roof = calamity ? 'tile_roof' : 'slate_roof'; // the rim carries battlements, which a roof there would cut through
-      const isDoorway = dz === W && Math.abs(dx) <= 1;
-
-      if (isDoorway) {
-        const archId = dx < 0 ? 'great_arch_l' : dx > 0 ? 'great_arch_r' : 'great_arch';
-        c.obj = { t: archId, placed: true, fixed: true };
-      } else if (onRim) {
-        const corner = Math.abs(dx) === W && Math.abs(dz) === W;
-        c.obj = { t: corner ? 'arch_pilaster' : wallType, placed: true, fixed: true };
-        plan.up(dx, dz, 1).obj = { t: 'battlement', placed: true, fixed: true };
-      }
-    }
-  }
-
-  // Interior fixtures: sunken stairwell down to Floor 1, Checkpoint Waystone, lanterns, pillars
-  plan.at(0, -1).obj = { t: 'dungeon_gate', placed: true, fixed: true, dungeonKey: key, tier };
-  plan.at(2, -1).obj = { t: 'dungeon_waystone', placed: true, fixed: true, dungeonKey: key, tier };
-  plan.at(-2, -2).obj = { t: 'lantern', placed: true, fixed: true };
-  plan.at(2, -2).obj = { t: 'lantern', placed: true, fixed: true };
-  plan.at(-2, 2).obj = { t: 'lantern', placed: true, fixed: true };
-  plan.at(2, 2).obj = { t: 'lantern', placed: true, fixed: true };
-
-  // Forecourt standing stones & beacons flanking the grand south entrance
-  plan.at(-2, R).obj = { t: 'standing_stone', placed: true, fixed: true };
-  plan.at(2, R).obj = { t: 'standing_stone', placed: true, fixed: true };
-  plan.at(-3, R).obj = { t: 'lantern', placed: true, fixed: true };
-  plan.at(3, R).obj = { t: 'lantern', placed: true, fixed: true };
-
-  return expandPlanStoreys(plan).cells;
+  return DungeonEntranceGenerator.generate(key, tier, calamity).cells;
 }
 
 /**
- * Verifies dry, reasonably flat ground for a walkable `11 × 11` dungeon structure.
- *
- * @param {(x: number, z: number) => Object} natural - Untouched terrain sampler.
- * @param {number} x - Candidate X coordinate.
- * @param {number} z - Candidate Z coordinate.
- * @param {number} [r=DUNGEON_RADIUS + 1] - Footprint radius to validate.
- * @param {number} [tol=2] - Allowed elevation variation across footprint.
- * @returns {number|null} Snapped half-block elevation or `null` if unsuitable.
- */
+   * Verifies dry, reasonably flat ground for a walkable `11 × 11` dungeon structure.
+   *
+   * @param {(x: number, z: number) => Object} natural - Untouched terrain sampler.
+   * @param {number} x - Candidate X coordinate.
+   * @param {number} z - Candidate Z coordinate.
+   * @param {number} [r=DUNGEON_RADIUS + 1] - Footprint radius to validate.
+   * @param {number} [tol=2] - Allowed elevation variation across footprint.
+   * @returns {number|null} Snapped half-block elevation or `null` if unsuitable.
+   */
 function flatGround(natural, x, z, r = DUNGEON_RADIUS + 1, tol = 2) {
   const here = natural(x, z);
   if (here.water || here.lava || here.shore || here.slabs) return null;

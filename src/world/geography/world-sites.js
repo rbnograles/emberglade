@@ -15,6 +15,7 @@
  */
 import { hash2 } from '../../core/noise.js';
 import { settlementGround, castleWater } from '../settlements/structures.js';
+import { blossomLake, blossomRetainingBase } from '../settlements/blossom-village.js';
 import { fortressGround } from '../settlements/fortresses.js';
 import { colosseumTile } from '../features/colosseum.js';
 import { calderaGround } from '../features/caldera.js';
@@ -31,11 +32,11 @@ export const RUIN_RADIUS = 12; // and a restored tower's
  * @param {Object|null} cell - Planned site cell `{ obj, floor, roof, up }`.
  * @returns {string|null} Terrain material id for `tile.put`, or `null` when unfloored.
  */
-export function groundBlock(cell) {
+export function groundBlock(cell, pavedOutdoors = false) {
   const id = cell?.floor;
   if (!id) return null;
   const covered = !!cell.roof || Object.values(cell.up ?? {}).some((u) => u && (u.obj || u.floor || u.roof));
-  if (!covered) return 'earth';
+  if (!covered && !pavedOutdoors) return 'earth';
   if (id === 'stone_floor' || id === 'paving') return 'stone_bricks';
   const block = LEGACY_FLOOR_BLOCKS[id] ?? id;
   return MATERIALS[block] && !MATERIALS[block].slab ? block : 'stone_bricks';
@@ -71,8 +72,14 @@ export function applySiteGround(gen, t, x, z, landmarks) {
       if (t.water || t.lava || t.ice) t.biome = 'meadow';
     }
     Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    const canal = st.court ? castleWater(st, x, z, h) : null;
-    if (canal) Object.assign(t, { h: canal.h, bed: canal.bed, water: true });
+    if (st.layout === 'blossom_lake') {
+      t.settlementLayout = st.layout;
+      const base = blossomRetainingBase(st, x, z);
+      if (base !== null) t.retainingBase = base;
+    }
+    const water = st.court ? castleWater(st, x, z, h)
+      : st.layout === 'blossom_lake' ? blossomLake(st, x, z) : null;
+    if (water) Object.assign(t, { ...water, water: true });
     return { st, camp: null, cal: null, anySite: true };
   }
   const camp = gen.campAt(x, z);

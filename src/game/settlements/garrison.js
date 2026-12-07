@@ -3,8 +3,8 @@ import { hash2 } from '../../core/noise.js';
 // Who holds a castle, at what rank, and how strong each one is. Everything comes from the world seed,
 // so a castle always has the same garrison. Pure rules: villagers.js posts them, law.js sets them on you.
 
-// band: the levels a rank spans, from the weakest castle to the strongest. A soldier is never above
-// level 100; the elite, the knights and the king are never above 300. hp, hit: how much tougher and
+// band: the reference levels for each rank. Map those levels into the home region when it is known.
+// hp, hit: how much tougher and
 // harder-hitting the rank is than a soldier of the same level. joins: the stars of wanted (law.js) at
 // which they come after the player. speed: tiles a second when running someone down.
 export const RANKS = {
@@ -51,11 +51,12 @@ export const MIGHT_REACH = 3000;
 export const castleMight = (st, seed, from = null) =>
   clamp01(Math.min(1, Math.hypot(st.x - (from?.x ?? 0), st.z - (from?.z ?? 0)) / MIGHT_REACH) * 0.75 + hash2(st.x, st.z, seed + 640) * 0.25);
 
-// The level of one of the garrison: where the castle's might falls in the rank's band, nudged a little
-// either way for each one (jitter, 0 to 1), and never outside the band.
-export function rankLevel(rank, might, jitter = 0.5) {
+// Rank and seeded jitter set a fighter's position in the region's level band.
+export function rankLevel(rank, might, jitter = 0.5, region = null) {
   const [lo, hi] = RANKS[rank].band;
-  return Math.round(lo + (hi - lo) * clamp01(might + (jitter - 0.5) * 0.16));
+  const level = lo + (hi - lo) * clamp01(might + (jitter - 0.5) * 0.16);
+  if (!region) return Math.round(level);
+  return Math.round(region.min + (region.cap - region.min) * (level - 1) / (GARRISON_MAX - 1));
 }
 
 // Where a castle's garrison stands, besides the archers on the walls: [dx, dz] from the castle's

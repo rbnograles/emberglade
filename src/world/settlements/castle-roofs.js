@@ -6,6 +6,7 @@ export const ROOF_MATERIALS = [
   { key: 'shingle', name: 'shingle', block: 'plank_block' },
   { key: 'copper', name: 'copper', block: 'dressed_stone', extra: ['copper_bar'] },
   { key: 'terracotta', name: 'terracotta', block: 'brick_block', extra: ['flower'] },
+  { key: 'pagoda', name: 'dark slate', block: 'deepslate' },
 ];
 export const ROOF_TOP = 5; // the highest tier: only ridges and peaks are made that high
 const TIERS = ['Eave', 'Lower', 'Middle', 'Upper', 'High', 'Crown'];

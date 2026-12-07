@@ -220,27 +220,35 @@ const FRIGHT = 6; // tiles: a villager runs from any creature this close
 
 // A member of a garrison, or of a village's militia: their rank, level (lv; `level` is the storey an
 // archer stands on), health and the blow they strike the player with. jitter: 0 to 1, from the seed.
-function armed(rank, might, jitter) {
-  const lv = rankLevel(rank, might, jitter), hp = soldierHealth(rank, lv);
+function armed(rank, might, jitter, region) {
+  const lv = rankLevel(rank, might, jitter, region), hp = soldierHealth(rank, lv);
   return { rank, lv, hp, maxHp: hp, hit: soldierHit(rank, lv) };
 }
 
 // The people of one village, at their starting spots. A village also keeps two militia, armed like
 // castle guards: they do not trade a craft of their own, and they fight whatever raids the village.
 // A castle has its garrison posted about the citadel and the wards (garrisonPosts): soldiers, the
-// elite, two knights and the king; and archers along its wall-walks (castleWallPosts). from: where
-// the player first woke; the further a place is from it, the stronger its people (castleMight).
-export function villagersOf(st, seed, from = null) {
+// elite, two knights, the king and the archers. The home region sets their level band.
+// Without a known region, use the original rank bands and the supplied start position.
+export function villagersOf(st, seed, from = null, region = null) {
+  const assignCivilianLevels = (people) => {
+    if (region) people.forEach((person, i) => {
+      if (person.lv !== undefined) return;
+      const roll = hash2(st.x + i, st.z - i, seed + 642);
+      person.lv = Math.round(region.min + (region.cap - region.min) * roll * 0.25);
+    });
+    return people;
+  };
   if (st.kind === 'port') {
     // The harbourmaster stays near the gangway.
     const h = hash2(st.x, st.z, seed + 650), home = { x: st.x + st.spots[0][0] + 0.5, z: st.z + st.spots[0][1] + 0.5 };
-    return [{
+    return assignCivilianLevels([{
       id: st.key + ':0', name: NAMES[(h * NAMES.length) | 0], role: 'harbourmaster', guard: false, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
       village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
       look: { skin: SKIN[(h * 7 * SKIN.length) % SKIN.length | 0], hair: HAIR[(h * 11 * HAIR.length) % HAIR.length | 0], shirt: SHIRT.harbourmaster, pants: 0x3a3040, style: STYLES[(h * 13 * STYLES.length) % STYLES.length | 0] },
-    }];
+    }]);
   }
-  const castle = st.kind === 'castle', might = castleMight(st, seed, from);
+  const castle = st.kind === 'castle', might = castleMight(st, seed, region ? null : from);
   const spots = castle ? garrisonPosts(st) : [...st.spots, ...MILITIA_POSTS];
   const watch = castle ? castleWallPosts(st) : [];
   const taken = new Set(); // names already given out here: no two neighbours share one
@@ -263,7 +271,7 @@ export function villagersOf(st, seed, from = null) {
       id: st.key + ':' + i, name, role, guard, sight: castle ? GUARD_SIGHT : MILITIA_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key,
       home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(i, STYLES, 324), ...RANK_LOOK[rank] },
-      ...(castle ? { castle: st.key } : {}), ...(rank ? armed(rank, might, jitter(i)) : {}),
+      ...(castle ? { castle: st.key } : {}), ...(rank ? armed(rank, might, jitter(i), region) : {}),
     };
   });
   // the archers, each on storey 2 at its post, looking out; their reloads start out of step
@@ -274,7 +282,7 @@ export function villagersOf(st, seed, from = null) {
       cool: ARCHER_RELOAD * ((k * 0.37) % 1), draw: 0, swing: 0, village: st.name, place: st.key, castle: st.key, home: { x: post.x, z: post.z },
       x: post.x, z: post.z, dir: Math.atan2(post.ox, post.oz), moving: false, wait: k % 5,
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
-      ...armed('soldier', might, jitter(i)),
+      ...armed('soldier', might, jitter(i), region),
     });
   });
   // last of all (so nobody else's id moves): the castle's guild master, or the village's Elder. They
@@ -299,7 +307,7 @@ export function villagersOf(st, seed, from = null) {
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
     });
   });
-  if (castle) return people;
+  if (castle) return assignCivilianLevels(people);
   // A village's people go about its work through the day (routines.js); and after everyone else (so
   // nobody's id moves) come the watch who walk its streets.
   if (!SITES.has(st)) SITES.set(st, villageSites(st));
@@ -314,7 +322,7 @@ export function villagersOf(st, seed, from = null) {
       id: st.key + ':' + i, name: nameFor(i, names), role: 'guard', guard: true, patrol: route, leg: 0, town, sight: MILITIA_SIGHT, cool: 0, swing: 0, village: st.name, place: st.key,
       home, x: home.x, z: home.z, dir: 0, moving: false, wait: k * 2,
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
-      ...armed('militia', might, jitter(i)),
+      ...armed('militia', might, jitter(i), region),
     });
   }
   keeper('guildmaster', VILLAGE_GUILD_MASTER); // at the desk of the village's guild hall
@@ -326,10 +334,10 @@ export function villagersOf(st, seed, from = null) {
       id: st.key + ':' + i, name: nameFor(i, names), role: 'guard', guard: true, gate: true, town, sight: MILITIA_SIGHT, cool: 0, swing: 0, village: st.name, place: st.key,
       home, x: home.x, z: home.z, dir: Math.atan2(end.x - st.x, end.z - st.z), moving: false, wait: k,
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
-      ...armed('militia', might, jitter(i)),
+      ...armed('militia', might, jitter(i), region),
     });
   });
-  return people;
+  return assignCivilianLevels(people);
 }
 
 export class Villagers {
@@ -1049,12 +1057,13 @@ export class Villagers {
       // every second or so: welcome the people of villages coming into range, forget those left behind
       this.scan = 1;
       const here = [...g.gen.settlementsNear(p.x, p.z, RANGE + 150), ...g.gen.portsNear(p.x, p.z, RANGE)]; // 3× villages, castles and ports alike
+      const peopleOf = (st) => villagersOf(st, g.seed, p.spawn, g.gen.regionAt(st.x, st.z));
       const keys = new Set(here.map((st) => st.key));
       for (const st of here) {
         if (this.known.has(st.key)) continue;
         this.known.add(st.key);
         const ids = new Set(this.list.map((v) => v.id)); // someone still out on a chase is already here
-        this.list.push(...villagersOf(st, g.seed, p.spawn).filter((v) => !this.down.has(v.id) && !ids.has(v.id)));
+        this.list.push(...peopleOf(st).filter((v) => !this.down.has(v.id) && !ids.has(v.id)));
       }
       // Hesper, while the player is within reach of her camp
       const camp = g.gen.camp, nearCamp = !!camp && Math.hypot(camp.x + 0.5 - p.x, camp.z + 0.5 - p.z) <= RANGE;
@@ -1062,7 +1071,11 @@ export class Villagers {
         keys.add('camp');
         if (!this.known.has('camp')) {
           this.known.add('camp');
-          if (!this.list.some((v) => v.id === HESPER_ID)) this.list.push(hesperOf(camp));
+          if (!this.list.some((v) => v.id === HESPER_ID)) {
+            const npc = hesperOf(camp);
+            npc.lv = g.gen.regionAt(npc.home.x, npc.home.z).min;
+            this.list.push(npc);
+          }
         }
       }
       // Starter citizens, Elder, Guildmaster & Watch of the City of Beginning (Hesper's Prologue destination)
@@ -1073,7 +1086,7 @@ export class Villagers {
         if (!this.known.has(BEGINNING_CITY_KEY)) {
           this.known.add(BEGINNING_CITY_KEY);
           const ids = new Set(this.list.map((v) => v.id));
-          for (const npc of beginningCityFolk(begin)) {
+          for (const npc of beginningCityFolk(begin, g.gen.regionAt(begin.x, begin.z))) {
             if (!ids.has(npc.id)) this.list.push(npc);
           }
         }
@@ -1122,7 +1135,7 @@ export class Villagers {
         if (g.day < day || g.isNight) continue;
         this.down.delete(id);
         const st = here.find((s) => id.startsWith(s.key + ':'));
-        const back = st && !this.list.some((v) => v.id === id) && villagersOf(st, g.seed, p.spawn).find((v) => v.id === id);
+        const back = st && !this.list.some((v) => v.id === id) && peopleOf(st).find((v) => v.id === id);
         if (back) this.list.push(back);
       }
       for (const key of [...this.known]) {

@@ -17,13 +17,13 @@
  * @module world/plan
  */
 import { OBJECTS } from '../features/objects.js';
-
-const STAIR_DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+import { TOP_LEVEL } from '../generation/worldstate.js';
+import { STAIR_DIRECTIONS as STAIR_DIRS } from './stair-layout.js';
 
 /** Wall/solid pieces that stack across both `2*s` and `2*s + 1` to form a 2-block-tall wall. */
 const DOUBLE_STACK = new Set([
   'wood_wall', 'spruce_wall', 'birch_wall', 'blossom_wall', 'acacia_wall', 'dark_oak_wall',
-  'stone_wall', 'cobblestone_wall', 'stone_brick_wall', 'deepslate_wall', 'sandstone_wall',
+  'stone_wall', 'cobblestone_wall', 'stone_brick_wall', 'cracked_brick_wall', 'deepslate_wall', 'sandstone_wall',
   'brick_wall', 'timber_wall', 'timber_wall_brace', 'log_wall', 'stucco_wall', 'coral_wall',
   'dark_oak_log', 'glass_block', 'verdigris_block', 'sod_block',
   'leaf_block', 'amber_leaf_block', 'blossom_leaf_block', 'pine_leaf_block',
@@ -151,7 +151,8 @@ export function expandPlanStoreys(plan) {
 
     for (const [s, lv] of entries) {
       const lo = s * 2;
-      const hi = lo + 1;
+      // A room at the build limit caps the tower on its last supported layer.
+      const hi = lo === TOP_LEVEL ? lo : lo + 1;
 
       if (lv.floor) out.level(x, z, lo).floor = lv.floor;
       if (lv.roof) out.level(x, z, hi).roof = lv.roof;
@@ -208,6 +209,20 @@ export function expandPlanStoreys(plan) {
     const [dx, dz] = STAIR_DIRS[rot];
     const f1x = x + dx, f1z = z + dz;
     const f2x = x + dx * 2, f2z = z + dz * 2;
+
+    if (obj.flightExit !== undefined) {
+      const { flightExit, ...stair } = obj;
+      const [ex, ez] = STAIR_DIRS[flightExit];
+      const sx = f1x + ex, sz = f1z + ez;
+      for (const [tx, tz] of [[x, z], [f1x, f1z], [sx, sz]]) {
+        const top = out.level(tx, tz, lo + 2);
+        if (!top.obj) top.floor = null;
+      }
+      out.level(x, z, lo).obj = stair;
+      out.level(f1x, f1z, hi).floor = stairFloorMat(stair.t);
+      out.level(sx, sz, hi).obj = { ...stair, rotation: flightExit };
+      continue;
+    }
 
     // Case 1: straight 2-tile flight (lo at (x,z) -> hi at (x+dx,z+dz) -> flat floor landing at (x+2dx,z+2dz,lo+2)).
     if (isClear(x, z, lo) && isClear(f1x, f1z, hi) && isWalkableLanding(f2x, f2z, lo + 2)) {

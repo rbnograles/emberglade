@@ -4,7 +4,7 @@
 // laid out round a plot's centre (px, pz) facing its street, in a frame where u runs across the front
 // and v runs toward the street (+v is the street side).
 import { hash2 } from '../../core/noise.js';
-import { timberHouse, roofOver, roundTower } from './structures.js';
+import { timberHouse, roofOver, roundTower } from './building-kit.js';
 import { turnedRoof, roofItem, roofTurn } from './castle-roofs.js';
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
@@ -101,12 +101,11 @@ const BUILD = {
   // The grain silo: tall and narrow, a stone base, a braced timber top storey, and a hoist beam out
   // of the front gable with a lantern on its chain.
   towerHouse(plan, f, style) {
-    timberHouse(plan, { ...f.rect(-2, 2, -2, 2), front: f.front, storeys: 4, style: { ...style, base: 'stone_wall', upper: 'timber_wall' }, gableFront: true, furnish: false });
+    timberHouse(plan, { ...f.rect(-2, 2, -2, 2), front: f.front, storeys: 4, style: { ...style, base: 'stone_wall', upper: 'timber_wall' }, gableFront: true, interior: 'storage' });
     for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) {
       const c = f.cell(u, v, 3);
       if (c.obj?.t === 'timber_wall') c.obj = placed('timber_wall_brace');
     }
-    for (const [u, v, l, t] of [[0, -1, 0, 'chest'], [1, -1, 0, 'chest'], [1, 1, 0, 'cabinet'], [1, 0, 1, 'bed'], [1, 1, 1, 'lamp'], [0, 1, 2, 'chest'], [-1, 1, 3, 'chest']]) f.cell(u, v, l).obj = placed(t);
     f.cell(0, 3, 3).obj = placed('hoist_beam', { rotation: facing(...f.out) });
   },
 

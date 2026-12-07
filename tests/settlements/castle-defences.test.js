@@ -58,15 +58,13 @@ describe('the raised outer wall', () => {
     g.world.setAt(tx, tz - 3, 0, { ...g.world.getAt(tx, tz - 3, 0), open: true });
     Object.assign(p, { x: tx + 0.5, z: tz + 0.5, y: g.ground(tx + 0.5, tz + 0.5), vy: 0 });
     at(0, 1);
-    at(1, 1);
-    at(1, -2); // climbs the 2-tile 1x1x1 flight (1,0)->(1,-1) onto landing (1,-2) at layer 2
-    expect(g.playerLevel).toBe(2);
-    for (let l = 1; l < 6; l++) {
+    at(-1, 1);
+    for (let l = 0; l < 6; l++) {
       const s = l % 2 ? -1 : 1;
-      at(0, -2);
-      at(0, 1);
-      at(s, 1);
-      at(s, -2);
+      at(-s, -s);
+      expect(g.playerLevel).toBe(l * 2 + 1);
+      at(s, -s);
+      expect(g.playerLevel).toBe(l * 2 + 2);
     }
     expect(g.playerLevel).toBe(12);
     expect(p.y).toBeCloseTo(g.ground(p.x, p.z) + 12 * STOREY);

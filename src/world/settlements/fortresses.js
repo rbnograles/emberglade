@@ -19,8 +19,9 @@
  */
 import { hash2 } from '../../core/noise.js';
 import { tierSpots } from '../geography/region-map.js';
-import { Plan, expandPlanStoreys } from './plan.js';
-import { roundTower, roofOver } from './structures.js';
+import { StructureGenerator } from './structure-generator.js';
+import { InteriorDesigner } from './interior-designer.js';
+import { roundTower, roofOver } from './building-kit.js';
 import { spireId } from './castle-roofs.js';
 import {
   pickSettlementShape,
@@ -172,9 +173,10 @@ function warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat) {
       }
     }
   }
-  roofOver(plan, x0, x1, z0, z1, 2, roofMat, x1 - x0 >= z1 - z0 ? 'x' : 'z');
+  roofOver(plan, x0 - 1, x1 + 1, z0 - 1, z1 + 1, 1, roofMat, x1 - x0 >= z1 - z0 ? 'x' : 'z');
   plan.put(mx, mz, 0, placed('chest'), 'stone_floor');
   plan.put(mx - 1, mz, 0, placed('lantern'), 'stone_floor');
+  InteriorDesigner.hall(plan, { x0, x1, z0, z1, front: doorSide, fixed: true }, 'storage');
 }
 
 /**
@@ -200,115 +202,121 @@ function warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat) {
  * @returns {Map<string, Object>} Cell blueprint keyed by `"dx,dz"`.
  */
 export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) {
-  const def = fortressTierDef(tier);
-  const R = def.radius;
-  const W = R - 1;
-  const wallH = tier >= 5 ? 4 : tier >= 3 ? 3 : 2;
-  const wallMat = tier >= 4 ? 'brick_wall' : 'stone_wall';
-  const floorMat = tier >= 4 ? 'brick_floor' : 'stone_floor';
-  const roofMat = tier >= 4 ? 'clay' : 'castle';
-  const plan = new Plan();
+  return FortressGenerator.generate(key, tier, shapeSpec).cells;
+}
 
-  const southAxis = shapeAxisRadius(shapeSpec.shape, W, 0, 1, shapeSpec);
-  const northAxis = shapeAxisRadius(shapeSpec.shape, W, 0, -1, shapeSpec);
-  const eastAxis = shapeAxisRadius(shapeSpec.shape, W, 1, 0, shapeSpec);
-  const westAxis = shapeAxisRadius(shapeSpec.shape, W, -1, 0, shapeSpec);
+export class FortressGenerator extends StructureGenerator {
+  static storeyHeight = 2;
 
-  // 1. Paved central war plaza + cardinal cross-boulevards inside the shaped footprint
-  for (let dz = -10; dz <= 10; dz++) {
-    for (let dx = -10; dx <= 10; dx++) {
-      if (Math.hypot(dx, dz) <= 10.5) plan.floor(dx, dz, (Math.abs(dx) + Math.abs(dz)) % 3 === 0 ? floorMat : 'stone_floor');
+  static layout(plan, key, tier, shapeSpec = { shape: 'box' }) {
+    const def = fortressTierDef(tier);
+    const R = def.radius;
+    const W = R - 1;
+    const wallH = tier >= 5 ? 4 : tier >= 3 ? 3 : 2;
+    const wallMat = tier >= 4 ? 'brick_wall' : 'stone_wall';
+    const floorMat = tier >= 4 ? 'brick_floor' : 'stone_floor';
+    const roofMat = tier >= 4 ? 'clay' : 'castle';
+
+
+    const southAxis = shapeAxisRadius(shapeSpec.shape, W, 0, 1, shapeSpec);
+    const northAxis = shapeAxisRadius(shapeSpec.shape, W, 0, -1, shapeSpec);
+    const eastAxis = shapeAxisRadius(shapeSpec.shape, W, 1, 0, shapeSpec);
+    const westAxis = shapeAxisRadius(shapeSpec.shape, W, -1, 0, shapeSpec);
+
+    // 1. Paved central war plaza + cardinal cross-boulevards inside the shaped footprint
+    for (let dz = -10; dz <= 10; dz++) {
+      for (let dx = -10; dx <= 10; dx++) {
+        if (Math.hypot(dx, dz) <= 10.5) plan.floor(dx, dz, (Math.abs(dx) + Math.abs(dz)) % 3 === 0 ? floorMat : 'stone_floor');
+      }
     }
-  }
-  for (let z = -northAxis - 1; z <= southAxis + 1; z++) for (let x = -2; x <= 2; x++) plan.floor(x, z, 'stone_floor');
-  for (let x = -westAxis; x <= eastAxis; x++) for (let z = -1; z <= 1; z++) plan.floor(x, z, 'stone_floor');
+    for (let z = -northAxis - 1; z <= southAxis + 1; z++) for (let x = -2; x <= 2; x++) plan.floor(x, z, 'stone_floor');
+    for (let x = -westAxis; x <= eastAxis; x++) for (let z = -1; z <= 1; z++) plan.floor(x, z, 'stone_floor');
 
-  // 2. Shaped outer curtain wall with battlements, arrow loops, parapet walk, and open `great_arch` gates
-  const hasNorthGate = tier >= 3;
-  const { wall, walk } = shapePerimeter(shapeSpec.shape, W, shapeSpec);
-  for (const { dx, dz, rot } of wall) {
-    const isSouthGate = dz > 0 && Math.abs(dz - southAxis) <= 2 && Math.abs(dx) <= 1;
-    const isNorthGate = hasNorthGate && dz < 0 && Math.abs(dz + northAxis) <= 2 && Math.abs(dx) <= 1;
-    if (isSouthGate || isNorthGate) {
-      const archId = dx < 0 ? 'great_arch_l' : dx > 0 ? 'great_arch_r' : 'great_arch';
-      plan.put(dx, dz, 0, placed(archId), 'stone_floor');
+    // 2. Shaped outer curtain wall with battlements, arrow loops, parapet walk, and open `great_arch` gates
+    const hasNorthGate = tier >= 3;
+    const { wall, walk } = shapePerimeter(shapeSpec.shape, W, shapeSpec);
+    for (const { dx, dz, rot } of wall) {
+      const isSouthGate = dz > 0 && Math.abs(dz - southAxis) <= 2 && Math.abs(dx) <= 1;
+      const isNorthGate = hasNorthGate && dz < 0 && Math.abs(dz + northAxis) <= 2 && Math.abs(dx) <= 1;
+      if (isSouthGate || isNorthGate) {
+        const archId = dx < 0 ? 'great_arch_l' : dx > 0 ? 'great_arch_r' : 'great_arch';
+        plan.put(dx, dz, 0, placed(archId), 'stone_floor');
+        plan.put(dx, dz, wallH, placed('battlement'));
+        continue;
+      }
+      for (let l = 0; l < wallH; l++) {
+        const isLoop = l === wallH - 1 && (Math.abs(dx + dz) % 4 === 0);
+        plan.put(dx, dz, l, isLoop ? placed('slit_window', { rotation: rot }) : placed(l === 0 && tier >= 3 ? 'brick_wall' : wallMat), l ? null : 'stone_floor');
+      }
       plan.put(dx, dz, wallH, placed('battlement'));
-      continue;
     }
-    for (let l = 0; l < wallH; l++) {
-      const isLoop = l === wallH - 1 && (Math.abs(dx + dz) % 4 === 0);
-      plan.put(dx, dz, l, isLoop ? placed('slit_window', { rotation: rot }) : placed(l === 0 && tier >= 3 ? 'brick_wall' : wallMat), l ? null : 'stone_floor');
+    for (const { dx, dz } of walk) {
+      plan.floor(dx, dz, 'stone_floor');
+      plan.level(dx, dz, wallH).floor = 'stone_floor';
     }
-    plan.put(dx, dz, wallH, placed('battlement'));
-  }
-  for (const { dx, dz } of walk) {
-    plan.floor(dx, dz, 'stone_floor');
-    plan.level(dx, dz, wallH).floor = 'stone_floor';
-  }
-  // 3. Shaped bastion watchtowers at every corner/star-point/octagon vertex (clear of south/north gate arches)
-  const bastions = shapeBastions(shapeSpec.shape, W - 1, { ...shapeSpec, inset: 1, count: 6 })
-    .filter(([tx, tz]) => !(Math.abs(tx) <= 4 && (Math.abs(tz - southAxis) <= 4 || (hasNorthGate && Math.abs(tz + northAxis) <= 4))));
-  const towerH = tier >= 5 ? 7 : tier >= 3 ? 5 : 4;
-  const spire = spireId(tier >= 5 ? '_red' : '', 2);
-  for (const [tx, tz] of bastions) {
-    const inwardX = tx - Math.sign(tx) * 2;
-    const inwardZ = tz - Math.sign(tz) * 2;
-    const door = Math.abs(tx) >= Math.abs(tz) ? [inwardX, tz, 0, true] : [tx, inwardZ, 0, true];
-    roundTower(plan, tx, tz, 2, towerH, {
-      wall: wallMat,
-      spire: tier >= 4 ? spire : 'castle_peak_0',
-      square: tier < 4 && shapeSpec.shape === 'box',
-      roof: roofMat,
-      doors: [door],
-    });
-  }
-  // Guarantee explicit South center great_arch gatehouse after towers so no shape vertex can overwrite it
-  plan.put(0, southAxis, 0, placed('great_arch'), 'stone_floor');
-  plan.put(-1, southAxis, 0, placed('great_arch_l'), 'stone_floor');
-  plan.put(1, southAxis, 0, placed('great_arch_r'), 'stone_floor');
+    // 3. Shaped bastion watchtowers at every corner/star-point/octagon vertex (clear of south/north gate arches)
+    const bastions = shapeBastions(shapeSpec.shape, W - 1, { ...shapeSpec, inset: 1, count: 6 })
+      .filter(([tx, tz]) => !(Math.abs(tx) <= 4 && (Math.abs(tz - southAxis) <= 4 || (hasNorthGate && Math.abs(tz + northAxis) <= 4))));
+    const towerH = tier >= 5 ? 7 : tier >= 3 ? 5 : 4;
+    const spire = spireId(tier >= 5 ? '_red' : '', 2);
+    for (const [tx, tz] of bastions) {
+      const inwardX = tx - Math.sign(tx) * 2;
+      const inwardZ = tz - Math.sign(tz) * 2;
+      const door = Math.abs(tx) >= Math.abs(tz) ? [inwardX, tz, 0, true] : [tx, inwardZ, 0, true];
+      roundTower(plan, tx, tz, 2, towerH, {
+        wall: wallMat,
+        spire: tier >= 4 ? spire : 'castle_peak_0',
+        square: tier < 4 && shapeSpec.shape === 'box',
+        roof: roofMat,
+        doors: [door],
+      });
+    }
+    // Guarantee explicit South center great_arch gatehouse after towers so no shape vertex can overwrite it
+    plan.put(0, southAxis, 0, placed('great_arch'), 'stone_floor');
+    plan.put(-1, southAxis, 0, placed('great_arch_l'), 'stone_floor');
+    plan.put(1, southAxis, 0, placed('great_arch_r'), 'stone_floor');
 
-  // 4. Flanking Garrison Barracks & Armory Halls inside the 3× courtyard
-  const sideOffset = Math.min(11, Math.floor(Math.min(eastAxis, westAxis) * 0.55));
-  if (sideOffset >= 8) {
-    const wingPlots = [
-      [-sideOffset - 3, -sideOffset + 3, -8, -2, 'e'],
-      [sideOffset - 3, sideOffset + 3, -8, -2, 'w'],
-      [-sideOffset - 3, -sideOffset + 3, 4, 10, 'e'],
-      [sideOffset - 3, sideOffset + 3, 4, 10, 'w'],
-    ];
-    for (const [x0, x1, z0, z1, doorSide] of wingPlots) {
-      if (
-        insideShape(shapeSpec.shape, x0, z0, W - 4, shapeSpec)
-        && insideShape(shapeSpec.shape, x1, z0, W - 4, shapeSpec)
-        && insideShape(shapeSpec.shape, x0, z1, W - 4, shapeSpec)
-        && insideShape(shapeSpec.shape, x1, z1, W - 4, shapeSpec)
-      ) {
-        warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat);
+    // 4. Flanking Garrison Barracks & Armory Halls inside the 3× courtyard
+    const sideOffset = Math.min(11, Math.floor(Math.min(eastAxis, westAxis) * 0.55));
+    if (sideOffset >= 8) {
+      const wingPlots = [
+        [-sideOffset - 3, -sideOffset + 3, -8, -2, 'e'],
+        [sideOffset - 3, sideOffset + 3, -8, -2, 'w'],
+        [-sideOffset - 3, -sideOffset + 3, 4, 10, 'e'],
+        [sideOffset - 3, sideOffset + 3, 4, 10, 'w'],
+      ];
+      for (const [x0, x1, z0, z1, doorSide] of wingPlots) {
+        if (
+          insideShape(shapeSpec.shape, x0, z0, W - 4, shapeSpec)
+          && insideShape(shapeSpec.shape, x1, z0, W - 4, shapeSpec)
+          && insideShape(shapeSpec.shape, x0, z1, W - 4, shapeSpec)
+          && insideShape(shapeSpec.shape, x1, z1, W - 4, shapeSpec)
+        ) {
+          warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat);
+        }
       }
     }
-  }
 
-  // 5. Central Grand War Pavilion (War Banner + Treasure Hoard)
-  for (let dz = -5; dz <= -1; dz++) {
-    for (let dx = -3; dx <= 3; dx++) {
-      plan.floor(dx, dz, floorMat);
-      plan.level(dx, dz, 0).roof = tier >= 4 ? 'tile_roof' : 'slate_roof';
-      if (Math.abs(dx) === 3 && (dz === -5 || dz === -1)) {
-        plan.at(dx, dz).obj = placed('arch_pilaster');
+    // 5. Central Grand War Pavilion (War Banner + Treasure Hoard)
+    for (let dz = -5; dz <= -1; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        plan.floor(dx, dz, floorMat);
+        plan.level(dx, dz, 0).roof = tier >= 4 ? 'tile_roof' : 'slate_roof';
+        if (Math.abs(dx) === 3 && (dz === -5 || dz === -1)) {
+          plan.at(dx, dz).obj = placed('arch_pilaster');
+        }
       }
     }
-  }
-  plan.at(0, FORTRESS_BANNER_Z).obj = placed('fortress_banner', { fortressKey: key, tier });
-  plan.at(0, -4).obj = placed(tier >= 4 ? 'royal_hoard' : 'treasure_chest', { tier: Math.min(4, tier) });
+    plan.at(0, FORTRESS_BANNER_Z).obj = placed('fortress_banner', { fortressKey: key, tier });
+    plan.at(0, -4).obj = placed(tier >= 4 ? 'royal_hoard' : 'treasure_chest', { tier: Math.min(4, tier) });
 
-  // 6. Courtyard war braziers & avenue lanterns
-  for (const [lx, lz] of [[-2, southAxis - 2], [2, southAxis - 2], [-3, 2], [3, 2], [-3, 7], [3, 7]]) {
-    if (insideShape(shapeSpec.shape, lx, lz, W - 1, shapeSpec)) plan.at(lx, lz).obj = placed('lantern');
+    // 6. Courtyard war braziers & avenue lanterns
+    for (const [lx, lz] of [[-2, southAxis - 2], [2, southAxis - 2], [-3, 2], [3, 2], [-3, 7], [3, 7]]) {
+      if (insideShape(shapeSpec.shape, lx, lz, W - 1, shapeSpec)) plan.at(lx, lz).obj = placed('lantern');
+    }
+    plan.at(-4, -2).obj = placed('campfire');
+    plan.at(4, -2).obj = placed('campfire');
   }
-  plan.at(-4, -2).obj = placed('campfire');
-  plan.at(4, -2).obj = placed('campfire');
-
-  return expandPlanStoreys(plan).cells;
 }
 
 const FORTRESS_BANNER_Z = -2;

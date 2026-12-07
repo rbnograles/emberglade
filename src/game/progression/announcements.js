@@ -783,14 +783,15 @@ export class ZoneTracker {
     if (!zone) {
       const st = g.gen.settlementAt(tx, tz);
       if (st?.kind === 'castle' && withinWalls(st, tx, tz)) {
-        const might = castleMight(st, g.seed ?? 1, g.player?.spawn ?? null);
+        const band = g.gen.regionAt?.(st.x, st.z);
+        const might = castleMight(st, g.seed ?? 1, band ? null : g.player?.spawn ?? null);
         zone = {
           kind: 'fortress',
           key: `fortress:${st.key}`,
           lawKey: st.key,
           name: st.name,
-          minLv: rankLevel('soldier', might, 0),
-          maxLv: rankLevel('king', might, 1),
+          minLv: rankLevel('soldier', might, 0, band),
+          maxLv: rankLevel('king', might, 1, band),
         };
       } else if (st?.kind === 'village') {
         zone = {

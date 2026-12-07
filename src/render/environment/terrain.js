@@ -11,6 +11,7 @@ const linearPair = (pair) => pair.map(rgb);
 const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, linearPair(b.ground)]));
 const SHORE_GROUND = linearPair(SHORE.ground);
 const WATER = linearPair(WATER_COLORS);
+const BLOSSOM_WATER = linearPair([0x75c9c7, 0x183b75]);
 const SIDE_TINT = rgb(0x9a7a5a);
 const SEABED = [rgb(SEABED_COLORS.shallow), rgb(SEABED_COLORS.deep)];
 // the bands of the sea (see biomes.js) in linear colour
@@ -144,7 +145,9 @@ export function buildTerrain(gen, cx, cz) {
           ? BED_BANDS[band].map((v) => v * shade)
           : [0, 1, 2].map((i) => (SEABED[0][i] + (SEABED[1][i] - SEABED[0][i]) * depth) * shade);
         // the boiling sea of the volcanic region is a murky orange-red
-        const w = t.boiling
+        const w = t.settlementLayout === 'blossom_lake'
+          ? BLOSSOM_WATER[0].map((v, i) => v + (BLOSSOM_WATER[1][i] - v) * Math.min(1, dep / 4))
+          : t.boiling
           ? [0, 1, 2].map((i) => BOIL[0][i] + (BOIL[1][i] - BOIL[0][i]) * k)
           : banded
             ? WATER_BANDS[band].map((v) => v * (0.97 + 0.06 * k))

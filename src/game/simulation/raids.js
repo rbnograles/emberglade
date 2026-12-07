@@ -1,8 +1,7 @@
 import { hash2 } from '../../core/noise.js';
 import { LORE } from '../creatures/mythics.js';
 import { roomNear } from '../creatures/territories.js';
-import { kindLevel, scaleEnemyToLevel, wildSpawnLevel } from '../combat/fear.js';
-import { regionOf } from '../../world/geography/regions.js';
+import { kindLevel, regionCreatureLevel, scaleEnemyToLevel, wildSpawnLevel } from '../combat/fear.js';
 
 /**
  * Maximum number of unprevented raid breaks allowed before the world crumbles.
@@ -388,14 +387,13 @@ export class Raids {
    */
   spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter'], minLvOverride = null, maxLvOverride = null, storyRaidId = null) {
     const g = this.game;
-    const targetTile = g.gen.tile(Math.floor(tx), Math.floor(tz));
-    const targetReg = regionOf(targetTile.water && targetTile.salt ? 'ocean' : targetTile.biome);
-    const pickLv = (kind, reg, i) => {
+    const targetReg = g.gen.regionAt(tx, tz);
+    const pickLv = (kind, i) => {
       if (Number.isFinite(minLvOverride) && Number.isFinite(maxLvOverride)) {
         return Math.max(1, Math.min(maxLvOverride, minLvOverride + (i % Math.max(1, maxLvOverride - minLvOverride + 1))));
       }
-      const minLv = Math.max(reg.min, targetReg.min);
-      return Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+      const level = Math.max(targetReg.min, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+      return regionCreatureLevel(kind, targetReg, level);
     };
     const camp = g.gen?.camp;
     const clearOfCamp = (x, z) => !camp || Math.hypot(x - (camp.x + 0.5), z - (camp.z + 0.5)) >= 14;
@@ -413,9 +411,7 @@ export class Raids {
         if (!e) continue;
         e.raid = true;
         if (storyRaidId) e.storyRaidId = storyRaidId;
-        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
-        const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
-        scaleEnemyToLevel(e, pickLv(kind, reg, i));
+        scaleEnemyToLevel(e, pickLv(kind, i));
         placed = true;
         spawned++;
         break;
@@ -429,9 +425,7 @@ export class Raids {
         if (!e) continue;
         e.raid = true;
         if (storyRaidId) e.storyRaidId = storyRaidId;
-        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
-        const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
-        scaleEnemyToLevel(e, pickLv(kind, reg, i));
+        scaleEnemyToLevel(e, pickLv(kind, i));
         spawned++;
       }
     }
