@@ -69,14 +69,15 @@ canvas#game { touch-action: none; }
 #topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .daybar { display: flex; align-items: center; gap: 6px; }
 #day { padding: 6px 12px; font-weight: 800; letter-spacing: 0.5px; white-space: nowrap; }
-#btn-view, #btn-full, #btn-pause, .dev-link { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font: inherit; font-size: 16px; color: var(--cream); background: var(--plate); border: 2px solid rgba(255, 246, 227, 0.22); border-radius: 10px; cursor: var(--cursor-pointer); }
-#btn-view:hover, #btn-full:hover, #btn-pause:hover, .dev-link:hover { border-color: var(--accent); }
+#btn-leaderboard, #btn-view, #btn-full, #btn-pause, .dev-link { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font: inherit; font-size: 16px; color: var(--cream); background: var(--plate); border: 2px solid rgba(255, 246, 227, 0.22); border-radius: 10px; cursor: var(--cursor-pointer); }
+#btn-leaderboard { color: var(--accent); }
+#btn-leaderboard:hover, #btn-view:hover, #btn-full:hover, #btn-pause:hover, .dev-link:hover { border-color: var(--accent); }
 /* dev server only (main.js): the dashed edge marks them as tools, not part of the game */
 .dev-link { box-sizing: border-box; border-style: dashed; text-decoration: none; }
 .dev-link svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .dev-link svg.solid { fill: currentColor; stroke: none; }
-#btn-view.active { color: var(--accent); border-color: var(--accent); background: rgba(30, 24, 21, 0.96); }
-#btn-view svg, #btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+#btn-leaderboard.active, #btn-view.active { color: var(--accent); border-color: var(--accent); background: rgba(30, 24, 21, 0.96); }
+#btn-leaderboard svg, #btn-view svg, #btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 :fullscreen #btn-full svg { transform: rotate(180deg); }
 #status { padding: 5px 12px; font-size: 13px; }
 #status.cold, #status.swim, #status.dive { color: #a9d4ff; }
@@ -457,8 +458,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #topright { top: 6px; right: var(--safe-r); gap: calc(4 * var(--u)); }
   .daybar { gap: calc(4 * var(--u)); }
   #day { padding: calc(5 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); }
-  #btn-view, #btn-full, #btn-pause, .dev-link { width: calc(32 * var(--u)); height: calc(32 * var(--u)); font-size: calc(16 * var(--u)); }
-  #btn-view svg, #btn-full svg, .dev-link svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+  #btn-leaderboard, #btn-view, #btn-full, #btn-pause, .dev-link { width: calc(32 * var(--u)); height: calc(32 * var(--u)); font-size: calc(16 * var(--u)); }
+  #btn-leaderboard svg, #btn-view svg, #btn-full svg, .dev-link svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
   /* notices (status, toasts, thirst) stack just above the hotbar on a faint plate, out of the way of the top HUD */
   #bottom > :is(#toasts, #status) { position: static; transform: none; }
   #status { max-width: 100%; padding: calc(2 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(20, 16, 14, 0.32); }
