@@ -4,14 +4,10 @@ Read [ASD-STE100](.agents/skills/asd-ste100/SKILL.md) before you respond to an E
 
 If a project skill and a user-installed skill have the same name, use the copy in `.agents/skills/` for this project.
 
-## Obsidian vault and graph context
+## Vault context and Graph View
 
-Always use the Emberglade Obsidian vault (`D:\Code\Obsidian\Ryan's Personal Collections\Emberglade`) and its graphs when you check the current state of the game before planning changes or edits.
+For each Emberglade prompt, check if the task needs more project context. Use the [Emberglade vault skill](.agents/skills/emberglade-vault/SKILL.md) when the task needs that context. Use the skill when you check the current state before planning changes. Start with `00 - Start Here.md`. Read `Maps/Vault Sync Report.md` to check the vault revision. Follow links to the relevant system, repository, and hand-written notes.
 
-1. Read `00 - Start Here.md` and `Maps/Vault Sync Report.md` first to confirm the vault commit and drift.
-2. Inspect the Obsidian graph views and maps to trace dependencies and impact:
-   - `Emberglade Brain.canvas` for the system ring, top files, and cross-system import links.
-   - `Maps/Systems Map.md`, `Maps/Hotspots.md`, and `Maps/Repo Map.md` for architecture shape and high-coupling files.
-   - `Systems/<name>.md` and `Repo/<path>.md` for the area you plan to change.
-3. Read the matching hand-written context notes (`01 - Current Product Spec.md` through `05 - Working Knowledge.md`) for active rules, known issues, and gotchas.
-4. After you finish changes, run the [emberglade-vault](.agents/skills/emberglade-vault/SKILL.md) skill to sync the generated notes, graphs, and stale hand-written notes.
+Use Obsidian Graph View when you need to see how notes or systems connect. Use the local graph for one note or system. Use the full Graph View for relationships across systems. If you cannot open Obsidian, follow the note links in the vault and say so if the missing view affects your answer.
+
+Check claims about current game behavior against the repository. Read the vault for context without running a sync. Follow the vault skill's sync procedure after changes that affect the vault.
