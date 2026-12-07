@@ -21,11 +21,13 @@ const SPREAD = { up: 0.18, sweep: 0.06, tip: 0.12, tipSweep: 0.04 }; // held out
  * @param {number} size - Its drawn size (ENEMY_KINDS[kind].size).
  * @param {number} dt - Seconds since the last frame.
  * @param {number} strike - 0..1, how far through a strike it is.
+ * @param {boolean} flare - Hold the wings open for a boss skill.
+ * @param {boolean} bound - Beat the wings faster during a charge.
  * @returns {{ up: number, sweep: number, tip: number, tipSweep: number, gust: number }} Angles in
  *   radians (up: the arm raised; tip: the hand raised from the arm) and the strength of a gust thrown
  *   this frame (0 for none).
  */
-export function flapWings(v, e, size, dt, strike) {
+export function flapWings(v, e, size, dt, strike, flare = false, bound = false) {
   if (v.flapT === undefined) {
     v.flapT = Math.random() * 6;
     v.open = e.flying ? 1 : 0;
@@ -38,22 +40,22 @@ export function flapWings(v, e, size, dt, strike) {
     v.stretchWait = 7 + Math.random() * 6;
   }
   v.stretch = Math.max(0, v.stretch - dt);
-  const want = e.flying || v.stretch > 0 || strike > 0.05 ? 1 : 0;
+  const want = flare || bound || e.flying || v.stretch > 0 || strike > 0.05 ? 1 : 0;
   v.open += (want - v.open) * Math.min(1, dt * (want ? 3 : 1.6));
   const rate = Math.max(2.6, 6.5 / Math.sqrt(Math.max(1, size / 2))); // a big dragon beats slowly
-  v.flapT += dt * rate * (e.flying ? 1 : 1.25);
+  v.flapT += dt * rate * (bound ? 2.5 : e.flying ? 1 : 1.25);
   const beat = Math.sin(v.flapT), lag = Math.sin(v.flapT - 0.9), k = v.open;
-  const swing = 0.85 * k, flare = strike * 0.35;
+  const swing = flare ? 0 : 0.85 * k, strikeLift = flare ? -strike * 0.75 : strike * 0.35;
   const out = {
-    up: FOLDED.up + (SPREAD.up - FOLDED.up) * k + beat * swing + flare,
+    up: FOLDED.up + (SPREAD.up - FOLDED.up) * k + beat * swing + strikeLift,
     sweep: FOLDED.sweep + (SPREAD.sweep - FOLDED.sweep) * k,
-    tip: FOLDED.tip + (SPREAD.tip - FOLDED.tip) * k + lag * 0.55 * k,
+    tip: FOLDED.tip + (SPREAD.tip - FOLDED.tip) * k + (flare ? strikeLift * 0.35 : lag * 0.55 * k),
     tipSweep: FOLDED.tipSweep + (SPREAD.tipSweep - FOLDED.tipSweep) * k,
     gust: 0,
   };
   // the bottom of a downstroke
   const low = beat < -0.95;
-  if (low && !v.low && k > 0.6) out.gust = k;
+  if (!flare && low && !v.low && k > 0.6) out.gust = k;
   v.low = low;
   return out;
 }

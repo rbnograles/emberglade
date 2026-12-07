@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { Game, ENEMY_KINDS, ENGAGED } from '../../src/game/simulation/game.js';
+import { Game, ENEMY_KINDS, ENGAGED, hitBodyOf } from '../../src/game/simulation/game.js';
 import { ITEMS } from '../../src/game/equipment/items.js';
-import { HIT_CEILING, GATES, RALLY_TIME, RALLY_TAKES, SLAM_EVERY, SLAM_WINDUP, ROAR_WINDUP, BURN_CEILING, guardBlow, gatesPassed, ceilingOf } from '../../src/game/combat/bossfight.js';
+import { HIT_CEILING, GATES, RALLY_TIME, RALLY_TAKES, SLAM_EVERY, SLAM_WINDUP, ROAR_WINDUP, BURN_CEILING, guardBlow, gatesPassed, ceilingOf, bossSkillsOf, CHARGE_STEP_TIME } from '../../src/game/combat/bossfight.js';
 import { greatToughness, MYTHICS, DENIZENS, WANDERERS, levelOf } from '../../src/game/creatures/mythics.js';
 
 const newGame = (level = 100) => {
@@ -179,6 +179,24 @@ describe('slams and roars', () => {
     e.slamIn = 0.01;
     run(g, 0.1);
     expect(e.slamIn).toBeLessThan(SLAM_EVERY * 0.85);
+  });
+
+  it('moves the Cockatrice once per Blight Surge impact', () => {
+    const { g, p, e } = fight('cockatrice');
+    g.gen.tile = () => ({ h: 1, bed: 1 });
+    g.world.get = () => null;
+    g.campWardAt = () => false;
+    g.ground = () => 1;
+    e.y = 1;
+    const start = e.x, spec = ENEMY_KINDS.cockatrice;
+    const charge = bossSkillsOf('cockatrice', spec).find((skill) => skill.id === 'charge');
+    g.castBossSkill(e, spec, { ...p, x: start + 20, y: 1 }, null, charge);
+    g.updateQuakes(charge.windup - 0.01);
+    expect(e.x).toBe(start);
+    for (let i = 1; i <= 4; i++) {
+      g.updateQuakes(i === 1 ? 0.02 : CHARGE_STEP_TIME);
+      expect(e.x).toBeCloseTo(start + hitBodyOf('cockatrice').r * 0.5 + i * 2.6);
+    }
   });
 });
 

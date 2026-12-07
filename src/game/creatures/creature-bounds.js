@@ -51,7 +51,7 @@ export const CREATURE_VISUAL_BOUNDS = Object.freeze({
   cinderhound: [2.15, 2.34],
   cinderwyrm: [16.84, 11.2],
   cloverstag: [1.63, 3.24],
-  cockatrice: [3.83, 5.67],
+  cockatrice: [3.98, 5.74],
   cragbat: [1.43, 1.68],
   cyclops: [9.81, 19.38],
   dawnhart: [3.19, 6.73],

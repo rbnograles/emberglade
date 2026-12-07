@@ -179,12 +179,13 @@ const heights = (rig) => {
  */
 export const buildRigs = (rigs, specs = {}) => Object.fromEntries(Object.entries(rigs).map(([id, rig]) => {
   const range = heights(rig), surface = rig.keepSurface ? undefined : creatureSurface(specs[id]);
-  const fine = (v) => v.refine(...range).build(rig.size / 2, { center: false, jitter: 0.03, surface });
+  const mesh = (v, refine = true) => (refine ? v.refine(...range) : v)
+    .build(refine ? rig.size / 2 : rig.size, { center: false, jitter: 0.03, surface });
   return [id, {
     gait: rig.gait,
     glow: rig.glow ?? 0,
-    body: fine(rig.body),
-    parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: fine(p.v), pivot: p.pivot.map((n) => n * rig.size), ...(p.parent !== undefined ? { parent: p.parent } : {}) })), // parent: the index of the part it is carried on
+    body: mesh(rig.body),
+    parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: mesh(p.v, p.refine), pivot: p.pivot.map((n) => n * rig.size), ...(p.parent !== undefined ? { parent: p.parent } : {}) })), // parent: the index of the part it is carried on
   }];
 }));
 

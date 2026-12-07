@@ -3,7 +3,7 @@ import { Enemies, PlayerModel } from '../../render/characters/characters.js';
 import { DEFAULT_LOOK } from '../../game/equipment/looks.js';
 import { ENEMY_KINDS } from '../../game/simulation/game.js';
 import { LORE, TIERS, TIER_NAMES, TWELVE, SHOT_SPEED, THROW_SHOTS, VOLLEYS, isGreat, levelOf, tierName, canFlyKind } from '../../game/creatures/mythics.js';
-import { bossSkillsOf, HIT_CEILING, GATES, roarOf } from '../../game/combat/bossfight.js';
+import { bossSkillsOf, HIT_CEILING, GATES, roarOf, CHARGE_STEP_TIME } from '../../game/combat/bossfight.js';
 import { LOOT, ENHANCEMENTS } from '../../game/equipment/enhance.js';
 import { ITEMS } from '../../game/equipment/items.js';
 import { killXp } from '../../game/progression/progress.js';
@@ -273,7 +273,7 @@ function select(kind) {
   world.projectiles.length = 0;
   world.enemies = [{ id: ++uid, kind, x: 0, y: 0, z: 0, dir: spin, hp: ENEMY_KINDS[kind].hp, moving: false, strike: 0, stun: 0 }];
   view.game = world;
-  view.update(0, 0);
+  view.update(0, kind === 'cockatrice' ? -uid : 0); // measure the Cockatrice before its tail starts to sway
   const shownNow = view.shown.get(uid);
   // measure it at rest, facing the same way every time, so the numbers do not change as it turns
   if (shownNow) {
@@ -319,13 +319,13 @@ function play(p) {
   const k = ENEMY_KINDS[e.kind], dir = e.dir, big = Math.max(1, Math.min(8, size.y * 0.2)), sc = Math.max(1, size.y / 4); // shots and their pace grow with the creature
   const fx = Math.cos(dir), fz = -Math.sin(dir), from = Math.max(0.6, size.y * 0.55), front = Math.max(size.x, size.z) * 0.35;
   // the Titan gathers itself first, as in the game: the wind-up runs, then what it throws flies
-  const titan = !!view.kinds[e.kind]?.titan, wait = titan && p.type !== 'shot' ? (p.type === 'roar' ? 2 : p.skill?.windup ?? 0) : 0;
+  const titan = !!view.kinds[e.kind]?.titan, cockatrice = e.kind === 'cockatrice';
+  const wait = titan && p.type === 'roar' ? 2 : titan || cockatrice ? p.skill?.windup ?? 0 : 0;
   const later = (ms, fn) => timers.push(setTimeout(fn, ms + wait * 1000));
-  if (wait) {
-    e.windup = wait;
-    e.activeSkill = p.skill ? { id: p.skill.id, name: p.skill.name, look: p.skill.look } : null;
-    e.skillShow = p.skill ? wait + 0.9 : 0;
-  }
+  const chargeTime = cockatrice && p.type === 'line' ? (p.skill.steps - 1) * CHARGE_STEP_TIME : 0;
+  e.windup = wait + chargeTime;
+  e.activeSkill = wait && p.skill ? { id: p.skill.id, name: p.skill.name, look: p.skill.look } : null;
+  e.skillShow = wait ? e.windup + 0.9 : 0;
   const shoot = (shot, angle, speed = 2.6, y = from, vy = -from * 0.25, x = fx * front, z = fz * front, life = 2.6) =>
     world.projectiles.push({ x, y, z, vx: Math.cos(angle) * speed * sc, vz: -Math.sin(angle) * speed * sc, vy: vy * (vy > 0 ? sc : 1), life, shot, big });
   const ring = (a) => [Math.cos(a) * front, -Math.sin(a) * front]; // a point on its edge, facing a
@@ -338,12 +338,18 @@ function play(p) {
     shoot(shotOf, dir, 3, from + 0.5, 1.6); // lobbed high, for what is out of reach
   } else if (p.type === 'impact') {
     if (p.skill.ranged) for (let i = 0; i < 3; i++) later(i * 180, () => { e.strike = 0.35; shoot(shotOf, dir + (i - 1) * 0.15); });
-    else later(250, () => { for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; shoot(shotOf, a, 2.2, 0.3, 0, ...ring(a), 0.9); } });
+    else later(cockatrice ? 0 : 250, () => {
+      if (cockatrice) e.strike = 0.35;
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; shoot(shotOf, a, 2.2, 0.3, 0, ...ring(a), 0.9); }
+    });
   } else if (p.type === 'line') {
-    for (let i = 0; i < p.skill.steps; i++) later(i * 140, () => { e.strike = 0.35; shoot(shotOf, dir, 5, from * 0.6, 0); });
+    for (let i = 0; i < p.skill.steps; i++) later(i * CHARGE_STEP_TIME * 1000, () => { e.strike = 0.35; shoot(shotOf, dir, 5, from * 0.6, 0); });
   } else if (p.type === 'nova') {
     const n = p.skill.volley || 10;
-    later(300, () => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; shoot(shotOf, a, 3, Math.max(0.4, from * 0.3), 0, ...ring(a), 2); } });
+    later(cockatrice ? 0 : 300, () => {
+      if (cockatrice) e.strike = 0.35;
+      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; shoot(shotOf, a, 3, Math.max(0.4, from * 0.3), 0, ...ring(a), 2); }
+    });
   } else if (p.type === 'gaze') {
     for (let i = 0; i < p.skill.rays; i++) later(i * 200, () => { e.strike = 0.35; shoot(shotOf, dir + (i / (p.skill.rays - 1) - 0.5) * p.skill.arc, 4, from * 0.6, -from * 0.1); });
   } else if (p.type === 'pull') {
@@ -423,9 +429,9 @@ function frame(now) {
       if (e.seated || e.rise != null) e.moving = false;
       throne.visible = !!(e.seated || e.rise != null);
       throne.rotation.y = e.dir;
-      e.windup = Math.max(0, (e.windup ?? 0) - dt);
-      e.skillShow = Math.max(0, (e.skillShow ?? 0) - dt);
     } else throne.visible = false;
+    e.windup = Math.max(0, (e.windup ?? 0) - dt);
+    e.skillShow = Math.max(0, (e.skillShow ?? 0) - dt);
     // Fly: it rises off the patch and beats its wings (a dragon's throw gusts across the ground)
     e.flying = flying;
     e.y += ((flying ? Math.max(1, size.y * 0.45) + Math.sin(clock * 1.3) * size.y * 0.04 : 0) - e.y) * Math.min(1, dt * 2);
