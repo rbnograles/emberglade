@@ -32,20 +32,25 @@
         "package.json",
         "vercel.json",
         "README.md",
+        "AGENTS.md",
         "public/manifest.webmanifest"
       ]
     },
     {
       "name": "Saves and Cloud",
       "color": "#90a4ae",
-      "blurb": "Three local world slots, export and import, save migrations, and optional Supabase accounts and cloud sync.",
+      "blurb": "Three local world slots, export and import, save migrations, optional Supabase accounts and cloud sync, and the World Leaderboard of Accomplishments.",
       "match": [
         "src/game/save.js",
+        "src/game/save-version.js",
         "src/game/world-migration.js",
         "src/game/summary.js",
         "src/game/cloud-sync.js",
+        "src/game/leaderboard.js",
         "src/cloud.js",
         "src/ui/relocation.js",
+        "src/ui/leaderboard.js",
+        "src/ui/leaderboard.css",
         "supabase/*.sql",
         "scripts/make-invites.mjs"
       ]
@@ -75,7 +80,9 @@
         "src/ui/creator-history.js",
         "src/ui/creature-tip.js",
         "src/render/hover-target.js",
+        "src/render/keyart.js",
         "src/ui/icons.js",
+        "keyart.html",
         "public/logo.svg"
       ]
     },
@@ -84,6 +91,7 @@
       "color": "#26a69a",
       "blurb": "The big world map and its worker, the minimap, the compass, map markers and region overlays.",
       "match": [
+        "src/game/map-discovery.js",
         "src/ui/bigmap.js",
         "src/ui/map-*.js",
         "src/ui/minimap.js",
@@ -109,7 +117,11 @@
         "src/world/regions.js",
         "src/world/placenames.js",
         "src/world/roads.js",
-        "src/world/vines.js"
+        "src/world/vines.js",
+        "src/world/cave-features.js",
+        "src/world/natural-chunk.js",
+        "src/world/natural-worker.js",
+        "src/world/world-sites.js"
       ]
     },
     {
@@ -119,11 +131,14 @@
       "match": [
         "src/world/worldstate.js",
         "src/world/blocks.js",
+        "src/world/materials.js",
+        "src/world/house-pieces.js",
         "src/world/floors.js",
         "src/world/castle-roofs.js",
         "src/world/caveview.js",
         "src/world/objects.js",
         "src/render/homestead.js",
+        "src/render/storey-blocks.js",
         "src/render/piece-outline.js"
       ]
     },
@@ -133,6 +148,11 @@
       "blurb": "Villages, castles, the City of Beginning, Velaris, fortresses, hermitages, Hesper's camp, ports and wild landmarks.",
       "match": [
         "src/world/structures.js",
+        "src/world/plan.js",
+        "src/world/houses.js",
+        "src/world/hesper-house.js",
+        "src/world/quest-houses.js",
+        "src/world/npc-houses/*.js",
         "src/world/settlement-shapes.js",
         "src/world/beginning-city.js",
         "src/world/exile-city.js",
@@ -140,7 +160,8 @@
         "src/world/hermitage.js",
         "src/world/camp.js",
         "src/world/landmarks.js",
-        "src/render/camp-smoke.js"
+        "src/render/camp-smoke.js",
+        "src/render/windmills.js"
       ]
     },
     {
@@ -175,6 +196,7 @@
       "blurb": "Every hostile creature: night monsters, regional rows, denizens, mythicals and their tiers and levels, the Fear Aura, giants, encounters, territories and their voxel rigs.",
       "match": [
         "src/game/mythics.js",
+        "src/game/hidden-beasts.js",
         "src/game/regional-rows.js",
         "src/game/fear.js",
         "src/game/giants.js",
@@ -182,11 +204,16 @@
         "src/game/pathing.js",
         "src/game/territories.js",
         "src/game/disasters.js",
+        "src/world/boss-pit.js",
         "src/render/creatures.js",
+        "src/render/creature-batch.js",
+        "src/render/creature-surface.js",
         "src/render/mythic-rigs.js",
         "src/render/dragon-rigs.js",
         "src/render/denizen-rigs.js",
         "src/render/regional-rigs.js",
+        "src/render/duskmaw-rig.js",
+        "src/render/titan-rig.js",
         "src/render/gusts.js",
         "creatures.html"
       ]
@@ -197,15 +224,28 @@
       "blurb": "Melee and ranged attacks, boss fights of the great creatures, the Twelve and their seals, keepers, raids and castle defences.",
       "match": [
         "src/game/melee.js",
+        "src/game/katanas.js",
+        "src/game/katana-stances.js",
         "src/render/feel.js",
         "src/game/archery.js",
         "src/game/bossfight.js",
+        "src/game/colosseum.js",
+        "src/game/finale.js",
+        "src/game/throne.js",
         "src/game/twelve.js",
         "src/world/twelve.js",
+        "src/world/colosseum.js",
+        "src/world/caldera.js",
         "src/game/keepers.js",
         "src/game/raids.js",
         "src/render/arrows.js",
         "src/render/bowmodels.js",
+        "src/render/bowstring.js",
+        "src/render/boss-camera.js",
+        "src/render/katana-fx.js",
+        "src/render/katana-stance-fx.js",
+        "src/render/sword-motion.js",
+        "src/render/sword-poses.js",
         "src/render/shells.js",
         "src/render/keeper-models.js",
         "src/render/keeper-view.js",
@@ -232,7 +272,10 @@
         "src/render/skillaim.js",
         "src/render/herodescentfx.js",
         "src/render/fx-programs.js",
+        "src/render/skill-pixel-effects.js",
         "src/ui/skillbar.js",
+        "src/ui/skill-icons.js",
+        "src/ui/skillwheel.js",
         "src/ui/skills.css",
         "src/ui/sheet.js",
         "src/ui/haki-radius.js",
@@ -274,6 +317,7 @@
         "src/render/itemicons.js",
         "src/render/voxel.js",
         "src/render/voxfile.js",
+        "src/render/loot.js",
         "src/ui/panels.js",
         "scripts/export-vox.mjs",
         "public/models/*"
@@ -323,27 +367,34 @@
       "blurb": "Hesper's prologue, the world story, questlines and teachers, chain quests, guided goals, jobs, the journal, the chronicle and announcements.",
       "match": [
         "src/game/story.js",
+        "src/game/opening.js",
         "src/game/world-story.js",
         "src/game/quests.js",
         "src/game/questlines.js",
         "src/game/chains.js",
         "src/game/goals.js",
         "src/game/guide.js",
+        "src/game/guide-story.js",
         "src/game/teachers.js",
         "src/game/teacher-encounters.js",
         "src/game/announcements.js",
         "src/ui/story.js",
-        "src/ui/journal.js",
-        "src/ui/journal-facts.js",
+        "src/ui/opening-cutscene.js",
+        "src/ui/opening-cutscene.css",
+        "src/ui/quest-detail.js",
         "src/ui/jobs.js",
         "src/ui/chronicle.js",
+        "src/ui/chronicle-facts.js",
+        "src/ui/chronicle-reader.js",
+        "src/ui/chronicle-skills.js",
+        "src/ui/chronicle-chapter-art.json",
         "src/ui/lore-notes.js",
         "src/ui/world-lore.js",
         "src/ui/chronicle.css",
         "src/ui/announcer.js",
         "src/ui/announcer.css",
         "src/ui/teacher.js",
-        "public/journal/*"
+        "public/chronicle/**"
       ]
     },
     {
@@ -355,6 +406,9 @@
         "src/render/terrain.js",
         "src/render/distant.js",
         "src/render/farland.js",
+        "src/render/batch-pages.js",
+        "src/render/natural-pool.js",
+        "src/render/ray-grid.js",
         "src/render/surface-fx.js",
         "src/render/build-budget.js",
         "src/render/quality.js",
@@ -363,7 +417,12 @@
         "src/render/weather.js",
         "src/render/effects.js",
         "src/render/characters.js",
-        "src/render/firstperson.js"
+        "src/render/figure-skin.js",
+        "src/render/hero-voxels.js",
+        "src/render/traveller.js",
+        "src/render/traveller-head.js",
+        "src/render/firstperson.js",
+        "src/render/tool-chop.js"
       ]
     },
     {
@@ -372,7 +431,10 @@
       "blurb": "The combat arena, headless fight bot, bestiary gallery, perf overlay, benchmarks and profiling scratch scripts.",
       "match": [
         "src/dev/*",
+        "animation.html",
         "scripts/bench-chunks.mjs",
+        "scripts/bench-chunk-parts.mjs",
+        "scripts/project-token-usage.mjs",
         "scratch-profile*.mjs",
         "vitest.config.js",
         "docs/logo/index.html"
@@ -451,7 +513,13 @@
     "src/world/twelve.js": "The Twelve's sites: where each guardian keeps its seal stone, on land or at sea, planned from the seed outward from Hesper's camp with the gentlest nearest, then kept in the save.",
     "src/world/worldgen.js": "The world generator: Worldgen describes every tile from the seed (height, water, biome, caves and natural object) and knows where settlements, landmarks, dungeons and other planned sites stand.",
     "src/world/worldstate.js": "Player changes over the generated world: WorldState keeps what was built, removed, floored, roofed or dug on each tile and storey, the torches set down, and whether crops get light to grow.",
-    "src/render/follow-camera.js": "The close follow camera's easing: how fast the view catches up, the same at any frame rate, with the height following the head more slowly and never trailing more than a tile."
+    "src/render/follow-camera.js": "The close follow camera's easing: how fast the view catches up, the same at any frame rate, with the height following the head more slowly and never trailing more than a tile.",
+    "src/render/boss-camera.js": "Boss fight camera framing: projects a posed boss rig into camera space and computes pitch and vertical field of view so the hero and boss stay cleanly in frame.",
+    "src/render/creature-surface.js": "Creature voxel shading: adds directional face shading, coat grain, and rarity-tier surface markings across animated rigs, sculptures, and instanced batches.",
+    "src/render/traveller.js": "Hero voxel dressing (dressTraveller): replaces the base figure's head, face, hair, body, and limbs with creator-driven voxel meshes and adjusts travel gear and hair for worn armour and helmets.",
+    "src/ui/chronicle-reader.js": "The Chronicle's two-page reader (chapterReader): pairs a browsable entry index with a centered illustrated page and holds path and regional artwork maps.",
+    "src/ui/chronicle-skills.js": "The Chronicle's skill catalog (chronicleSkills): projects all active, passive, quest, rank, and EX skill nodes with live learned ranks, unlock requirements, and filter controls.",
+    "src/world/quest-houses.js": "Furnished quest homes (buildQuestHouse): builds styled two-storey homes and hermitages on the exact player placement grid using craftable Minecraft-sized pieces."
   },
   "testSystems": {
     "tests/chunk-prefetch.test.js": "Rendering and Performance",
