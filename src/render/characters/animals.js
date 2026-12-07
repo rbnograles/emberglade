@@ -184,6 +184,8 @@ export const buildRigs = (rigs, specs = {}) => Object.fromEntries(Object.entries
   return [id, {
     gait: rig.gait,
     glow: rig.glow ?? 0,
+    // lay, sprint and slash (creature-rigs/extended-motion.js): voxel lengths become model units here
+    ...(rig.motion ? { motion: { ...rig.motion, drop: (rig.motion.drop ?? 0) * rig.size, bounce: (rig.motion.bounce ?? 0) * rig.size } } : {}),
     body: mesh(rig.body, rig.refineBody),
     parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: mesh(p.v, p.refine), pivot: p.pivot.map((n) => n * rig.size), ...(p.parent !== undefined ? { parent: p.parent } : {}) })), // parent: the index of the part it is carried on
   }];

@@ -1,5 +1,6 @@
 import { BONE, WHITE } from '../../characters/animals.js';
 import { beast, giant, bird, serpent } from '../shared.js';
+import { DIVINE_RIGS } from './divine-rigs.js';
 
 // The regional creatures (see game/regional-rows.js), eight to each tier from Common to Secret,
 // sculpted with the same bodies as the mythical creatures. The tier shows in the dressing: the
@@ -67,4 +68,6 @@ export const REGIONAL_RIGS = {
   winterghost: beast({ c: 0xd8e8f0, seed: 255, thick: true, hump: true, rx: 5.4, ry: 3.8, rz: 3.6, leg: 5, head: [4, 6, 6], snout: 0, trunk: true, tusks: 2, ears: 0, eye: ICE, foot: 0xa8c0d0, belly: 0xb8d0e0, glow: 0x1c3a4a, size: 0.2 }),
   nameless: giant({ c: VOID, seed: 256, oneEye: true, eye: WHITE, face: 0x0a0a0c, mouth: VOID, arms: 'claw', clawC: 0x3a3440, torso: [8, 6], head: [4, 5], leg: 7, dark: 0x0a0a0c, size: 0.21 }),
   starfallen: giant({ c: 0x2a2a5a, seed: 257, accent: GOLD, belly: GOLD, horns: 'crown', hornC: BOLT, eye: BOLT, mouth: GOLD, brow: GOLD, fist: 0x1a1a3a, club: BOLT, torso: [8, 8], head: [4, 6], leg: 6, dark: 0x1a1a3a, size: 0.22, glow: 0x2a2a08 }),
+  // re-sculpted to the standard of the dragons: these replace the entries above
+  ...DIVINE_RIGS,
 };
