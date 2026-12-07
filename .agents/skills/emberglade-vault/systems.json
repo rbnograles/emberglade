@@ -15,7 +15,6 @@
     "src/render/voxel.js",
     "src/world/worldgen.js"
   ],
-  "canvasLinksPerSystem": 3,
   "graph": "clusters",
   "systems": [
     {

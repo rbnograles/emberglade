@@ -1,6 +1,6 @@
 ---
 name: emberglade-vault
-description: Keeps the Emberglade context vault in Obsidian (Ryan's Personal Collections/Emberglade) in step with the repository. Use at the start of a session to load project context, when asked to check, recheck, refresh, update or sync the vault, the brain, the brain graph or the context notes, after finishing a feature or a merge, after adding, moving or deleting source files, tests, docs or skills, and when a hand-written vault note (product spec, architecture, backlog, runbook, working knowledge, a system overview) looks out of date.
+description: Keeps the Emberglade context vault in Obsidian (Ryan's Personal Collections/Emberglade) in step with the repository. Use at the start of a session to load project context, when asked to check, recheck, refresh, update or sync the vault, its Graph View or the context notes, after finishing a feature or a merge, after adding, moving or deleting source files, tests, docs or skills, and when a hand-written vault note (product spec, architecture, backlog, runbook, working knowledge, a system overview) looks out of date.
 ---
 
 # Emberglade vault
@@ -22,7 +22,6 @@ which hand-written notes to bring up to date.
 | `Emberglade/Repo/<repo path>.md` | one note per repo file (markdown files keep their own name) | script |
 | `Emberglade/Maps/*.md` | folder maps, Repo Map, Systems Map, Hotspots, Test Coverage, Docs Timeline, Skills Map, Assets, Vault Sync Report and Log | script |
 | `Emberglade/Skills/<name>.md` | one note per project skill | script |
-| `Emberglade/Emberglade Brain.canvas` | the brain: hub, systems ring, key files, import arrows | script |
 | `Emberglade/Maps/.vault-sync.json` | manifest of the last sync | script |
 | `Coding Standard/Emberglade Coding Standards.md` | review rules | hand |
 
@@ -79,9 +78,10 @@ or a worktree). It needs only Node and git.
 `systems.json` beside this file holds what the script cannot judge: the vault path, the 19 systems
 (name, colour, blurb, `match` globs, exact paths first), one-line `summaries`, `hubs` (files ignored
 when guessing a test's system), `testSystems` and `docSystems` overrides, `snapshotNotes`,
-`lintFolders`, `canvasLinksPerSystem`, and `graph`.
+`lintFolders`, and `graph`.
 
-`graph: "clusters"` (the default) is what gives Obsidian's graph view its brain-map shape: a note
+Use Obsidian Graph View as the sole visual map of Emberglade's systems and their relationships.
+`graph: "clusters"` (the default) groups related notes in Graph View. A note
 links only to files of its own system (a doc to its main system), only the three strongest
 dependencies link one system to another, and every other reference is written as a plain path with
 its system named. `"full"` links everything and turns the graph into one tangle. The graph view's
