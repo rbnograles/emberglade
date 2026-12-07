@@ -233,6 +233,7 @@
         "src/render/creature-rigs/denizens/denizen-rigs.js",
         "src/render/creature-rigs/denizens/stormmare-rig.js",
         "src/render/creature-rigs/regional/regional-rigs.js",
+        "src/render/creature-rigs/regional/petal-hopper-rig.js",
         "src/render/creature-rigs/special/duskmaw-rig.js",
         "src/render/creature-rigs/special/titan-rig.js",
         "src/render/effects/gusts.js",

@@ -103,6 +103,40 @@ it('builds and poses the Manticore at its intended scale', () => {
   expect(left.rotation.z).toBeLessThan(0);
 });
 
+it('builds the Petal hopper within the common budget and poses its hop, rest and pounce', () => {
+  const rig = ENEMY_RIGS.petalhopper;
+  const triangles = [rig.body, ...rig.parts.map((part) => part.model)].reduce((sum, mesh) => sum + mesh.idx.length / 3, 0);
+  expect(triangles).toBeLessThanOrEqual(12000);
+  const enemy = { id: 1, kind: 'petalhopper', x: 0, y: 0, z: 0, dir: 0, hp: ENEMY_KINDS.petalhopper.hp, engaged: 2 };
+  const view = new Enemies(new Scene(), { enemies: [enemy], projectiles: [] });
+  view.update(0, -enemy.id);
+  const { group, parts } = view.shown.get(enemy.id);
+  const bounds = new Box3().setFromObject(group, true);
+  expect(bounds.getSize(new Vector3()).y).toBeCloseTo(0.91, 1);
+  expect(bounds.min.y).toBeCloseTo(0);
+
+  // nothing is after it: it sits down, its belly to the ground and its feet still on it
+  enemy.engaged = 0;
+  view.update(0.5, -enemy.id);
+  expect(group.position.y).toBeLessThan(0);
+  expect(new Box3().setFromObject(group, true).min.y).toBeCloseTo(0, 1);
+
+  // at the top of a hop both hind legs trail back together
+  Object.assign(enemy, { engaged: 2, moving: true });
+  view.update(0.3, Math.PI / 14 - enemy.id);
+  const [thigh, otherThigh] = parts.filter((part) => part.kind === 'leg' && part.mesh.position.x < 0).map((part) => part.mesh);
+  expect(group.position.y).toBeGreaterThan(0.2);
+  expect(thigh.rotation.z).toBeLessThan(-1.5);
+  expect(otherThigh.rotation.z).toBeCloseTo(thigh.rotation.z);
+  expect(parts.find((part) => part.kind === 'hock').mesh.rotation.z).toBeGreaterThan(1.5);
+
+  // the pounce: forward, mouth wide
+  Object.assign(enemy, { moving: false, strike: 0.35 * 0.45 });
+  view.update(0.05, -enemy.id);
+  expect(group.position.x).toBeGreaterThan(0.4);
+  expect(parts.find((part) => part.kind === 'jaw').mesh.rotation.z).toBeLessThan(-0.6);
+});
+
 it('builds and poses the Stormmare at its measured scale', () => {
   const rig = ENEMY_RIGS.stormmare;
   const triangles = [rig.body, ...rig.parts.map((part) => part.model)].reduce((sum, mesh) => sum + mesh.idx.length / 3, 0);
