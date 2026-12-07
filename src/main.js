@@ -1,122 +1,123 @@
-import { roofTurn } from './world/castle-roofs.js';
+import { roofTurn } from './world/settlements/castle-roofs.js';
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
-import { installControllers } from './ui/controllers.js';
-import { onPress, DOUBLE_TAP_MS } from './ui/touch-look.js';
-import { ChestGlow } from './render/chestglow.js';
-import { LootView } from './render/loot.js';
-import { Windmills } from './render/windmills.js';
-import { SkillAim, skillShape } from './render/skillaim.js';
-import { seesTreasure } from './game/classes.js';
-import { NODE, branchOf } from './game/skilltree.js';
-import { isTreasure, chestName } from './world/chests.js';
-import { ask } from './ui/dialog.js';
-import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, logEvent } from './cloud.js';
-import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements, PROGRESS_SYNC_EVENTS, cloudSyncDelayFor } from './game/cloud-sync.js';
-import { eventFor } from './game/summary.js';
-import { Sheet } from './ui/sheet.js';
-import { Chronicle } from './ui/chronicle.js';
-import { Compass } from './ui/compass.js';
-import { confirmRelocation } from './ui/relocation.js';
-import { confirmNewWorld } from './ui/new-world.js';
-import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
-import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
-import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
-import { settings, saveSettings, keyName } from './settings.js';
-import { SwordMotion } from './render/sword-motion.js';
-import { KatanaSparks } from './render/katana-fx.js';
-import { katanaStanceEvent, katanaTrail } from './render/katana-stance-fx.js';
-import { normalizeLook } from './game/looks.js';
-import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
-import { resolveMusicMood } from './game/mercenaries.js';
-import { Rain, Flurry } from './render/weather.js';
-import { Minimap } from './ui/minimap.js';
-import { KeeperView } from './render/keeper-view.js';
-import { bossCameraBounds, bossCameraLens } from './render/boss-camera.js';
-import { Waypoints } from './render/waypoints.js';
-import { RESTORATION } from './game/encounters.js';
-import { BigMap } from './ui/bigmap.js';
-import { whereTo, BREAKOUT_GUIDE_ID, WORLD_STORY_GUIDE_ID } from './game/guide.js';
-import { openJobs, toggleJobs } from './ui/jobs.js';
-import { openQuestDetail } from './ui/quest-detail.js';
-import { buildMenu } from './ui/menu.js';
-import { FrontDoor } from './ui/frontdoor.js';
-import { Creator } from './ui/creator.js';
-import { cropFor } from './world/crops.js';
-import { OBJECTS, keepsLeftovers } from './world/objects.js';
-import { WATER_Y } from './world/worldgen.js';
-import { STOREY, isSeat, seatY } from './world/worldstate.js';
-import { swingPiece, pieceBox } from './render/piece-outline.js';
-import { BLOCK, BEDROCK, ceilingAbove } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraPivot, cameraSpot, rockAt } from './world/caveview.js';
-import { CHARGE_MAX } from './game/actives.js';
-import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW, SEE_THROUGH } from './render/follow-camera.js';
-import { MATERIALS, blockHeight } from './world/blocks.js';
-import { ITEMS, ARMOR_SLOTS } from './game/items.js';
-import { ENHANCEMENTS } from './game/enhance.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET, EX_SUITS, EX_SUIT } from './game/armour.js';
-import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, rayTerrainPoint, nearestBodyToPoint, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
-import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
-import { loadVoxModels } from './render/voxfile.js';
-import { renderItemIcons } from './render/itemicons.js';
-import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, CHUNK, toGeometry, FLY_RADIUS, doorTurn } from './render/chunks.js';
-import { NaturalPool } from './render/natural-pool.js';
-import { DistantChunks } from './render/distant.js';
-import { BatchPages } from './render/batch-pages.js';
-import { Sky } from './render/sky.js';
-import { FarLand, OUTER_RADIUS } from './render/farland.js';
-import { installAerialHaze } from './render/surface-fx.js';
-import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
-import { CampSmoke } from './render/camp-smoke.js';
-import { TotemBeams } from './render/totem-beams.js';
-import { Defences } from './render/defences.js';
-import { ShellView } from './render/shells.js';
-import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
-import { openTrade } from './ui/trade.js';
-import { openGuild, openElder } from './ui/guild.js';
-import { openDungeon } from './ui/dungeon.js';
-import { openBounty, openExilePardon, openVelarisQuest } from './ui/bounty.js';
-import { openTeacher, teacherDialogState } from './ui/teacher.js';
-import { openHesper } from './ui/story.js';
-import { OpeningCutscene } from './ui/opening-cutscene.js';
-import { shouldPlayOpening } from './game/opening.js';
-import { isFeatureUnlocked, FEATURE_UNLOCKS } from './game/unlocks.js';
-import { CrumbleCutscene } from './ui/crumble-cutscene.js';
-import { Feel } from './render/feel.js';
-import { isGreat } from './game/mythics.js';
-import { VEHICLES, ENEMY_KINDS } from './game/game.js';
-import { meleeFoe } from './game/melee.js';
-import { footprintDistance } from './game/vehicle-rules.js';
-import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
-import { inFront, tileGap } from './ui/use-target.js';
-import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
-import { Quality } from './render/quality.js';
-import { flightBudget } from './render/build-budget.js';
-import { PerfProbe } from './render/perf-probe.js';
-import { installPerfOverlay } from './dev/perf-overlay.js';
-import { SkillFx } from './render/skillfx.js';
-import { SkillCam } from './render/skillcam.js';
-import { HeroDescentFx } from './render/herodescentfx.js';
-import { warmFxPrograms } from './render/fx-programs.js';
-import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
-import { installSkillWheel } from './ui/skillwheel.js';
-import { HakiRadiusUi } from './ui/haki-radius.js';
+import { installControllers } from './ui/controls/controllers.js';
+import { onPress, DOUBLE_TAP_MS } from './ui/controls/touch-look.js';
+import { ChestGlow } from './render/effects/chestglow.js';
+import { LootView } from './render/effects/loot.js';
+import { Windmills } from './render/environment/windmills.js';
+import { SkillAim, skillShape } from './render/effects/skillaim.js';
+import { seesTreasure } from './game/progression/classes.js';
+import { NODE, branchOf } from './game/progression/skilltree.js';
+import { isTreasure, chestName } from './world/features/chests.js';
+import { ask } from './ui/menus/dialog.js';
+import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, deleteWorld, logEvent } from './core/cloud.js';
+import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements, PROGRESS_SYNC_EVENTS, cloudSyncDelayFor } from './game/persistence/cloud-sync.js';
+import { eventFor } from './game/simulation/summary.js';
+import { Sheet } from './ui/menus/sheet.js';
+import { Chronicle } from './ui/story/chronicle.js';
+import { Leaderboard } from './ui/rankings/leaderboard.js';
+import { Compass } from './ui/hud/compass.js';
+import { confirmRelocation } from './ui/menus/relocation.js';
+import { confirmNewWorld } from './ui/menus/new-world.js';
+import { needsNewWorld, migrateToNewWorld } from './game/persistence/world-migration.js';
+import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/simulation/game.js';
+import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, saveOwner, setSaveOwner, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/persistence/save.js';
+import { settings, saveSettings, keyName } from './core/settings.js';
+import { SwordMotion } from './render/characters/sword-motion.js';
+import { KatanaSparks } from './render/effects/katana-fx.js';
+import { katanaStanceEvent, katanaTrail } from './render/effects/katana-stance-fx.js';
+import { normalizeLook } from './game/equipment/looks.js';
+import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './core/audio.js';
+import { resolveMusicMood } from './game/settlements/mercenaries.js';
+import { Rain, Flurry } from './render/environment/weather.js';
+import { Minimap } from './ui/maps/minimap.js';
+import { KeeperView } from './render/characters/keeper-view.js';
+import { bossCameraBounds, bossCameraLens } from './render/cameras/boss-camera.js';
+import { Waypoints } from './render/effects/waypoints.js';
+import { RESTORATION } from './game/creatures/encounters.js';
+import { BigMap } from './ui/maps/bigmap.js';
+import { whereTo, BREAKOUT_GUIDE_ID, WORLD_STORY_GUIDE_ID } from './game/story/guide.js';
+import { openJobs, toggleJobs } from './ui/settlements/jobs.js';
+import { openQuestDetail } from './ui/story/quest-detail.js';
+import { buildMenu } from './ui/menus/menu.js';
+import { FrontDoor } from './ui/menus/frontdoor.js';
+import { Creator } from './ui/menus/creator.js';
+import { cropFor } from './world/features/crops.js';
+import { OBJECTS, keepsLeftovers } from './world/features/objects.js';
+import { WATER_Y } from './world/generation/worldgen.js';
+import { STOREY, isSeat, seatY } from './world/generation/worldstate.js';
+import { swingPiece, pieceBox } from './render/engine/piece-outline.js';
+import { BLOCK, BEDROCK, ceilingAbove } from './world/terrain/columns.js';
+import { roofed, sunk, gloomAt, cameraPivot, cameraSpot, rockAt } from './world/terrain/caveview.js';
+import { CHARGE_MAX } from './game/combat/actives.js';
+import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW, SEE_THROUGH } from './render/cameras/follow-camera.js';
+import { MATERIALS, blockHeight } from './world/terrain/blocks.js';
+import { ITEMS, ARMOR_SLOTS } from './game/equipment/items.js';
+import { ENHANCEMENTS } from './game/equipment/enhance.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET, EX_SUITS, EX_SUIT } from './game/equipment/armour.js';
+import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, rayTerrainPoint, nearestBodyToPoint, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/combat/archery.js';
+import { buildModels, buildItemModels, addDroppedPacks } from './render/engine/models.js';
+import { loadVoxModels } from './render/engine/voxfile.js';
+import { renderItemIcons } from './render/equipment/itemicons.js';
+import { setFigureItemModels } from './render/characters/figure-preview.js';
+import { Chunks, CHUNK, toGeometry, FLY_RADIUS, doorTurn } from './render/environment/chunks.js';
+import { NaturalPool } from './render/environment/natural-pool.js';
+import { DistantChunks } from './render/environment/distant.js';
+import { BatchPages } from './render/engine/batch-pages.js';
+import { Sky } from './render/environment/sky.js';
+import { FarLand, OUTER_RADIUS } from './render/environment/farland.js';
+import { installAerialHaze } from './render/effects/surface-fx.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters/characters.js';
+import { CampSmoke } from './render/effects/camp-smoke.js';
+import { TotemBeams } from './render/effects/totem-beams.js';
+import { Defences } from './render/environment/defences.js';
+import { ShellView } from './render/effects/shells.js';
+import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/cameras/firstperson.js';
+import { openTrade } from './ui/settlements/trade.js';
+import { openGuild, openElder } from './ui/settlements/guild.js';
+import { openDungeon } from './ui/story/dungeon.js';
+import { openBounty, openExilePardon, openVelarisQuest } from './ui/story/bounty.js';
+import { openTeacher, teacherDialogState } from './ui/story/teacher.js';
+import { openHesper } from './ui/story/story.js';
+import { OpeningCutscene } from './ui/story/opening-cutscene.js';
+import { shouldPlayOpening } from './game/story/opening.js';
+import { isFeatureUnlocked, FEATURE_UNLOCKS } from './game/progression/unlocks.js';
+import { CrumbleCutscene } from './ui/story/crumble-cutscene.js';
+import { Feel } from './render/effects/feel.js';
+import { isGreat } from './game/creatures/mythics.js';
+import { VEHICLES, ENEMY_KINDS } from './game/simulation/game.js';
+import { meleeFoe } from './game/combat/melee.js';
+import { footprintDistance } from './game/simulation/vehicle-rules.js';
+import { useVehicle, vehicleUseLabel } from './ui/equipment/vehicle-view.js';
+import { inFront, tileGap } from './ui/controls/use-target.js';
+import { Particles, Sparks, Fires, hitEffect } from './render/effects/effects.js';
+import { Quality } from './render/engine/quality.js';
+import { flightBudget } from './render/engine/build-budget.js';
+import { PerfProbe } from './render/engine/perf-probe.js';
+import { installPerfOverlay } from './dev/tools/perf-overlay.js';
+import { SkillFx } from './render/effects/skillfx.js';
+import { SkillCam } from './render/cameras/skillcam.js';
+import { HeroDescentFx } from './render/effects/herodescentfx.js';
+import { warmFxPrograms } from './render/effects/fx-programs.js';
+import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skills/skillbar.js';
+import { installSkillWheel } from './ui/skills/skillwheel.js';
+import { HakiRadiusUi } from './ui/controls/haki-radius.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
-import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
-import { ConsoleAnnouncer, PHONE_HUD_QUERY } from './ui/announcer.js';
-import { buildBountyAnnouncement, buildHunterArrivalAnnouncement } from './game/announcements.js';
-import { BossBar } from './ui/bossbar.js';
-import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
-import { creatureTip } from './ui/creature-tip.js';
-import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
+import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud/hud.js';
+import { ConsoleAnnouncer, PHONE_HUD_QUERY } from './ui/hud/announcer.js';
+import { buildBountyAnnouncement, buildHunterArrivalAnnouncement } from './game/progression/announcements.js';
+import { BossBar } from './ui/hud/bossbar.js';
+import { startTooltips, setWorldHover, refreshWorldTip } from './ui/hud/tooltip.js';
+import { creatureTip } from './ui/hud/creature-tip.js';
+import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/engine/hover-target.js';
 startTooltips();
-import { NEED_LABEL, heldConsumableAction, autoNeedAction, placeActionVerb, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
-import { setRenderedIcons, iconURL } from './ui/icons.js';
-import { Panels } from './ui/panels.js';
-import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
+import { NEED_LABEL, heldConsumableAction, autoNeedAction, placeActionVerb, canAim, setTouchActionButton, movementLabels } from './ui/controls/touch-actions.js';
+import { setRenderedIcons, iconURL } from './ui/menus/icons.js';
+import { Panels } from './ui/menus/panels.js';
+import { createViewMode, isPointerOverGameField } from './ui/controls/view-mode.js';
 
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
@@ -668,6 +669,7 @@ const sheet = new Sheet(game);
 // Pages unlock one-by-one as you discover them; only `?arena` opens every page from the start.
 const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
 const chronicle = new Chronicle(game, { all: arenaMode, portrait: picture });
+const leaderboard = new Leaderboard(game);
 // the chronicle and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
 for (const [button, model] of [['btn-chronicle', 'icon_chronicle'], ['touch-chronicle', 'icon_chronicle'], ['btn-pack', 'icon_bag']]) {
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
@@ -1379,6 +1381,11 @@ onPress($('btn-pack'), () => {
   if (!paused) panels.toggle();
   sfx('ui');
 });
+onPress($('btn-leaderboard'), () => {
+  if (paused) return;
+  leaderboard.toggle();
+  sfx('ui');
+});
 $('btn-view').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   if (!paused) view.toggle();
@@ -1459,6 +1466,12 @@ if (hasWorld && (setup || quickPlay || takeAutoplay())) {
 cloudReady.then(async () => {
   // When FrontDoor is open, front.start(cloudReady) already runs full startup reconciliation.
   if (!cloud.enabled || !cloud.account || !cloud.invited || cloud.hold || front.open) return;
+  const owner = saveOwner();
+  if (owner && owner !== cloud.userId) {
+    cloud.hold = true;
+    return;
+  }
+  if (!owner && cloud.userId) setSaveOwner(cloud.userId);
   const rows = await fetchAllWorlds();
   if (!rows.length) return;
   const activeSlot = currentSlot();
@@ -1505,6 +1518,7 @@ cloudReady.then(async () => {
 
 $('btn-new').addEventListener('click', async () => {
   if (!await ask({ title: 'Start this world over?', text: 'Everything in this world will be deleted: your base, items and progress. This cannot be undone.', yes: 'Delete and restart', no: 'Keep my world', danger: true })) return;
+  await deleteWorld(currentSlot());
   clearSave();
   discardOnExit = true;
   location.reload();
@@ -1556,6 +1570,7 @@ addEventListener('keydown', (e) => {
     }
     if (cancelAim()) return;
     if (bigmap.open) bigmap.hide();
+    else if (leaderboard.open) leaderboard.hide();
     else if (chronicle.open) chronicle.hide();
     else if (sheet.open) sheet.hide();
     else if (panels.open) panels.hide();
@@ -2527,7 +2542,7 @@ function skillAim(a = null, reachOver = null) {
 let aiming = null;
 const CANCEL_DRAG = 40, CANCEL_BACK = 22; // pixels: dragged out at least this far, then back within this
 function beginAim(slot, e = null, code = null) {
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
   aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0, at: performance.now() };
@@ -2588,7 +2603,7 @@ function updateSkillGuide() {
   // a skill that charges while held shows its charge growing round the caster (skillFx.charge)
   skillFx.charge = active?.charged && !paused ? { id, look: active.look ?? id, k: Math.min(1, (performance.now() - aiming.at) / 1000 / CHARGE_MAX) } : null;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return void skillGuide.hide();
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return void skillGuide.hide();
   // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
   // on the creature under the cursor, up at its height when it flies (blade.aloft), or on the ground.
   const blade = game.actives?.blade;
@@ -2696,7 +2711,7 @@ function holdStill(seconds) {
  * @returns {void}
  */
 function castSkill(slot, aim = skillAim()) {
-  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || bigmap.open || chronicle.open || leaderboard.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
   if (id === 'dash' && game.actives.dash) playerModel.facing = Math.atan2(game.actives.dash.dx, game.actives.dash.dz);
@@ -2855,7 +2870,7 @@ const controllers = installControllers(canvas, {
   // a tap on the world acts on that spot at once, as a click would; on a creature it strikes it only
   // if it is a foe (tapStrikes), and a double tap shows what it is
   tap: (x, y, taps = 1) => {
-    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open) return;
+    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open || leaderboard.open) return;
     const seen = creatureAt(x, y), now = performance.now();
     if (taps > 2 && inspected && now < inspected.from) inspected = null;
     else if (taps === 2 && seen) inspected = { hit: seen, from: now + DOUBLE_TAP_MS, until: now + DOUBLE_TAP_MS + INSPECT_MS, shown: false };
@@ -2890,6 +2905,7 @@ const controllers = installControllers(canvas, {
   command(action) {
     if (action === 'back') {
       if (bigmap.open) bigmap.hide();
+      else if (leaderboard.open) leaderboard.hide();
       else if (chronicle.open) chronicle.hide();
       else if (sheet.open) sheet.hide();
       else if (panels.open) panels.hide();
@@ -2930,7 +2946,7 @@ const controllers = installControllers(canvas, {
       }
       return void showSkillPad(!touchControls.classList.contains('skills-mode'));
     }
-    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open) return;
+    if (paused || panels.open || bigmap.open || sheet.open || chronicle.open || leaderboard.open) return;
     if (action === 'strike') {
       const need = touchNeed();
       if (need) return void tendNeed(need);
@@ -2956,7 +2972,7 @@ const controllers = installControllers(canvas, {
 $('close-pack').addEventListener('click', () => panels.hide());
 $('map-close').addEventListener('click', () => bigmap.hide()); // its filters and locate button are the map's own
 $('bounty-hud')?.addEventListener('click', () => {
-  if (paused || panels.open || sheet.open || chronicle.open) return;
+  if (paused || panels.open || sheet.open || chronicle.open || leaderboard.open) return;
   if (!isFeatureUnlocked(game, 'mercenaries')) return;
   openBounty(game, () => hud.refresh());
 });
@@ -3035,7 +3051,7 @@ setWorldHover(({ x, y, hasPointer }) => {
     return null;
   };
   if (paused || drag) return hide();
-  if (front.open || bigmap.open || panels.open || sheet.open || chronicle.open) return hide();
+  if (front.open || bigmap.open || panels.open || sheet.open || chronicle.open || leaderboard.open) return hide();
   if (touchMode) {
     if (game.inCombat) inspected = null; // combat mode: no details card over the fight
     // no cursor to hover with: the creature last double-tapped, its card above it while it lasts
@@ -3151,7 +3167,7 @@ function frame(now) {
   if (quality.frame(now - last, { fighting: game.inCombat })) applyGraphics();
   probe.frame(now - last);
   last = now;
-  const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : chronicle.open ? chronicle.root : null;
+  const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : leaderboard.open ? leaderboard.root : chronicle.open ? chronicle.root : null;
   const modalOpen = !!activePanel || !!document.querySelector('dialog[open]');
   controllers.poll(dt, activePanel);
   view.updateBlocked(modalOpen);
@@ -3360,8 +3376,8 @@ function step(dt, realDt = dt) {
   if ((moving || game.soarDropping) && !riding && Math.random() < dt * (game.sonicBoosting || game.soarDropping ? 36 : 10)) {
     if (game.soarDropping) sparks.one('square', p.x + (Math.random() - 0.5) * 0.9, playerY + 0.4 + Math.random() * 0.8, p.z + (Math.random() - 0.5) * 0.9, game.hasEffect('fireWalk') ? 0xffb347 : 0xc8f6ff, { vy: 6 + Math.random() * 4, life: 0.25, size: 0.14 });
     else if (game.sonicBoosting) sparks.one('square', p.x + (Math.random() - 0.5) * 0.8, playerY + 0.65 + Math.random() * 0.6, p.z + (Math.random() - 0.5) * 0.8, game.hasEffect('fireWalk') ? 0xffb347 : 0xdff6ff, { vy: 0.2, life: 0.18, size: 0.12 });
-    else if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
-    else if (game.hasEffect('light')) sparks.mote(p.x + (Math.random() - 0.5) * 0.5, playerY + 1.3 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 0.5, 0xffe885, 0.3);
+    else if (game.hasEffect('chillAura')) sparks.aura(p.x, playerY + 0.2, p.z, 0x9beeff, { accent: 0xe6fbff, radius: 0.48, intensity: 0.75 });
+    else if (game.hasEffect('light')) sparks.aura(p.x, playerY + 0.25, p.z, 0xffe885, { accent: 0xfff8cc, radius: 0.45, intensity: 0.7 });
   }
   // gusts torn off the tips of the soaring wings: a few while boosting, a gale through a Double Burst
   if (game.sonicBoosting && !riding && playerModel.wings.visible && Math.random() < dt * (game.sonicBurst ? 40 : 12)) {
@@ -3888,7 +3904,7 @@ function step(dt, realDt = dt) {
       clickBuffered = -1;
     }
   } else clickBuffered = -1;
-  const wantUse = (lmb || (clicked && !bladeLock) || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !chronicle.open && !front.open;
+  const wantUse = (lmb || (clicked && !bladeLock) || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !chronicle.open && !leaderboard.open && !front.open;
   if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
@@ -4449,7 +4465,7 @@ if (import.meta.env.DEV) {
 
   // ?arena: the combat playground (dev/arena.js), loaded only when asked for
   if (arenaMode) {
-    import('./dev/arena.js').then(({ installArena }) => installArena(game, {
+    import('./dev/arena/arena.js').then(({ installArena }) => installArena(game, {
       preload: (x, z) => {
         for (let i = 0; i < 48; i++) chunks.update(x, z, 8, 5, 5);
         under = 0;

@@ -8,9 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "export-models": "node scripts/export-vox.mjs",
-    "invites": "node scripts/make-invites.mjs",
-    "token-usage": "node scripts/project-token-usage.mjs"
+    "export-models": "node scripts/assets/export-vox.mjs",
+    "invites": "node scripts/accounts/make-invites.mjs",
+    "token-usage": "node scripts/reporting/project-token-usage.mjs"
   },
   "dependencies": {
     "@fontsource/nunito": "^5.3.0",

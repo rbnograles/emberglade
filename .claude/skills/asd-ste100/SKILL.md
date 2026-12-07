@@ -13,7 +13,7 @@ Use it **about 80% of the way**. Obey the sentence rules. Use the word rules whe
 
 | Level | Use for | How |
 | --- | --- | --- |
-| **Strict** | Player-facing instructions: `src/game/guide.js` text, HUD hints, controls help, tutorial steps, error and warning toasts, settings labels | All rules below. Procedures 20 words maximum. |
+| **Strict** | Player-facing instructions: `src/game/story/guide.js` text, HUD hints, controls help, tutorial steps, error and warning toasts, settings labels | All rules below. Procedures 20 words maximum. |
 | **80%** | Chat replies, recaps, plans, commit messages, PR text, `docs/`, skill files, code comments | Sentence rules always. Word rules where they do not cost meaning. |
 | **Off** | Lore, NPC dialogue, quest flavour, item and creature descriptions, titles, announcements written as story | Their voice comes from `docs/world-lore.md` and `worldbuilding-and-lore`. Do not flatten them. A *how to do it* line inside a quest is Strict. |
 

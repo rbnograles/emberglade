@@ -4,7 +4,7 @@ Emberglade awards loot from treasure chests, fixed hoards, creature kills, boss 
 
 ## 1. How Drop Tables Roll
 
-The `rollDrops()` helper in `src/game/game.js` evaluates each `[item, min, max, chance]` entry in a drop table.
+The `rollDrops()` helper in `src/game/simulation/game.js` evaluates each `[item, min, max, chance]` entry in a drop table.
 
 - If an entry omits `chance`, the item drops with `100%` probability.
 - Each roll picks a whole count between `min` and `max`.
@@ -17,7 +17,7 @@ The `rollDrops()` helper in `src/game/game.js` evaluates each `[item, min, max, 
 
 ### Chest Tiers
 
-`CHEST_TIERS` in `src/world/chests.js` defines 7 chest tiers. World-generated chests pick a tier from a deterministic spatial hash (`chestTier(seed, x, z)`).
+`CHEST_TIERS` in `src/world/features/chests.js` defines 7 chest tiers. World-generated chests pick a tier from a deterministic spatial hash (`chestTier(seed, x, z)`).
 
 | Tier | Name | Weight | Hoard Scale | Extra Tier Drops (`[item, min, max, chance]`) |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ The `rollDrops()` helper in `src/game/game.js` evaluates each `[item, min, max, 
 
 ### Chest and Hoard Base Contents
 
-`OBJECTS` in `src/world/objects.js` defines base hoard tables and daily caches.
+`OBJECTS` in `src/world/features/objects.js` defines base hoard tables and daily caches.
 
 | Object ID | Name | Type | Base Contents |
 | --- | --- | --- | --- |
@@ -49,14 +49,14 @@ If your inventory is full when you open a chest or hoard, the remaining stacks s
 
 ### Where Chests Spawn
 
-- **Biomes (`src/world/biomes.js`):** `treasure_chest` spawns rarely on land (`0.00012` per tile). `sunken_chest` spawns on mid (`0.00025`) and deep (`0.0004`) seabeds.
-- **Structures and Landmarks (`src/world/landmarks.js`, `src/world/fortresses.js`, `src/world/worldgen.js`):** Landmarks place Tier 1 and Tier 2 chests. Fortresses place `royal_hoard` (Tier 4+) or `treasure_chest` (capped at Tier 4). Dungeon final chambers spawn a `treasure_chest` at `Math.min(4, dungeon.tier)`.
+- **Biomes (`src/world/terrain/biomes.js`):** `treasure_chest` spawns rarely on land (`0.00012` per tile). `sunken_chest` spawns on mid (`0.00025`) and deep (`0.0004`) seabeds.
+- **Structures and Landmarks (`src/world/geography/landmarks.js`, `src/world/settlements/fortresses.js`, `src/world/generation/worldgen.js`):** Landmarks place Tier 1 and Tier 2 chests. Fortresses place `royal_hoard` (Tier 4+) or `treasure_chest` (capped at Tier 4). Dungeon final chambers spawn a `treasure_chest` at `Math.min(4, dungeon.tier)`.
 
 ## 3. Creature and Boss Material Drops
 
-When a non-trial creature falls (`killEnemy()` in `src/game/game.js`), the game awards material drops from `LOOT[e.kind]`.
+When a non-trial creature falls (`killEnemy()` in `src/game/simulation/game.js`), the game awards material drops from `LOOT[e.kind]`.
 
-### Base Creature Material Tables (`src/game/enhance.js`)
+### Base Creature Material Tables (`src/game/equipment/enhance.js`)
 
 | Creature | Drops (`[item, min, max, chance]`) |
 | --- | --- |
@@ -68,7 +68,7 @@ When a non-trial creature falls (`killEnemy()` in `src/game/game.js`), the game 
 | `frostprowler` | `rimeglass` (1), `hide` (1, 60%), `frost_heart` (1, 45%) |
 | `kilncrab` | `emberglass` (1), `coal` (1–2, 60%), `ember_heart` (1, 45%) |
 
-### Mythics, Bosses, Wanderers, Denizens, and Regionals (`src/game/mythics.js`)
+### Mythics, Bosses, Wanderers, Denizens, and Regionals (`src/game/creatures/mythics.js`)
 
 `MYTHIC_LOOT`, `WANDERER_LOOT`, `DENIZEN_LOOT`, and `REGIONAL_LOOT` merge into `LOOT`. Each table keeps its first drop. `enrichEssenceDrops()` adds the defaults below when a creature has no existing entry for the item.
 
@@ -90,7 +90,7 @@ When a non-trial creature falls (`killEnemy()` in `src/game/game.js`), the game 
 
 ## 4. Creature-Tier Armor Set Drops
 
-`rollTierArmorDrop()` in `src/game/armour.js` rolls a piece from the creature tier's 6-piece armor set.
+`rollTierArmorDrop()` in `src/game/equipment/armour.js` rolls a piece from the creature tier's 6-piece armor set.
 
 - Mapped species in `SPECIES_TIER_ARMOR_PART` drop only their assigned slot (`helm`, `pauldrons`, `cuirass`, `vambraces`, `greaves`, or `sabatons`).
 - Unmapped species (such as `titan` or `unmade`) roll `dropCount` pieces and prefer unowned pieces (`100%` priority for `mythical` and `absolute`, `75%` for other tiers).
@@ -111,7 +111,7 @@ When a non-trial creature falls (`killEnemy()` in `src/game/game.js`), the game 
 
 ## 5. Weapon Drops (Creatures and NPCs)
 
-### Creature Weapon Drops (`CREATURE_WEAPON_DROPS` in `src/game/weapons.js`)
+### Creature Weapon Drops (`CREATURE_WEAPON_DROPS` in `src/game/equipment/weapons.js`)
 
 `rollCreatureWeaponDrop()` checks each creature's weapon list and drops at most `1` weapon per kill. It tests unowned weapons first so players discover new drops before repeats.
 
@@ -133,7 +133,7 @@ Defeating hostile guards, soldiers, knights, or kings calls `rollNpcWeaponDrop()
 
 ## 6. Mercenary and Dungeon Clear Rewards
 
-### Mercenary and Guild Enforcer Drops (`src/game/mercenaries.js`)
+### Mercenary and Guild Enforcer Drops (`src/game/settlements/mercenaries.js`)
 
 Defeating a non-raider Mercenary or Guild Enforcer guarantees three items via `rollHunterLoot()`:
 
@@ -141,7 +141,7 @@ Defeating a non-raider Mercenary or Guild Enforcer guarantees three items via `r
 2. One supply bundle from `TIER_SUPPLIES[tier]` (food, arrows, pearls, crystals, or relics).
 3. The hunter's signature weapon on the first defeat (or any Tier 1–6 kill), or a `TIER_BONUS_WEAPONS` item on repeat Tier 7–9 kills.
 
-### Dungeon Clear Bundles (`claimClearRewards()` in `src/game/dungeons.js`)
+### Dungeon Clear Bundles (`claimClearRewards()` in `src/game/simulation/dungeons.js`)
 
 Clearing the Final Boss floor of a dungeon awards:
 

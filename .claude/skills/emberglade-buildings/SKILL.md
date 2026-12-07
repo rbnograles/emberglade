@@ -1,6 +1,6 @@
 ---
 name: emberglade-buildings
-description: How a single Emberglade building (house, inn, barn, chapel, guild hall, shop, farmhouse, windmill, lighthouse, watchtower) is designed to read as polished, how its rooms are furnished, and how it is built from Plan pieces in src/world/structures.js. Use when adding or changing a building builder (timberHouse, chapel, inn, barn, guildHall), adding a building piece (wall, window, frame post, trim, chimney, flower box, lantern, furniture), furnishing interiors, giving a region or season its own house style, or when the user sends Minecraft house or interior references ("ganito yung bahay", "make it cozy", "like this house").
+description: How a single Emberglade building (house, inn, barn, chapel, guild hall, shop, farmhouse, windmill, lighthouse, watchtower) is designed to read as polished, how its rooms are furnished, and how it is built from Plan pieces in src/world/settlements/structures.js. Use when adding or changing a building builder (timberHouse, chapel, inn, barn, guildHall), adding a building piece (wall, window, frame post, trim, chimney, flower box, lantern, furniture), furnishing interiors, giving a region or season its own house style, or when the user sends Minecraft house or interior references ("ganito yung bahay", "make it cozy", "like this house").
 ---
 
 # Emberglade buildings
@@ -18,10 +18,10 @@ and, where the caller asks, a jettied upper storey. Phase 1 (the house kit) adde
 on both gable ends (`gable_l`, `gable_r`, `ridge_end` roof shapes, laid by `roofOver(..., trim)`),
 dormers on the street slope of wide two-storey houses, a corbelled `chimney_cap` on every stack,
 `timber_wall_jetty` brackets under jettied timber storeys, and a `wall_lantern` every fourth tile
-of the upper street wall. Phase 2 (`src/world/houses.js`) added the house types: `cottage`
+of the upper street wall. Phase 2 (`src/world/settlements/houses.js`) added the house types: `cottage`
 (cross gable, red windows, brick stack), `towerHouse` (grain silo with a `hoist_beam`),
 `windmill` (stone and timber tower, tight cap, turning `windmill_sails` drawn by
-`render/windmills.js`), `manor` (stone hall, castle roof, square corner turrets and a gate tower),
+`render/environment/windmills.js`), `manor` (stone hall, castle roof, square corner turrets and a gate tower),
 `logCottage` (pine), `stuccoHouse` (sand, flat roof terrace), `shop` (striped awnings) and
 `stable` (open front, hay and troughs). `pickHouseType` keeps neighbours apart and `styleFor`
 dresses each biome. Still missing: chimney smoke, the snow roof (Phase 9), the inner-quarter
@@ -74,10 +74,10 @@ houses, and the interior room sets. The phased plan for all of it is
    amber light against cool blue dark.
    - Put lanterns on brackets beside the door and between the upper windows.
    - Windows glow from inside after dusk. Their panes are a separate model, `window_glass`, that
-     `render/chunks.js` merges into a mesh of its own per chunk and storey, drawn with
+     `render/environment/chunks.js` merges into a mesh of its own per chunk and storey, drawn with
      `chunks.glassMat`; `main.js` passes the sky's star level to `chunks.setGlow` each frame, so
      the glow rises with the stars. A new window-like piece gets the same pane treatment there.
-   - `lantern` and `lamp` add a fire light in `render/chunks.js`. Fire lights are pooled near the
+   - `lantern` and `lamp` add a fire light in `render/environment/chunks.js`. Fire lights are pooled near the
      player, so never use them for windows.
 9. **Region and season change the palette, not the shapes.** Keep one set of rules for how a
    house is put together, and change its materials and trim by region:
@@ -124,7 +124,7 @@ Rules:
 - **Group furniture into sets**, such as seat, table and seat, or bed and bedside table. Never
   scatter single pieces round the edge.
 - **Keep a clear walking line** from the door to the stairs. Villagers path through these rooms
-  (`game/routines.js`), so a blocked line strands them.
+  (`game/settlements/routines.js`), so a blocked line strands them.
 - **Every room has its own light** and one thing hung on the wall.
 - **The floor changes with the room:** wood in living rooms, stone tiles in the kitchen and
   bath, a rug in the hall.
@@ -153,7 +153,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 
 ## The code
 
-- **`Plan`** (`world/structures.js`) holds cells keyed `"x,z"`. Each cell is `{ obj, floor, roof,
+- **`Plan`** (`world/settlements/structures.js`) holds cells keyed `"x,z"`. Each cell is `{ obj, floor, roof,
   up }`, and `up[level]` holds the storeys above the ground.
   - `plan.put(x, z, level, obj, floor, roof)` sets one cell;
   - `plan.level(x, z, l)` returns any storey's cell;
@@ -167,22 +167,22 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
     too.
 - **`roofOver(plan, x0, x1, z0, z1, level, mat, ridge)`** lays roof courses: slope, corner, ridge
   and peak pieces.
-  - The materials are `castle` (slate), `clay` and `shingle` (`world/castle-roofs.js`).
+  - The materials are `castle` (slate), `clay` and `shingle` (`world/settlements/castle-roofs.js`).
   - Each tier rises one tile, and `ROOF_TOP` (5) caps a roof at an 11-tile span.
-- **Pieces fill the tile they stand on.** `FILLS_TILE` in `render/chunks.js` lists the wall
+- **Pieces fill the tile they stand on.** `FILLS_TILE` in `render/environment/chunks.js` lists the wall
   pieces: wood, stone, brick, timber and coral walls, and the battlement.
-  - Walls are `Vox` models of 4 × 6 × 4 voxels at size 0.25 (`render/models.js` and
-    `render/homestead.js`).
+  - Walls are `Vox` models of 4 × 6 × 4 voxels at size 0.25 (`render/engine/models.js` and
+    `render/environment/homestead.js`).
   - Fittings (window, door, planter, lamp and furniture) use 8 voxels a tile and 12 a storey, at
     size 0.125.
 - **A new piece touches up to six places:**
-  1. the `OBJECTS` entry in `world/objects.js` (name, `solid`, `hp`, `tool`, `item`, `block`,
+  1. the `OBJECTS` entry in `world/features/objects.js` (name, `solid`, `hp`, `tool`, `item`, `block`,
      `stairs`);
-  2. its model, `m.set` or `add` in `render/models.js` or `render/homestead.js`;
-  3. if it can be crafted, its item in `game/items.js` and its recipe in `game/crafting.js`;
-  4. its villager meaning in `game/routines.js` (`KINDS`);
-  5. how it looks from far away in `render/distant.js`;
-  6. its build outline in `render/piece-outline.js`, when its outline is not a plain box.
+  2. its model, `m.set` or `add` in `render/engine/models.js` or `render/environment/homestead.js`;
+  3. if it can be crafted, its item in `game/equipment/items.js` and its recipe in `game/equipment/crafting.js`;
+  4. its villager meaning in `game/settlements/routines.js` (`KINDS`);
+  5. how it looks from far away in `render/environment/distant.js`;
+  6. its build outline in `render/engine/piece-outline.js`, when its outline is not a plain box.
   Search an existing piece (`planter` is a good one) across `src` and match every hit.
 - **Saves and ids.** Generated settlements are rebuilt from the seed, but a piece the player has
   placed is saved by its id. Never rename an existing piece id. Add a new one, like the roof
@@ -191,7 +191,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 ## Verify, every time
 
 1. **It builds in Node.** Plan the settlement and count its cells for the building you changed.
-   `planSettlement(seed, cellX, cellZ, natural)` is exported from `world/structures.js`.
+   `planSettlement(seed, cellX, cellZ, natural)` is exported from `world/settlements/structures.js`.
 2. **Look at it in the game.** Start `dev-second` (port 5183) and open a never-used
    `*.localhost` name (see the dev-page memories). `?play` skips the menu, and
    `window.__emberglade` exposes `game`, `camera` and `setView`. Walk or teleport to a village,
