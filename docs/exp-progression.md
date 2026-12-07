@@ -8,10 +8,13 @@ Emberglade scales character levels from Level `1` to `MAX_LEVEL` (`1000`). Every
 
 - **Level 1 to Level 2:** Fixed at `45` XP to pace Hesper's Prologue cleanly.
 - **Level 2 to Level 1000:**
-  - Target kills per level (`killsPerLevel(level)`) climbs from `KILLS_AT_1` (`4.5`) to `KILLS_AT_100` (`16`) via a `0.45` power curve.
-  - From Level `100` to `1000`, `killsPerLevel` climbs linearly from `16` to `KILLS_AT_TOP` (`36`).
+  - The target number of kills per level rises from `4.5` at level 1 to `16` at level 100. The early curve uses an exponent of `0.45`.
+  - From level 100, the kill target rises at relative rates of `2:5:9`. The rate increases at levels 300 and 600.
+  - The curve reaches a target of `36` kills at level 1000. The rate changes do not add sudden jumps to the kill target.
   - `xpToNext(level)` computes `LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)` where `LEVELLED_KILL_SHARE = 0.45`.
   - The result rounds to the nearest `5` XP below Level `10` or nearest `10` XP from Level `10` upward, with a floor of `flatXpToNext(level)`.
+
+Save version 3 keeps each character's level. The migration keeps the same share of XP toward the next level and rounds down to whole XP.
 
 ### `mightAt(level)` Anchor Curve (`src/game/creatures/mythics.js`)
 

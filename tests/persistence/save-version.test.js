@@ -49,6 +49,17 @@ describe('save versions', () => {
     expect(Object.keys(up.save)[0]).toBe('version');
   });
 
+  it('preserves the XP bar fraction when it loads a world on the old curve', () => {
+    const old = world({ version: 2, progress: { level: 600, xp: 181680 } });
+    fakeStorage({ [KEY1]: old });
+    const save = loadSave(1);
+    const progress = { level: 600, xp: 153525 };
+    expect(save.progress).toEqual(progress);
+    expect(upgradeSave(save).save.progress).toEqual(progress);
+    expect(upgradeSave(world({ progress: { level: 99, xp: 400 } })).save.progress)
+      .toEqual({ level: 99, xp: 400 });
+  });
+
   it('refuses a save from a newer build and leaves it untouched', () => {
     const data = world({ version: SAVE_VERSION + 1 });
     expect(upgradeSave(data)).toEqual({ status: 'newer', version: SAVE_VERSION + 1, save: data });

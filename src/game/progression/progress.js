@@ -59,17 +59,22 @@ export const flatXpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (
 
 // Target same-level regular kills per level, rising smoothly from early game through level 1000.
 export const KILLS_AT_1 = 4.5, KILLS_AT_100 = 16, KILLS_AT_TOP = 36;
+const MIDGAME_LEVEL = 300;
+const ENDGAME_LEVEL = 600;
+
+/** Add the slope increases at the two boundaries to the initial slope of 2. */
+const killCurveWeight = (level) => (
+  2 * (level - 100) + 3 * Math.max(0, level - MIDGAME_LEVEL) + 4 * Math.max(0, level - ENDGAME_LEVEL)
+);
+const TOTAL_KILL_CURVE_WEIGHT = killCurveWeight(MAX_LEVEL);
 
 /**
  * Computes the target number of same-level regular mob kills required for a level-up.
  *
- * How: Ramps from `KILLS_AT_1` (4.5) at level 1 to `KILLS_AT_100` (16) at level 100 using a `0.45`
- * power curve, then climbs linearly to `KILLS_AT_TOP` (36) at `MAX_LEVEL` (1000).
- * Why: Previously `xpToNext` used a linear formula up to level 100 while `mightAt().xp` grew
- * exponentially, causing kills per level to drop from 5.7 at level 15 down to 2.0 at level 100.
- * Benefits:
- * - Keeps early onboarding (levels 1–5) crisp while preventing rapid 2-kill power-leveling in levels 30–150.
- * - Produces a continuous, strictly ascending progression pace all the way to level 1000.
+ * How: Use the early power curve through level 100. Then increase the target at relative rates of
+ * 2, 5 and 9, with slope changes at levels 300 and 600.
+ * Why: Give the later levels a steeper climb while keeping early game pacing.
+ * Benefits: The target rises at both boundaries and reaches 36 at level 1000.
  *
  * @param {number} level - Current character level (1–1000).
  * @returns {number} Target same-level kills needed for the next level.
@@ -77,7 +82,7 @@ export const KILLS_AT_1 = 4.5, KILLS_AT_100 = 16, KILLS_AT_TOP = 36;
 export const killsPerLevel = (level) => {
   if (level <= 1) return KILLS_AT_1;
   if (level < 100) return KILLS_AT_1 + (KILLS_AT_100 - KILLS_AT_1) * ((level - 1) / 99) ** 0.45;
-  return KILLS_AT_100 + ((KILLS_AT_TOP - KILLS_AT_100) * (level - 100)) / (MAX_LEVEL - 100);
+  return KILLS_AT_100 + (KILLS_AT_TOP - KILLS_AT_100) * killCurveWeight(level) / TOTAL_KILL_CURVE_WEIGHT;
 };
 
 /**
@@ -89,7 +94,7 @@ export const killsPerLevel = (level) => {
  * Why: Ties level-up requirements directly to mob kill XP across all 1000 levels so neither mid-game
  * regular mobs nor high-tier bosses grant unintended multi-level jumps per kill.
  * Benefits:
- * - Strictly monotonic from level 1 through level 999 with no level-100 discontinuity.
+ * - The XP requirement increases at every level from level 1 through level 999.
  * - Self-balances guild, village, dungeon, and story XP rewards that scale as shares of `xpToNext`.
  *
  * @param {number} level - Current character level (1–1000).
