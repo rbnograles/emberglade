@@ -258,4 +258,33 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
     model.setPresenceAura(g.fear.auraVisual());
     expect(model.presenceInnerRing.material.color.getHex()).toBe(0xc084fc);
   });
+
+  it('emits rising flame and wisp aura sprites instead of swirls for player auras', async () => {
+    const THREE = await import('three');
+    globalThis.document ??= { createElementNS: () => ({ style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} }) };
+    const { Sparks } = await import('../src/render/effects.js');
+    const sparks = new Sparks(new THREE.Scene(), 48);
+
+    expect(sparks.maps.auraFlame).toBeDefined();
+    expect(sparks.maps.auraWisp).toBeDefined();
+    expect(sparks.maps.swirl).toBeDefined();
+
+    for (let i = 0; i < 32; i++) {
+      sparks.aura(0, 0, 0, 0xc084fc, { accent: 0xffd25a, radius: 0.52, intensity: 1.0 });
+    }
+    const emitted = sparks.items.slice(0, 32);
+    const mapsUsed = new Set(emitted.map((it) => it.sprite.material.map));
+    expect(mapsUsed.has(sparks.maps.swirl)).toBe(false);
+    expect(mapsUsed.has(sparks.maps.auraFlame)).toBe(true);
+    expect(mapsUsed.has(sparks.maps.auraWisp)).toBe(true);
+
+    // World motes continue using swirl_white.png unchanged.
+    sparks.mote(0, 0, 0, 0xffffff, 0.4);
+    expect(sparks.items[32].sprite.material.map).toBe(sparks.maps.swirl);
+
+    // Updating scales flames taller than wide without crashing.
+    sparks.update(0.12);
+    const flameItem = emitted.find((it) => it.sprite.material.map === sparks.maps.auraFlame);
+    expect(flameItem.sprite.scale.y).toBeGreaterThan(flameItem.sprite.scale.x);
+  });
 });

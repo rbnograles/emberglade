@@ -11,7 +11,7 @@ import { seesTreasure } from './game/classes.js';
 import { NODE, branchOf } from './game/skilltree.js';
 import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
-import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, logEvent } from './cloud.js';
+import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, deleteWorld, logEvent } from './cloud.js';
 import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements, PROGRESS_SYNC_EVENTS, cloudSyncDelayFor } from './game/cloud-sync.js';
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
@@ -22,7 +22,7 @@ import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
-import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
+import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, saveOwner, setSaveOwner, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { SwordMotion } from './render/sword-motion.js';
 import { KatanaSparks } from './render/katana-fx.js';
@@ -1461,6 +1461,12 @@ if (hasWorld && (setup || quickPlay || takeAutoplay())) {
 cloudReady.then(async () => {
   // When FrontDoor is open, front.start(cloudReady) already runs full startup reconciliation.
   if (!cloud.enabled || !cloud.account || !cloud.invited || cloud.hold || front.open) return;
+  const owner = saveOwner();
+  if (owner && owner !== cloud.userId) {
+    cloud.hold = true;
+    return;
+  }
+  if (!owner && cloud.userId) setSaveOwner(cloud.userId);
   const rows = await fetchAllWorlds();
   if (!rows.length) return;
   const activeSlot = currentSlot();
@@ -1507,6 +1513,7 @@ cloudReady.then(async () => {
 
 $('btn-new').addEventListener('click', async () => {
   if (!await ask({ title: 'Start this world over?', text: 'Everything in this world will be deleted: your base, items and progress. This cannot be undone.', yes: 'Delete and restart', no: 'Keep my world', danger: true })) return;
+  await deleteWorld(currentSlot());
   clearSave();
   discardOnExit = true;
   location.reload();
@@ -3364,8 +3371,8 @@ function step(dt, realDt = dt) {
   if ((moving || game.soarDropping) && !riding && Math.random() < dt * (game.sonicBoosting || game.soarDropping ? 36 : 10)) {
     if (game.soarDropping) sparks.one('square', p.x + (Math.random() - 0.5) * 0.9, playerY + 0.4 + Math.random() * 0.8, p.z + (Math.random() - 0.5) * 0.9, game.hasEffect('fireWalk') ? 0xffb347 : 0xc8f6ff, { vy: 6 + Math.random() * 4, life: 0.25, size: 0.14 });
     else if (game.sonicBoosting) sparks.one('square', p.x + (Math.random() - 0.5) * 0.8, playerY + 0.65 + Math.random() * 0.6, p.z + (Math.random() - 0.5) * 0.8, game.hasEffect('fireWalk') ? 0xffb347 : 0xdff6ff, { vy: 0.2, life: 0.18, size: 0.12 });
-    else if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
-    else if (game.hasEffect('light')) sparks.mote(p.x + (Math.random() - 0.5) * 0.5, playerY + 1.3 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 0.5, 0xffe885, 0.3);
+    else if (game.hasEffect('chillAura')) sparks.aura(p.x, playerY + 0.2, p.z, 0x9beeff, { accent: 0xe6fbff, radius: 0.48, intensity: 0.75 });
+    else if (game.hasEffect('light')) sparks.aura(p.x, playerY + 0.25, p.z, 0xffe885, { accent: 0xfff8cc, radius: 0.45, intensity: 0.7 });
   }
   // gusts torn off the tips of the soaring wings: a few while boosting, a gale through a Double Burst
   if (game.sonicBoosting && !riding && playerModel.wings.visible && Math.random() < dt * (game.sonicBurst ? 40 : 12)) {

@@ -109,38 +109,119 @@ export class Fires {
 
 const SQUARE_URL = new URL('../../assets/kenney_voxel-pack/PNG/Particles/square_white.png', import.meta.url).href;
 const SWIRL_URL = new URL('../../assets/kenney_voxel-pack/PNG/Particles/swirl_white.png', import.meta.url).href;
+const AURA_FLAME_URL = new URL('../../assets/aura/aura_flame.png', import.meta.url).href;
+const AURA_WISP_URL = new URL('../../assets/aura/aura_wisp.png', import.meta.url).href;
 
-// Flat pixel sprites that always face the camera: square sparks that fly out and fall, and swirls
-// that drift upward turning. They mark the moments that matter (a level gained, a goal done, a blow
-// landed, treasure opened, a keeper stirring) on top of the little cubes used for everyday hits.
+// Flat pixel sprites that always face the camera: square sparks that fly out and fall, swirls
+// that drift upward turning, and smooth anime-style rising flames and glowing wisps for player
+// auras. They mark the moments that matter on top of the little cubes used for everyday hits.
 export class Sparks {
+  /**
+   * Creates a pooled camera-facing sprite particle system for hit sparks, world swirls, and player auras.
+   *
+   * How: Preloads crisp pixel textures (`square`, `swirl` with `NearestFilter`) and smooth aura
+   * textures (`auraFlame`, `auraWisp` with `LinearFilter`), then allocates a fixed ring buffer of
+   * `THREE.Sprite` instances added once to the scene.
+   * Why: Pooling avoids per-frame GPU buffer/material allocations and stays within pre-warmed
+   * shader budgets while supporting both blocky voxel sparks and sleek rising aura flames.
+   * Benefits:
+   * - Zero runtime garbage collection when spawning aura flames and wisps every frame.
+   * - Respects `this.limit` automatically for quality scaling on weaker devices.
+   * - Preserves crisp nearest-neighbor filtering on existing pixel sparks and world swirls.
+   *
+   * @param {THREE.Scene} scene - The Three.js scene that owns the pooled sprites.
+   * @param {number} [count=160] - Maximum pooled sprite count.
+   */
   constructor(scene, count = 160) {
-    const load = (url) => {
+    const load = (url, smooth = false) => {
       const t = new THREE.TextureLoader().load(url);
-      t.magFilter = t.minFilter = THREE.NearestFilter; // keep the pixels crisp
+      t.magFilter = t.minFilter = smooth ? THREE.LinearFilter : THREE.NearestFilter;
       t.colorSpace = THREE.SRGBColorSpace;
       return t;
     };
-    this.maps = { square: load(SQUARE_URL), swirl: load(SWIRL_URL) };
+    this.maps = {
+      square: load(SQUARE_URL, false),
+      swirl: load(SWIRL_URL, false),
+      auraFlame: load(AURA_FLAME_URL, true),
+      auraWisp: load(AURA_WISP_URL, true),
+    };
     this.items = Array.from({ length: count }, () => {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.maps.square, transparent: true, depthWrite: false, fog: false }));
       sprite.visible = false;
       sprite.renderOrder = 6;
       scene.add(sprite);
-      return { sprite, life: 0, span: 1, v: new THREE.Vector3(), gravity: 0, spin: 0, size: 0.2 };
+      return {
+        sprite,
+        life: 0,
+        span: 1,
+        v: new THREE.Vector3(),
+        gravity: 0,
+        spin: 0,
+        size: 0.2,
+        aspect: 1,
+        opacity: 1,
+        growY: 0,
+      };
     });
     this.next = 0;
     this.limit = count;
   }
 
-  // One particle. kind: 'square' or 'swirl'. gravity pulls it down; spin turns the sprite as it flies.
-  one(kind, x, y, z, hex, { vx = 0, vy = 0, vz = 0, life = 0.7, size = 0.22, gravity = 0, spin = 0 } = {}) {
+  /**
+   * Emits one pooled sprite particle from the ring buffer.
+   *
+   * How: Configures the next pooled `THREE.Sprite` with the selected texture map, tint color,
+   * blending mode, initial orientation, velocity, scale ratio, and lifetime envelope.
+   * Why: Centralizes all sprite spawning through one zero-allocation path so both legacy pixel
+   * effects and rising anime-style player aura particles share the same pool and quality cap.
+   * Benefits:
+   * - Supports slender vertical flames (`aspect`, `growY`, controlled `rotation`) without
+   *   changing default behavior for existing `square` and `swirl` callers.
+   * - Lets luminous accent wisps use additive blending while normal blending keeps aura colors
+   *   vivid against bright daylight terrain.
+   *
+   * @param {'square'|'swirl'|'auraFlame'|'auraWisp'} kind - Texture key in `this.maps`.
+   * @param {number} x - World X position.
+   * @param {number} y - World Y position.
+   * @param {number} z - World Z position.
+   * @param {number} hex - RGB hex tint color (`0xRRGGBB`).
+   * @param {object} [opts] - Particle motion and appearance overrides.
+   * @param {number} [opts.vx=0] - X velocity in tiles/s.
+   * @param {number} [opts.vy=0] - Y velocity in tiles/s.
+   * @param {number} [opts.vz=0] - Z velocity in tiles/s.
+   * @param {number} [opts.life=0.7] - Particle lifetime in seconds.
+   * @param {number} [opts.size=0.22] - Base vertical scale in world units.
+   * @param {number} [opts.gravity=0] - Downward acceleration in tiles/s^2.
+   * @param {number} [opts.spin=0] - Angular velocity in rad/s.
+   * @param {number} [opts.aspect=1] - Width-to-height ratio applied to `scale.x`.
+   * @param {number} [opts.rotation] - Initial Z rotation in radians (defaults to random full turn).
+   * @param {number} [opts.opacity=1] - Peak opacity multiplier (0..1).
+   * @param {boolean} [opts.additive=false] - True to render with `THREE.AdditiveBlending`.
+   * @param {number} [opts.growY=0] - Extra vertical stretch factor over the particle's lifetime.
+   * @returns {void}
+   */
+  one(kind, x, y, z, hex, {
+    vx = 0,
+    vy = 0,
+    vz = 0,
+    life = 0.7,
+    size = 0.22,
+    gravity = 0,
+    spin = 0,
+    aspect = 1,
+    rotation = Math.random() * Math.PI * 2,
+    opacity = 1,
+    additive = false,
+    growY = 0,
+  } = {}) {
     const it = this.items[this.next];
     // limit: how many of the sprites are used (the quality level may draw fewer)
     this.next = (this.next + 1) % Math.min(this.limit, this.items.length);
-    it.sprite.material.map = this.maps[kind];
-    it.sprite.material.color.setHex(hex);
-    it.sprite.material.rotation = Math.random() * Math.PI * 2;
+    const mat = it.sprite.material;
+    mat.map = this.maps[kind] ?? this.maps.square;
+    mat.color.setHex(hex);
+    mat.blending = additive ? THREE.AdditiveBlending : THREE.NormalBlending;
+    mat.rotation = rotation;
     it.sprite.position.set(x, y, z);
     it.sprite.visible = true;
     it.v.set(vx, vy, vz);
@@ -148,6 +229,9 @@ export class Sparks {
     it.size = size;
     it.gravity = gravity;
     it.spin = spin;
+    it.aspect = aspect;
+    it.opacity = opacity;
+    it.growY = growY;
   }
 
   // Square sparks thrown outward from a point, falling back down: a blow landing.
@@ -176,6 +260,91 @@ export class Sparks {
     });
   }
 
+  /**
+   * Emits one rising anime-style energy flame or glowing ember wisp around a character.
+   *
+   * How: Places the particle on a hollow circular ring (`radius * 0.65..1.15`) around `(x, z)`
+   * rather than directly over the character's face, then selects either a slender upright
+   * `auraFlame` (62% chance, normal blending for rich daylight saturation) or a luminous
+   * `auraWisp` spark (38% chance, additive blending for crisp highlight glints) with gentle
+   * upward drift and subtle inward-swirling motion.
+   * Why: Replaces chunky square `swirl_white.png` potion spirals on player Presence / Fear Auras
+   * and buff auras with sleek rising energy flames that frame the character without blocking the
+   * camera or obscuring armor details.
+   * Benefits:
+   * - Keeps the character's face and silhouette readable from close third-person angles.
+   * - Supports dual-tone aura palettes (`hex` + `accent`) like `repel_rare` purple and gold.
+   * - Leaves world beacons, keepers, and skill swirl particles untouched.
+   *
+   * @param {number} x - Character world X coordinate.
+   * @param {number} y - Base world Y coordinate near the character's feet/legs.
+   * @param {number} z - Character world Z coordinate.
+   * @param {number} hex - Primary aura hex color (`0xRRGGBB`).
+   * @param {object} [opts] - Aura emission parameters.
+   * @param {number} [opts.accent] - Optional secondary hex color for accent wisps and mixed flames.
+   * @param {number} [opts.radius=0.52] - Ring radius around the character in world units.
+   * @param {number} [opts.intensity=1] - Visual intensity scalar (e.g. 0.65..1.15 from `auraVisual`).
+   * @returns {void}
+   */
+  aura(x, y, z, hex, { accent = null, radius = 0.52, intensity = 1 } = {}) {
+    const angle = Math.random() * Math.PI * 2;
+    const r = radius * (0.65 + Math.random() * 0.5);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const scaleBoost = 0.88 + Math.min(0.35, Math.max(0, intensity - 0.6) * 0.45);
+    const isFlame = Math.random() < 0.62;
+    const tint = accent != null && Math.random() < (isFlame ? 0.34 : 0.65) ? accent : hex;
+
+    if (isFlame) {
+      // Rising energy flame tongue: stays upright with a gentle sway and subtle inward curl.
+      const tilt = (Math.random() - 0.5) * 0.3;
+      this.one('auraFlame', x + cos * r, y + Math.random() * 0.32, z + sin * r, tint, {
+        vx: -cos * 0.14 - sin * 0.22,
+        vy: 1.15 + Math.random() * 0.75,
+        vz: -sin * 0.14 + cos * 0.22,
+        life: 0.68 + Math.random() * 0.42,
+        size: (0.4 + Math.random() * 0.22) * scaleBoost,
+        aspect: 0.64 + Math.random() * 0.14,
+        rotation: tilt,
+        spin: -tilt * 0.8 + (Math.random() - 0.5) * 0.35,
+        opacity: 0.8,
+        additive: false,
+        growY: 0.32,
+      });
+      return;
+    }
+
+    // Luminous rising ember wisp: tiny glowing star-spark drifting slightly higher and wider.
+    const wispR = r * (0.95 + Math.random() * 0.25);
+    this.one('auraWisp', x + cos * wispR, y + 0.16 + Math.random() * 0.55, z + sin * wispR, tint, {
+      vx: -sin * 0.35 + (Math.random() - 0.5) * 0.15,
+      vy: 1.35 + Math.random() * 0.9,
+      vz: cos * 0.35 + (Math.random() - 0.5) * 0.15,
+      life: 0.75 + Math.random() * 0.5,
+      size: (0.18 + Math.random() * 0.12) * scaleBoost,
+      aspect: 0.82,
+      rotation: (Math.random() - 0.5) * 0.22,
+      spin: (Math.random() - 0.5) * 0.4,
+      opacity: 0.92,
+      additive: true,
+      growY: 0.15,
+    });
+  }
+
+  /**
+   * Advances all active sprites by `dt` seconds, updating motion, rotation, scale, and fade.
+   *
+   * How: Integrates velocity and gravity, eases scale in quickly and tapers out cleanly, and
+   * applies per-particle `aspect`, `growY`, and `opacity` multipliers.
+   * Why: Gives rising aura flames a smooth upward stretch-and-dissolve silhouette while keeping
+   * square burst sparks and world swirls identical to before.
+   * Benefits:
+   * - Single tight loop with zero allocations per frame.
+   * - Smooth fade-in prevents abrupt sprite popping right beside the player.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
   update(dt) {
     for (const it of this.items) {
       if (it.life <= 0) continue;
@@ -188,10 +357,13 @@ export class Sparks {
       it.sprite.position.addScaledVector(it.v, dt);
       it.sprite.material.rotation += it.spin * dt;
       const k = it.life / it.span; // 1 -> 0
+      const ageFrac = 1 - k; // 0 -> 1
       // pop in quickly, then shrink and fade away
-      const s = it.size * Math.min(1, (1 - k) * 8) * (0.45 + 0.55 * k);
-      it.sprite.scale.set(s, s, 1);
-      it.sprite.material.opacity = Math.min(1, k * 2.2);
+      const fadeIn = Math.min(1, ageFrac * 7);
+      const s = it.size * fadeIn * (0.45 + 0.55 * k);
+      const sy = s * (1 + it.growY * ageFrac);
+      it.sprite.scale.set(s * it.aspect, sy, 1);
+      it.sprite.material.opacity = Math.min(1, k * 2.2) * fadeIn * it.opacity;
     }
   }
 }

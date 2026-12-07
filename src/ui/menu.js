@@ -154,9 +154,24 @@ export function buildMenu(game, hooks) {
     paintAccount();
   };
   paintAccount();
-  // signed out, the game goes back to the log-in screen: there is no playing without an account
-  $('btn-signout').addEventListener('click', async () => {
-    hooks.beforeLeave(false);
+  /**
+   * Signs out from the pause menu after uploading the active world to Supabase, then clears cached
+   * local worlds and reloads back to the account screen.
+   *
+   * How: Disables the button to stop duplicate clicks, awaits `syncWorld()` when signed in and
+   * invited, calls `hooks.beforeLeave(true)` so `beforeunload` cannot rewrite local saves after
+   * sign-out clears them, awaits `signOut()`, and reloads the page.
+   * Why: Previously `hooks.beforeLeave(false)` triggered an unawaited flush and left the outgoing
+   * account's worlds in `localStorage` for the next user who signed in on this browser.
+   * Benefits:
+   * - Protects outgoing player progress before ending the session.
+   * - Guarantees a clean login screen with no leftover Continue worlds for the next account.
+   */
+  $('btn-signout').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    if (cloud.account && cloud.invited) await syncWorld(game, currentSlot(), true);
+    hooks.beforeLeave(true);
     await signOut();
     location.reload();
   });

@@ -1,6 +1,6 @@
 import { summarise, summariseAccomplishments } from './game/summary.js';
 import { normalizeCloudRow } from './game/leaderboard.js';
-import { writeSave, holdsNewerSave } from './game/save.js';
+import { writeSave, holdsNewerSave, clearAllSaves } from './game/save.js';
 import { extractPreferences } from './game/cloud-sync.js';
 import { settings } from './settings.js';
 
@@ -159,17 +159,50 @@ export async function signIn(name, password, inviteCode) {
   return { ok: true, message: 'Signed in.' };
 }
 
-// Back to a guest: this device keeps its worlds, but stops sharing them with the account.
-// The guest session itself is ended too, so the device starts again as somebody new.
+/**
+ * Signs out of the active cloud account, clears any pending debounced syncs, and removes cached
+ * local world slots from `localStorage` so the next account starts with a clean slate.
+ *
+ * How: Flushes any queued debounced cloud sync while still authenticated, cancels any remaining
+ * timer, calls `logout_account` and `client.auth.signOut()`, wipes local save slots via
+ * `clearAllSaves()`, resets in-memory `cloud` state, and opens a fresh anonymous guest session.
+ * Why: Previously `signOut()` left the outgoing account's worlds in `localStorage` and could leave
+ * a pending debounced sync timer alive, causing a newly signed-up or signed-in account on the same
+ * browser to see the prior account's Continue button and upload those worlds to its own cloud rows.
+ * Benefits:
+ * - Saves pending progress for the outgoing account before ending the session.
+ * - Guarantees zero cross-account world leakage on shared browsers.
+ *
+ * @returns {Promise<void>}
+ */
 export async function signOut() {
   const client = await connect();
-  if (!client) return;
+  if (!client) {
+    if (pendingSyncTimer) {
+      clearTimeout(pendingSyncTimer);
+      pendingSyncTimer = null;
+    }
+    pendingSyncArgs = null;
+    clearAllSaves();
+    return;
+  }
+  try {
+    if (cloud.account && cloud.invited) await flushCloudSync();
+  } catch {
+    // proceed with sign-out even if the final flush fails
+  }
+  if (pendingSyncTimer) {
+    clearTimeout(pendingSyncTimer);
+    pendingSyncTimer = null;
+  }
+  pendingSyncArgs = null;
   try {
     await client.rpc('logout_account');
   } catch {
     // nothing to log out of
   }
   await client.auth.signOut();
+  clearAllSaves();
   ready = null;
   cloud.userId = cloud.account = null;
   cloud.invited = false;
@@ -408,6 +441,33 @@ export async function fetchAllWorlds() {
   const rows = await attempt('Loading worlds from the cloud', (c) =>
     c.from('saves').select('slot, data, day, level, updated_at').eq('user_id', cloud.userId).order('slot', { ascending: true }));
   return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Deletes a single world slot from Supabase `public.saves` for the signed-in account.
+ *
+ * How: Executes a delete on `public.saves` filtered by `(user_id, slot)` when cloud is enabled
+ * and an invited account is active, and cancels any queued sync targeting that same slot.
+ * Why: Deleting a world locally in Load World previously left its cloud row intact, causing
+ * `reconcile()` to immediately re-download the deleted world on reload.
+ * Benefits:
+ * - Deleting a world in Load World stays deleted across reloads and devices.
+ *
+ * @param {number} slot - World slot (1–3).
+ * @returns {Promise<boolean>} True if deleted (or cloud is disabled / not signed in).
+ */
+export async function deleteWorld(slot) {
+  if (pendingSyncArgs?.slot === slot) {
+    if (pendingSyncTimer) {
+      clearTimeout(pendingSyncTimer);
+      pendingSyncTimer = null;
+    }
+    pendingSyncArgs = null;
+  }
+  if (!cloud.enabled || !cloud.userId || !cloud.account || !cloud.invited) return true;
+  const res = await attempt('Deleting from the cloud', (c) =>
+    c.from('saves').delete().eq('user_id', cloud.userId).eq('slot', slot));
+  return res !== null;
 }
 
 // Add a line to the milestone log.
