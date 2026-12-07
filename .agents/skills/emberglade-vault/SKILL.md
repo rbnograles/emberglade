@@ -36,7 +36,8 @@ Run from the root of the checkout being described (the main checkout `D:\Code\Ga
 or a worktree). It needs only Node and git.
 
 1. **Load context.** Read `Emberglade/00 - Start Here.md` and `Emberglade/Maps/Vault Sync Report.md`.
-   If the task is in one area, read that system note too.
+   Read the notes for the area you plan to change. Use Obsidian Graph View when you need to
+   trace links between notes or systems. If Obsidian is unavailable, follow the note links.
 2. **Check drift.**
    ```powershell
    node .agents/skills/emberglade-vault/scripts/sync-vault.mjs --check

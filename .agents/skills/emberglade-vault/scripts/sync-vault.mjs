@@ -3,7 +3,7 @@
 // one note per repo file (what it does, imports, importers, tests, docs that mention it), folder and
 // system maps and a sync report. Text outside the vault-sync markers is never touched.
 //
-//   node .claude/skills/emberglade-vault/scripts/sync-vault.mjs              write the vault
+//   node .agents/skills/emberglade-vault/scripts/sync-vault.mjs              write the vault
 //   ... --check                       report drift since the last sync and lint links; write nothing
 //   ... --prune                       move notes whose repo file is gone to <base>/Archive
 //   ... --vault <dir> --repo <dir>    other locations (default vault: $EMBERGLADE_VAULT, else Ryan's)
@@ -790,6 +790,19 @@ if (PRUNE && !CHECK) {
   }
 }
 
+/**
+ * Checks active Emberglade vault notes and canvases for broken wikilinks or missing file nodes.
+ *
+ * How: Walks the vault tree, collects all existing and pending note paths, then scans active
+ * Markdown and `.canvas` files under `<base>/` (excluding `<base>/Archive/`) plus `lintFolders`.
+ * Why: Archived notes moved by `--prune` hold historical links to other deleted repo files that
+ * should not trigger false broken-link errors on active vault syncs.
+ * Benefits:
+ * - Keeps active hand-written notes and generated maps 100% link-verified.
+ * - Preserves pruned historical notes in `<base>/Archive/` without breaking `--check`.
+ *
+ * @returns {Array<{in: string, to: string}>} List of broken link targets in active notes.
+ */
 function lint() {
   const mdFiles = [];
   const walk = (d) => {
@@ -808,7 +821,7 @@ function lint() {
     byBase.set(b, (byBase.get(b) ?? 0) + 1);
   }
   const broken = [];
-  for (const p of mdFiles.filter((f) => f.startsWith(`${BASE}/`) || (CONFIG.lintFolders ?? []).some((d) => f.startsWith(`${d}/`)))) {
+  for (const p of mdFiles.filter((f) => (f.startsWith(`${BASE}/`) && !f.startsWith(`${BASE}/Archive/`)) || (CONFIG.lintFolders ?? []).some((d) => f.startsWith(`${d}/`)))) {
     if (!p.endsWith('.md') && !p.endsWith('.canvas')) continue;
     const text = CHECK && writes.has(p) ? `${writes.get(p).body}` : readVault(p);
     if (p.endsWith('.canvas')) {
