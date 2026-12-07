@@ -140,8 +140,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
 
 - **Plan block for tile.** Copy the footprint one Minecraft block to one tile.
 - **Count floors, not blocks, for height.** A Minecraft floor (usually 4 to 5 blocks with its
-  ceiling) is one Emberglade storey. A storey is 1.5 tiles tall (`STOREY_TILES`), about one
-  person.
+  ceiling) is one Emberglade storey. The building kit expands each room storey into two one-block layers.
 - **Details smaller than a block become voxels inside a piece.** Stair blocks used as sills,
   trapdoors as shutters, fences as railings and buttons as studs can't be placed as pieces. They
   are carved into a piece's own `Vox` model: the window model carries its frame, sill and
@@ -152,6 +151,13 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
   examples. Never use one flat colour per piece.
 
 ## The code
+
+- Extend `StructureGenerator` for a new site. Give the site its own file and implement `layout(plan, ...args)`.
+  Use `generate()` from the site descriptor so the compiler checks pieces and layer limits.
+- Use `timberHouse()` from `building-kit.js` for an occupied building. It applies `InteriorDesigner` and reserves stair space.
+  Choose the room's purpose with the `interior` option. For an authored room, place fixtures clear of every entrance and landing.
+- Use `StairLayout.outdoor()` for broad approach stairs. Match each terrain rise to the stair piece.
+  Test ascent and descent in the game. Include a path along the seam between two lanes.
 
 - **`Plan`** (`world/settlements/structures.js`) holds cells keyed `"x,z"`. Each cell is `{ obj, floor, roof,
   up }`, and `up[level]` holds the storeys above the ground.

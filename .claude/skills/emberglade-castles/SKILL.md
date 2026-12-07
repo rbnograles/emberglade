@@ -1,6 +1,6 @@
 ---
 name: emberglade-castles
-description: How Emberglade castles, towers, curtain walls, gatehouses, castle approach roads, keeps, great halls, lighthouses and watchtowers are designed to read as polished, how a castle grows from a single tower to a crowned citadel, and how that maps onto castle(), roundTower, curtain and the fortress tiers (src/world/settlements/structures.js, src/world/settlements/fortresses.js). Use when building or changing a castle, fortress, keep, tower, wall, gate, spire, battlement, lighthouse or castle road, when sizing a fortress tier, when laying out what raids attack, or when the user sends Minecraft castle references ("bigger castle", "ganito yung castle").
+description: How Emberglade castles, towers, curtain walls, gatehouses, castle approach roads, keeps, great halls, lighthouses and watchtowers are designed to read as polished, how a castle grows from a single tower to a crowned citadel, and how that maps onto CastleCityGenerator, roundTower, curtain and the fortress tiers (src/world/settlements/castle-city.js, src/world/settlements/fortresses.js). Use when building or changing a castle, fortress, keep, tower, wall, gate, spire, battlement, lighthouse or castle road, when sizing a fortress tier, when laying out what raids attack, or when the user sends Minecraft castle references ("bigger castle", "ganito yung castle").
 ---
 
 # Emberglade castles
@@ -24,7 +24,7 @@ The river town (part 1, `docs/superpowers/plans/2026-12-04-castle-river-town.md`
 `INNER_WALL` 9, `INNER_TOWER` 14, `KEEP` 10, `GREAT_TOWER` 18. 18 is `TOP_LEVEL` (`worldstate.js`), the
 highest storey the world keeps, so nothing may go higher without raising that cap. Wall walks are
 `paving`, and `castleWallPosts` accepts either floor. The outer ward is a canal town: see
-`canalAt`, `castleWater` and `townRow` in `structures.js`.
+`canalAt`, `castleWater` and `townRow` in `castle-city.js`.
 - **Draw distance:** past about 60 tiles the game draws only the far-land terrain, so a castle does not
   yet show on the skyline from the town or the road. A distant silhouette is a follow-up.
 
@@ -129,7 +129,10 @@ the lake tower, the stage ladder, and the mine under the castle. The phased plan
 
 ## The code
 
-- **`castle(rand, court, design, shapeSpec)`** (`world/settlements/structures.js`) builds, in order:
+- Extend `StructureGenerator` for new castle types. Use `building-kit.js` for towers, curtain walls and roof courses. Check the wall-to-roof join from below.
+- Use `StairLayout.outdoor()` for the approach. Test walking up and down along a tile seam. Inside towers, keep the turn and landing free of fixtures, then climb consecutive flights with normal movement.
+
+- **`CastleCityGenerator.layout()`** (`world/settlements/castle-city.js`) builds, in order:
   1. the inner yard, its curtain (`curtain`, `INNER_WALL` = 7 storeys) and the gate block;
   2. six round towers (`INNER_TOWER`);
   3. the keep, from `KEEPS.palace`, `KEEPS.donjon` or `KEEPS.hall`, chosen by `castleDesign`;

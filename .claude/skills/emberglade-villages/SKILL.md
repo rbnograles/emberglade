@@ -1,6 +1,6 @@
 ---
 name: emberglade-villages
-description: How an Emberglade village or town is laid out and landscaped so it reads as a lived-in place, not a grid of houses on a flat pad, and how that maps onto village() and settlementGround in src/world/settlements/structures.js. Use when changing a village or town layout, its streets, paths, plazas, terraces, retaining walls, ponds, fields and farms, lanterns, trees and hedges, market or harbour quarters, a region's town style (desert, harbour, snow, blossom), how villagers fill it, or when the user sends Minecraft village, farm or landscaping references.
+description: How an Emberglade village or town is laid out and landscaped so it reads as a lived-in place, not a grid of houses on a flat pad, and how that maps onto VillageGenerator and settlementGround in src/world/settlements/structures.js. Use when changing a village or town layout, its streets, paths, plazas, terraces, retaining walls, ponds, fields and farms, lanterns, trees and hedges, market or harbour quarters, a region's town style (desert, harbour, snow, blossom), how villagers fill it, or when the user sends Minecraft village, farm or landscaping references.
 ---
 
 # Emberglade villages
@@ -118,7 +118,10 @@ patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
 
 ## The code
 
-- **`village(rand, shapeSpec)`** (`world/settlements/structures.js`) builds one village plan, out to
+- Give each new settlement type its own module under `src/world/settlements/`. Extend `StructureGenerator` and call `generate()` from its site descriptor. See `village.js` and `blossom-village.js`.
+- Use the shared house kit for occupied rooms. Keep furniture clear of entrances and stair landings. For terraces, match the terrain rise to the steps and walk the full approach in both directions.
+
+- **`VillageGenerator.layout(plan, rand, shapeSpec, biome)`** (`world/settlements/village.js`) builds one village plan, out to
   `VILLAGE_R` (57) tiles:
   1. the core square, ±5 tiles of `stone_floor`, with the hearth, well, workbench and tables;
   2. boulevards 3 tiles wide, out to the shaped wall;
