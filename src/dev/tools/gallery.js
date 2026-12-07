@@ -57,14 +57,16 @@ function skillsOf(kind, spec) {
     out.push({ ic: '➶', kind: 'Ranged', name: SHOT_NAMES[shot] ?? shot, c: '#3a8fd8', play: { type: 'shot', shot, volley },
       text: `Keeps its distance and throws ${(SHOT_NAMES[shot] ?? shot).toLowerCase()} for ${blow}${volley > 1 ? ` in a fan of ${volley}` : ''}, flying ${SHOT_SPEED[shot] ?? '?'} tiles a second.` });
   }
-  if (!spec.ranged || !shot || kind === 'manticore') {
-    const claw = kind === 'manticore';
-    out.push({ ic: '⚔', kind: 'Melee', name: claw ? 'Claw Slash' : 'Strike', c: '#8a6a4a', play: { type: 'strike' },
-      text: claw ? `Slashes at close range for ${blow}.` : `Closes in and strikes for ${blow} a blow.` });
+  if (!spec.ranged || !shot || kind === 'manticore' || kind === 'stormmare') {
+    const claw = kind === 'manticore', hoof = kind === 'stormmare';
+    out.push({ ic: '⚔', kind: 'Melee', name: claw ? 'Claw Slash' : hoof ? 'Hoof Strike' : 'Strike', c: '#8a6a4a', play: { type: 'strike' },
+      text: claw ? `Slashes at close range for ${blow}.` : hoof ? `Rears and strikes with its forehooves at close range for ${blow}.` : `Closes in and strikes for ${blow} a blow.` });
   }
   const thrown = THROW_SHOTS[kind];
   if (thrown) out.push({ ic: '☄', kind: 'Thrown', name: `Hurl ${(SHOT_NAMES[thrown] ?? thrown).toLowerCase()}`, c: '#c87a3a', play: { type: 'throw', shot: thrown }, text: 'Throws at what it cannot reach: flyers, cliff tops and anything across water.' });
-  if (canFlyKind(kind)) out.push({ ic: '✈', kind: 'Trait', name: 'Flight', c: '#5ab0c8', text: 'Takes to the air to chase you up cliffs and over walls.' });
+  const breaksOut = isGreat(spec.tier) && !spec.sea && !spec.twelve && !spec.story; // keeps a pit, and breaks loose from it
+  if (canFlyKind(kind)) out.push({ ic: '✈', kind: 'Trait', name: 'Flight', c: '#5ab0c8', text: breaksOut ? 'Fights on the floor of its pit. When it breaks loose, it flies out and over walls.' : 'Takes to the air to chase you up cliffs and over walls.' });
+  else if (breaksOut) out.push({ ic: '⤒', kind: 'Trait', name: 'Great leap', c: '#a87a4a', text: 'When it breaks loose, it jumps out of its pit and over cliffs.' });
   if (spec.sea) out.push({ ic: '≈', kind: 'Trait', name: 'Deep hunter', c: '#26889a', text: 'Lives in deep salt water and hunts swimmers. It cannot follow you into a boat.' });
   if (spec.hours === 'day') out.push({ ic: '☀', kind: 'Trait', name: 'Daywalker', c: '#d8a020', text: 'Walks only while the sun is up.' });
   if (spec.hours === 'night') out.push({ ic: '☾', kind: 'Trait', name: 'Nightwalker', c: '#6a4ab8', text: 'Comes out only at night.' });
@@ -276,7 +278,7 @@ function select(kind) {
   world.projectiles.length = 0;
   world.enemies = [{ id: ++uid, kind, x: 0, y: 0, z: 0, dir: spin, hp: ENEMY_KINDS[kind].hp, moving: false, strike: 0, stun: 0 }];
   view.game = world;
-  const motionPreview = kind === 'cockatrice' || kind === 'manticore' || kind === 'petalhopper';
+  const motionPreview = kind === 'cockatrice' || kind === 'manticore' || kind === 'stormmare' || kind === 'petalhopper';
   view.update(0, motionPreview ? -uid : 0); // measure these rigs before their tails start to sway
   $('rest').parentElement.hidden = $('sprint').parentElement.hidden = $('slash').hidden = !motionPreview;
   $('rest').checked = $('sprint').checked = false;
@@ -329,7 +331,7 @@ function play(p) {
   const fx = Math.cos(dir), fz = -Math.sin(dir), from = Math.max(0.6, size.y * 0.55), front = Math.max(size.x, size.z) * 0.35;
   // the Titan gathers itself first, as in the game: the wind-up runs, then what it throws flies
   const titan = !!view.kinds[e.kind]?.titan, cockatrice = e.kind === 'cockatrice';
-  const timedPose = cockatrice || e.kind === 'manticore';
+  const timedPose = cockatrice || e.kind === 'manticore' || e.kind === 'stormmare';
   const wait = titan && p.type === 'roar' ? 2 : titan || timedPose ? p.skill?.windup ?? 0 : 0;
   const later = (ms, fn) => timers.push(setTimeout(fn, ms + wait * 1000));
   const chargeTime = cockatrice && p.type === 'line' ? (p.skill.steps - 1) * CHARGE_STEP_TIME : 0;
@@ -341,7 +343,7 @@ function play(p) {
   const ring = (a) => [Math.cos(a) * front, -Math.sin(a) * front]; // a point on its edge, facing a
   const shotOf = p.shot ?? p.skill?.shot ?? k.shot ?? 'barb';
   e.strike = wait ? 0 : 0.35;
-  e.clawStrike = e.kind === 'manticore' && p.type === 'strike';
+  e.clawStrike = (e.kind === 'manticore' || e.kind === 'stormmare') && p.type === 'strike';
   if (p.type === 'shot') {
     const n = p.volley ?? 1;
     for (let i = 0; i < n; i++) shoot(shotOf, dir + (n > 1 ? (i - (n - 1) / 2) * 0.25 : 0));

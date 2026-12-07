@@ -15,7 +15,7 @@ import { Territories, TERRITORY_RADIUS } from '../creatures/territories.js';
 import { HiddenBeasts } from '../creatures/hidden-beasts.js';
 import { Disasters, DEFENDER_SHARE } from '../creatures/disasters.js';
 import { Raids } from './raids.js';
-import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from '../creatures/giants.js';
+import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, vaultStep, GIANT_REACH_HEIGHT } from '../creatures/giants.js';
 import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH, CHARGE_STEP_TIME, skillEveryOf, roarOf } from '../combat/bossfight.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from '../equipment/gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
@@ -6494,7 +6494,7 @@ export class Game {
       if (!e.disaster && this.fear?.isCowed?.(e)) {
         e.fear = Math.max(e.fear ?? 0, FEAR_FLEE);
       }
-      const clawReady = e.kind === 'manticore' && !e.flying && hunting && !winding && e.cool <= 0 &&
+      const clawReady = (e.kind === 'manticore' || e.kind === 'stormmare') && !e.flying && hunting && !winding && e.cool <= 0 &&
         e.stun <= 0 && !(e.fear > 0) && Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : 1.1) &&
         Math.hypot(d, qy - e.y) < strikeAt && !this.campWardAt(quarry.x, quarry.z, qy) &&
         this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z);
@@ -6580,7 +6580,7 @@ export class Game {
         : giant
           ? giantFloor(this, e)
           : (this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y));
-      const wantAir = !guardingBoss && canFly && hunting && !sea && !e.disaster && d < sightRange && (
+      const wantAir = !guardingBoss && !e.vault && canFly && hunting && !sea && !e.disaster && d < sightRange && (
         qy > baseLandY + 1.4 ||
         (e.flying && qy > baseLandY + 0.6) ||
         (!giant && moved && !canStand(e.x + mx, e.z + mz))
@@ -6604,6 +6604,8 @@ export class Game {
           e.y = postFloor;
           delete e.flying;
         }
+      } else if (giant && e.vault) {
+        moved = vaultStep(this, e, dt); // a loose giant on its way over a wall (giants.js)
       } else if (giant) {
         const len = Math.hypot(mx, mz);
         if (knocked) {
@@ -6633,7 +6635,7 @@ export class Game {
           ? Math.max(0, (p.y - 0.9) - WATER_Y)
           : (py > top ? py - top : py < e.y ? e.y - py : 0);
         reach = Math.hypot(d, dy);
-      } else if (!e.flying) {
+      } else if (!e.flying && !e.vault) {
         if (giant) e.y = giantFloor(this, e);
         else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       }
@@ -7832,7 +7834,7 @@ export class Game {
       this.quakes.splice(this.quakes.indexOf(q), 1);
       const spec = ENEMY_KINDS[q.kind], e = q.by;
       if (q.kind === 'cockatrice' && (q.look === 'slam' || q.look === 'nova')) e.strike = 0.35;
-      if (q.kind === 'manticore' && (q.look === 'barrage' || q.look === 'nova' || q.fireLine)) e.strike = 0.35;
+      if ((q.kind === 'manticore' || q.kind === 'stormmare') && (q.look === 'barrage' || q.look === 'nova' || q.fireLine)) e.strike = 0.35;
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
       if (q.rushTo) {
         const { x: rx, z: rz, home } = q.rushTo;
