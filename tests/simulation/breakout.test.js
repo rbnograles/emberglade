@@ -8,7 +8,7 @@ import { TERRITORY_RADIUS, RETURN_DAYS } from '../../src/game/creatures/territor
 import { isGiant, smashable } from '../../src/game/creatures/giants.js';
 import {
   FIRST_DISASTER, BREAKOUT_EVERY, WARN_DAYS, BREAKOUT_FROM, CASTLE_REACH,
-  VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS, RAID_DAYS, raidDays, BREAKOUT_GUIDE_ID,
+  VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS, RAID_DAYS, raidDays, BREAKOUT_GUIDE_ID, MAX_VILLAGE_STOPS,
 } from '../../src/game/creatures/disasters.js';
 import { whereTo } from '../../src/game/story/guide.js';
 import { DAY_SECONDS } from '../../src/game/simulation/game.js';
@@ -33,11 +33,11 @@ const heralds = (g) => {
   return told;
 };
 const landTerritories = (g) => g.territories.near(0, 0, 3000).filter((t) => !t.sea);
-// a territory with a village on its way to the castle nearest it
+// a territory whose breakout wrecks a village before it comes to a castle
 const withVillage = (g) => {
   for (const t of landTerritories(g)) {
-    const castle = g.disasters.castleFor(t), stops = castle && g.disasters.route(t, castle);
-    if (stops?.length > 1) return { t, castle, stops };
+    const stops = g.disasters.route(t);
+    if (stops?.length > 1) return { t, castle: g.disasters.settlement(stops.at(-1).key), stops };
   }
   return null;
 };
@@ -156,7 +156,7 @@ describe('the Low Ember breakout', () => {
   });
 
 
-  it('warns the world three days ahead of a creature near the player, marching on the castle nearest its home', () => {
+  it('warns the world three days ahead of a creature near the player, marching on the castle at the end of its route', () => {
     const g = veteran(newGame()), told = heralds(g), t = landTerritories(g).find((x) => g.disasters.castleFor(x));
     goTo(g, t.x + 40, t.z);
     expect(g.disasters.next).toBe(FIRST_DISASTER);
@@ -169,9 +169,8 @@ describe('the Low Ember breakout', () => {
     expect(c.day).toBe(FIRST_DISASTER);
     expect(home.sea).toBe(false);
     expect(Math.hypot(home.x - g.player.x, home.z - g.player.z)).toBeLessThanOrEqual(BREAKOUT_FROM);
-    const away = (s) => Math.hypot(s.x - home.x, s.z - home.z);
-    const castles = g.gen.settlementsNear(home.x, home.z, CASTLE_REACH).filter((s) => s.kind === 'castle').sort((a, b) => away(a) - away(b));
-    expect(c.place).toBe(castles[0].key);
+    expect(c.place).toBe(g.disasters.route(home).at(-1).key);
+    expect(g.disasters.settlement(c.place).kind).toBe('castle');
     expect(told.at(-1)).toContain(c.name);
     expect(told.at(-1)).toContain(c.placeName);
     expect(told.at(-1)).toContain('in 3 days');
@@ -223,13 +222,22 @@ describe('the Low Ember breakout', () => {
     expect(g.disasters.next).toBe(g.day + BREAKOUT_EVERY);
   });
 
-  it('marches on unseen, wrecking each village in its path in turn and then the castle, and goes home', () => {
+  it('marches on unseen, wrecking the nearest structure, then the next nearest, until a castle, and goes home', () => {
     const g = veteran(newGame()), { t, castle, stops } = withVillage(g);
-    // the villages lie along its way, nearest its home first, and the castle comes last
+    // each stop is the village or castle nearest to the one before it; the first castle is the last stop
     expect(stops.at(-1).key).toBe(castle.key);
     for (const s of stops.slice(0, -1)) expect(s.kind).toBe('village');
-    const along = stops.map((s) => (s.x - t.x) * (castle.x - t.x) + (s.z - t.z) * (castle.z - t.z));
-    expect([...along].sort((a, b) => a - b)).toEqual(along);
+    expect(stops.length).toBeLessThanOrEqual(MAX_VILLAGE_STOPS + 1);
+    const all = g.gen.settlementsNear(t.x, t.z, CASTLE_REACH).filter((s) => s.kind === 'village' || s.kind === 'castle');
+    const done = new Set();
+    let at = t;
+    for (const [i, s] of stops.entries()) {
+      const from = (o) => Math.hypot(o.x + 0.5 - at.x, o.z + 0.5 - at.z);
+      const rest = all.filter((o) => !done.has(o.key) && (i < MAX_VILLAGE_STOPS || o.kind === 'castle'));
+      expect(Math.hypot(s.x - at.x, s.z - at.z)).toBeCloseTo(Math.min(...rest.map(from)), 5);
+      done.add(s.key);
+      at = s;
+    }
     goTo(g, t.x + 5000, t.z); // far from all of it
     warnOf(g, t, castle);
     g.time = 0.6;

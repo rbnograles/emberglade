@@ -17,7 +17,7 @@ const SPREAD = { up: 0.18, sweep: 0.06, tip: 0.12, tipSweep: 0.04 }; // held out
  * Why: a single rigid flap reads as a toy; a two-joint wing that folds and lags reads as a dragon.
  *
  * @param {object} v - The view's entry for the creature (state is kept on it).
- * @param {{ flying?: boolean }} e - The creature.
+ * @param {{ flying?: boolean, vault?: { fly: boolean } }} e - The creature (a vault in flight counts as flying).
  * @param {number} size - Its drawn size (ENEMY_KINDS[kind].size).
  * @param {number} dt - Seconds since the last frame.
  * @param {number} strike - 0..1, how far through a strike it is.
@@ -28,22 +28,23 @@ const SPREAD = { up: 0.18, sweep: 0.06, tip: 0.12, tipSweep: 0.04 }; // held out
  *   this frame (0 for none).
  */
 export function flapWings(v, e, size, dt, strike, flare = false, bound = false) {
+  const aloft = !!(e.flying || e.vault?.fly);
   if (v.flapT === undefined) {
     v.flapT = Math.random() * 6;
-    v.open = e.flying ? 1 : 0;
+    v.open = aloft ? 1 : 0;
     v.stretch = 0;
     v.stretchWait = 3 + Math.random() * 4;
     v.low = false;
   }
-  if ((v.stretchWait -= dt) <= 0 && !e.flying) {
+  if ((v.stretchWait -= dt) <= 0 && !aloft) {
     v.stretch = 2.6; // two or three beats, then folded again
     v.stretchWait = 7 + Math.random() * 6;
   }
   v.stretch = Math.max(0, v.stretch - dt);
-  const want = flare || bound || e.flying || v.stretch > 0 || strike > 0.05 ? 1 : 0;
+  const want = flare || bound || aloft || v.stretch > 0 || strike > 0.05 ? 1 : 0;
   v.open += (want - v.open) * Math.min(1, dt * (want ? 3 : 1.6));
   const rate = Math.max(2.6, 6.5 / Math.sqrt(Math.max(1, size / 2))); // a big dragon beats slowly
-  v.flapT += dt * rate * (bound ? 2.5 : e.flying ? 1 : 1.25);
+  v.flapT += dt * rate * (bound ? 2.5 : aloft ? 1 : 1.25);
   const beat = Math.sin(v.flapT), lag = Math.sin(v.flapT - 0.9), k = v.open;
   const swing = flare ? 0 : 0.85 * k, strikeLift = flare ? -strike * 0.75 : strike * 0.35;
   const out = {

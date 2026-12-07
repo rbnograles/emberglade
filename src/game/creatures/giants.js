@@ -1,4 +1,4 @@
-import { isGreat } from './mythics.js';
+import { isGreat, canFlyKind } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, heightOfKind } from '../simulation/game.js';
 import { OBJECTS } from '../../world/features/objects.js';
 import { BLOCK } from '../../world/terrain/columns.js';
@@ -315,6 +315,7 @@ export function giantStep(g, e, ux, uz, step, dt, keep = () => true, wild = fals
     e.rampage = RAMPAGE_EVERY;
     rampage(g, e, ux, uz);
   }
+  if (e.vault || startVault(g, e, ux, uz, body, keep)) return vaultStep(g, e, dt);
   const nx = e.x + ux * step, nz = e.z + uz * step;
   let moved = false;
   e.smash = (e.smash ?? 0) - dt;
@@ -348,4 +349,80 @@ export function giantStep(g, e, ux, uz, step, dt, keep = () => true, wild = fals
   // each stride lands on whoever is under its feet
   if (tickGiantTremor(g, e, moved, dt)) shake(g, e, e.x, e.y, e.z, body + 1, STOMP_SHARE);
   return moved;
+}
+
+// A wall too tall to step up (the side of a boss pit, a cliff) does not stop a giant that is loose. A
+// winged one flies up, over the edge and down. The rest leap it in one arc and land with a tremor. A
+// giant at home never vaults: keep() holds it inside its arena, and the pit wall is outside it.
+export const VAULT_MAX = 48; // tiles: the tallest wall it goes over
+const VAULT_CLEAR = 1.5; // tiles: how far over the top of the wall it passes
+
+// Starts a vault when, within a body's width ahead, there is a wall it cannot step up. Returns whether it did.
+function startVault(g, e, ux, uz, body, keep) {
+  let reach = 0, top = -Infinity;
+  for (let s = 0.5; s <= body + 0.5 && reach === 0; s += 0.5) {
+    const t = g.gen.tile(Math.floor(e.x + ux * s), Math.floor(e.z + uz * s));
+    const h = floorBelow(t, e.y + VAULT_MAX, 0);
+    if (h - e.y <= GIANT_STEP.up) continue;
+    if (t.water || t.lava) return false;
+    [reach, top] = [s, h];
+  }
+  const px = e.x + ux * reach, pz = e.z + uz * reach;
+  if (!reach || !keep(px, pz)) return false;
+  // it comes down past the edge, a body's width past it if it can, on clear ground if there is any
+  const spots = [body + 1, body * 0.5 + 1, 1];
+  for (const [past, clear] of [...spots.map((p) => [p, true]), ...spots.map((p) => [p, false])]) {
+    const lx = px + ux * past, lz = pz + uz * past;
+    if (!keep(lx, lz) || (clear && !giantClear(g, lx, lz, body, e.kind))) continue;
+    const land = g.gen.tile(Math.floor(lx), Math.floor(lz));
+    if (land.lava) continue;
+    const y1 = land.water ? Math.max(land.bed ?? land.h, land.h - wadeOf(e.kind)) : floorBelow(land, top + GIANT_STEP.up, 0);
+    if (y1 - top > GIANT_STEP.up) continue;
+    const v = { x0: e.x, z0: e.z, y0: e.y, x1: lx, z1: lz, y1, t: 0, fly: canFlyKind(e.kind) };
+    if (v.fly) {
+      // straight up, across at its own speed, and down
+      const climb = Math.max(4, (ENEMY_KINDS[e.kind]?.speed ?? 2) * 1.8);
+      v.cruise = Math.max(top, y1) + VAULT_CLEAR + 1;
+      v.up = (v.cruise - e.y) / climb;
+      v.across = v.up + (reach + past) / Math.max(3, ENEMY_KINDS[e.kind]?.speed ?? 3);
+      v.end = v.across + (v.cruise - y1) / climb;
+    } else {
+      // one arc, high enough to clear the edge where it crosses it
+      const k = reach / (reach + past), under = e.y + (y1 - e.y) * k;
+      v.peak = Math.max(1.5, (top + VAULT_CLEAR - under) / (4 * k * (1 - k)));
+      v.end = Math.min(2.2, Math.max(0.9, 0.8 + Math.sqrt(top - e.y) * 0.25));
+    }
+    e.vault = v;
+    e.dir = Math.atan2(-uz, ux);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Moves a giant one frame along its vault (see startVault), and sets it down on the ground at the end.
+ *
+ * @param {import('../simulation/game.js').Game} g - Active game instance.
+ * @param {Object} e - The giant, with `e.vault` set.
+ * @param {number} dt - Seconds since the last frame.
+ * @returns {boolean} Always true: a vaulting giant is moving.
+ */
+export function vaultStep(g, e, dt) {
+  const v = e.vault, t = Math.min((v.t += dt), v.end);
+  let k;
+  if (v.fly) {
+    k = t <= v.up ? 0 : Math.min(1, (t - v.up) / (v.across - v.up));
+    e.y = t <= v.up ? v.y0 + (v.cruise - v.y0) * (t / v.up) : t <= v.across ? v.cruise : v.cruise + (v.y1 - v.cruise) * ((t - v.across) / (v.end - v.across));
+  } else {
+    k = t / v.end;
+    e.y = v.y0 + (v.y1 - v.y0) * k + 4 * v.peak * k * (1 - k);
+  }
+  e.x = v.x0 + (v.x1 - v.x0) * k;
+  e.z = v.z0 + (v.z1 - v.z0) * k;
+  if (v.t >= v.end) {
+    delete e.vault;
+    e.y = giantFloor(g, e);
+    if (!v.fly) shake(g, e, e.x, e.y, e.z, bodyOf(e.kind) + 2, STOMP_SHARE); // the landing shakes the ground
+  }
+  return true;
 }
