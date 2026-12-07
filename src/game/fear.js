@@ -283,97 +283,127 @@ export class FearAura {
   get level() { return this.game.progress?.level ?? 1; }
 
   /**
-   * Whether the player has unlocked passive Fear Aura via a qualifying quest.
+   * Whether the player has unlocked Conqueror's Will (`conquerors_haki`).
    *
-   * How: Checks `game.progress.fearAuraUnlocked` (or `dev` / `arenaMode` overrides).
-   * Why: Keeps early-game combat active until the player earns Fear Aura through a quest.
+   * How: Checks whether `game.progress` holds at least Rank 1 of `conquerors_haki` or lists
+   * `'conquerors_haki'` in `unlockedInvocations`.
+   * Why: Passive monster-repelling Fear Aura must stay locked until Conqueror's Will opens (or
+   * until the player wears a qualifying Armor Set with `repelRare`).
    * Benefits:
-   * - Prevents weak monsters from fleeing or failing to spawn on Day 1–2.
+   * - Single source of truth tying passive presence deterrence directly to Conqueror's Will.
    *
-   * @returns {boolean} True when passive Fear Aura is unlocked.
+   * @returns {boolean} True when Conqueror's Will is unlocked.
    */
-  get questUnlocked() {
-    return !!(this.game?.progress?.fearAuraUnlocked || this.game?.dev || this.game?.arenaMode);
+  get conquerorsWillUnlocked() {
+    const prog = this.game?.progress;
+    if (!prog) return false;
+    return (prog.rank?.('conquerors_haki') ?? 0) > 0 || !!prog.unlockedInvocations?.has?.('conquerors_haki');
   }
 
-  /** @returns {boolean} Whether the aura is awake at the player's level (when quest-unlocked) or via a Rare-repel perk. */
-  get awake() { return (this.questUnlocked && this.level >= FEAR_AWAKEN) || this.repelsRare(); }
+  /**
+   * Whether the player currently wears a complete Armor Set that grants passive monster repel.
+   *
+   * How: Checks `(game.setPassive?.repelRare ?? 0) > 0`.
+   * Why: Allows qualifying full armor sets to project the monster-repelling aura even before
+   * Conqueror's Will is unlocked.
+   * Benefits:
+   * - Automatically turns on when all pieces are equipped and off when a piece is removed.
+   *
+   * @returns {boolean} True when an aura-granting armor set is complete and equipped.
+   */
+  get hasArmorSetAura() {
+    return (this.game?.setPassive?.repelRare ?? 0) > 0;
+  }
 
   /**
-   * Lists active Rare-and-below monster repel sources across equipped Titles, complete Armor Sets,
-   * and learned Skills.
+   * Whether the player has permanently unlocked passive Fear Aura via Conqueror's Will.
    *
-   * How: Inspects `game.titles.repelsRare()`, `game.setBonus.passive.repelRare`, and
-   * `game.progress.mods.repelRare` / `rankOf('conquerors_haki')`.
-   * Why: Unifies all three progression systems (titles, armor sets, skills) into one clear repel check.
+   * How: Mirrors {@link FearAura#conquerorsWillUnlocked}.
+   * Why: Keeps early-game combat active until the player unlocks Conqueror's Will (or equips an
+   * aura-granting armor set).
    * Benefits:
-   * - Any combination of qualifying Title, Armor Set, or Skill activates Rare-and-below repel.
-   * - Powers both combat deterrence and the upgraded character Presence Aura glow.
+   * - Prevents weak monsters from fleeing or failing to spawn before Conqueror's Will opens.
    *
-   * @returns {string[]} Human-readable source tags (empty when no Rare-repel perk is active).
+   * @returns {boolean} True when passive Fear Aura is permanently unlocked by Conqueror's Will.
+   */
+  get questUnlocked() {
+    return this.conquerorsWillUnlocked;
+  }
+
+  /**
+   * Whether the monster-repelling Presence / Fear Aura is currently active.
+   *
+   * How: Active only when Conqueror's Will is unlocked OR a complete armor set with `repelRare`
+   * is equipped.
+   * Why: Ensures monsters still approach and fight normally until the player earns Conqueror's
+   * Will or wears an armor set that carries the aura.
+   * Benefits:
+   * - Keeps visual aura state and monster deterrence 100% in sync.
+   *
+   * @returns {boolean} True when the aura is active.
+   */
+  get awake() { return this.conquerorsWillUnlocked || this.hasArmorSetAura; }
+
+  /**
+   * Lists active monster-repelling aura sources across Conqueror's Will and equipped Armor Sets.
+   *
+   * How: Checks {@link hasArmorSetAura} and {@link conquerorsWillUnlocked}. When neither is
+   * active, returns an empty array so titles or early guild ranks never trigger the aura early.
+   * Why: Enforces the rule that the monster-repelling aura only works after Conqueror's Will
+   * unlocks or while a qualifying armor set is equipped.
+   * Benefits:
+   * - Clear source labels for UI and debugging.
+   * - Powers both combat deterrence and the stylized anime flame aura rendering.
+   *
+   * @returns {string[]} Human-readable source tags (empty when the aura is inactive).
    */
   repelSources() {
     const g = this.game;
     const sources = [];
-    if (g?.titles?.repelsRare?.()) {
-      const names = g.titles.repelTitleNames?.() ?? [];
-      sources.push(names.length ? `Title: ${names[0]}` : 'Title');
-    }
-    if ((g?.setPassive?.repelRare ?? 0) > 0) {
+    if (this.hasArmorSetAura) {
       const full = g.setProgress?.find?.((s) => s.complete)?.name;
       sources.push(full ? `Set: ${full}` : 'Armor Set');
     }
-    const prog = g?.progress;
-    const hasSkillRepel = (prog?.mods?.repelRare ?? 0) > 0 || (prog?.rank?.('conquerors_haki') ?? 0) > 0;
-    if (hasSkillRepel) sources.push('Skill');
+    if (this.conquerorsWillUnlocked) {
+      sources.push("Conqueror's Will");
+    }
     return sources;
   }
 
   /**
-   * Returns whether any equipped Title, complete Armor Set, or learned Skill currently repels
+   * Returns whether Conqueror's Will is unlocked or a qualifying Armor Set is equipped to repel
    * Rare and Common monsters.
    *
    * @returns {boolean} True when Rare-and-below repel is active.
    */
   repelsRare() {
-    const g = this.game;
-    if (g?.titles?.repelsRare?.()) return true;
-    if ((g?.setPassive?.repelRare ?? 0) > 0) return true;
-    const prog = g?.progress;
-    if ((prog?.mods?.repelRare ?? 0) > 0 || (prog?.rank?.('conquerors_haki') ?? 0) > 0) return true;
-    return false;
+    return this.conquerorsWillUnlocked || this.hasArmorSetAura;
   }
 
   /**
-   * Pure visual descriptor for the player character's glowing passive Presence / Fear Aura.
+   * Pure visual descriptor for the player character's blazing anime flame Presence / Fear Aura.
    *
-   * How: Maps the player's level and Rare-repel state to a deterministic palette (`color`, `accent`),
-   * `tier`, and `intensity` with zero Three.js or DOM dependencies.
-   * Why: Gives the passive Fear Aura an unmistakable, escalating glow directly on the player's 3D
-   * character model while preserving Emberglade's strict rules-vs-rendering split.
+   * How: Returns `{ active: false, tier: 'none', ... }` unless {@link awake} is true (Conqueror's
+   * Will unlocked or qualifying Armor Set equipped). When active, maps the player's level and
+   * Conqueror's Will progression to a blazing fire palette (`color`, `accent`) and `intensity`.
+   * Why: Keeps the blazing flame aura strictly gated behind Conqueror's Will or an aura-granting
+   * armor set while preserving Emberglade's rules-vs-rendering split.
    * Benefits:
-   * - Immediately visible once Lv 5+ or any Rare-repel Title/Armor Set/Skill is active.
-   * - Visually distinguishes normal Fear Aura from Rare-Repel Sovereign / High-Level auras.
+   * - Zero aura clutter on early-game characters before Conqueror's Will or an aura armor set.
+   * - Visually escalates between base aura (`repel_rare`) and Sovereign blaze (`sovereign`).
    *
    * @returns {{ active: boolean, tier: string, color: number, accent: number, intensity: number, repelsRare: boolean, sources: string[] }}
    */
   auraVisual() {
     const lv = this.level;
     const sources = this.repelSources();
-    const repel = sources.length > 0;
-    if (!(this.questUnlocked && lv >= FEAR_AWAKEN) && !repel) {
+    if (!this.awake) {
       return { active: false, tier: 'none', color: 0x000000, accent: 0x000000, intensity: 0, repelsRare: false, sources };
     }
-    if (lv >= 300 || (repel && lv >= 150)) {
-      return { active: true, tier: 'sovereign', color: 0xffd24a, accent: 0xff6b8b, intensity: 1.15, repelsRare: repel, sources };
+    if (lv >= 300 || (this.conquerorsWillUnlocked && lv >= 150)) {
+      return { active: true, tier: 'sovereign', color: 0xff5a14, accent: 0xffd84d, intensity: 1.2, repelsRare: true, sources };
     }
-    if (repel) {
-      return { active: true, tier: 'repel_rare', color: 0xc084fc, accent: 0xffd25a, intensity: 1.0, repelsRare: true, sources };
-    }
-    if (lv >= 50) {
-      return { active: true, tier: 'strong', color: 0xffc857, accent: 0xfff0b3, intensity: 0.85, repelsRare: false, sources };
-    }
-    return { active: true, tier: 'awakened', color: 0x7fd8ff, accent: 0xdff6ff, intensity: 0.65, repelsRare: false, sources };
+    return { active: true, tier: 'repel_rare', color: 0xff6b1a, accent: 0xffd24a, intensity: 1.0, repelsRare: true, sources };
   }
 
   /**

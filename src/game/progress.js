@@ -218,6 +218,7 @@ export class Progress {
     for (const id of this.unlockedInvocations) {
       if (!this.ranks.has(id)) this.ranks.set(id, 1);
     }
+    if (this.unlockedInvocations.has('conquerors_haki')) this.unlockFearAura();
     this._mods = null;
   }
 
@@ -229,6 +230,7 @@ export class Progress {
     this.unlockedInvocations.add('conquerors_haki');
     this.hakiMastery = Math.max(this.hakiMastery, next);
     this.ranks.set('conquerors_haki', Math.max(this.rank('conquerors_haki'), next));
+    this.unlockFearAura();
     this._mods = null;
     this.toBar('conquerors_haki');
   }
@@ -342,7 +344,10 @@ export class Progress {
     } else {
       this.ranks.set(id, node.ranks ?? 1);
       if (node.invocationQuest) this.unlockedInvocations.add(id);
-      if (id === 'conquerors_haki') this.hakiMastery = node.ranks;
+      if (id === 'conquerors_haki') {
+        this.hakiMastery = node.ranks;
+        this.unlockFearAura();
+      }
     }
     this._mods = null;
     return true;

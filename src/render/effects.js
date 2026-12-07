@@ -110,6 +110,7 @@ export class Fires {
 const SQUARE_URL = new URL('../../assets/kenney_voxel-pack/PNG/Particles/square_white.png', import.meta.url).href;
 const SWIRL_URL = new URL('../../assets/kenney_voxel-pack/PNG/Particles/swirl_white.png', import.meta.url).href;
 const AURA_FLAME_URL = new URL('../../assets/aura/aura_flame.png', import.meta.url).href;
+const AURA_FIRE_URL = new URL('../../assets/aura/aura_flame_fire.png', import.meta.url).href;
 const AURA_WISP_URL = new URL('../../assets/aura/aura_wisp.png', import.meta.url).href;
 
 // Flat pixel sprites that always face the camera: square sparks that fly out and fall, swirls
@@ -143,6 +144,7 @@ export class Sparks {
       square: load(SQUARE_URL, false),
       swirl: load(SWIRL_URL, false),
       auraFlame: load(AURA_FLAME_URL, true),
+      auraFire: load(AURA_FIRE_URL, true),
       auraWisp: load(AURA_WISP_URL, true),
     };
     this.items = Array.from({ length: count }, () => {
@@ -283,51 +285,54 @@ export class Sparks {
    * @param {object} [opts] - Aura emission parameters.
    * @param {number} [opts.accent] - Optional secondary hex color for accent wisps and mixed flames.
    * @param {number} [opts.radius=0.52] - Ring radius around the character in world units.
-   * @param {number} [opts.intensity=1] - Visual intensity scalar (e.g. 0.65..1.15 from `auraVisual`).
+   * @param {number} [opts.intensity=1] - Visual intensity scalar (e.g. 0.65..1.2 from `auraVisual`).
+   * @param {boolean} [opts.fire=false] - True to render pre-shaded multi-tone anime fire plumes (`auraFire`).
    * @returns {void}
    */
-  aura(x, y, z, hex, { accent = null, radius = 0.52, intensity = 1 } = {}) {
+  aura(x, y, z, hex, { accent = null, radius = 0.52, intensity = 1, fire = false } = {}) {
     const angle = Math.random() * Math.PI * 2;
-    const r = radius * (0.65 + Math.random() * 0.5);
+    const r = radius * (0.68 + Math.random() * 0.52);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const scaleBoost = 0.88 + Math.min(0.35, Math.max(0, intensity - 0.6) * 0.45);
-    const isFlame = Math.random() < 0.62;
-    const tint = accent != null && Math.random() < (isFlame ? 0.34 : 0.65) ? accent : hex;
+    const scaleBoost = 0.9 + Math.min(0.38, Math.max(0, intensity - 0.65) * 0.5);
+    const isFlame = Math.random() < (fire ? 0.58 : 0.62);
+    const tint = accent != null && Math.random() < (isFlame ? 0.34 : 0.68) ? accent : hex;
 
     if (isFlame) {
-      // Rising energy flame tongue: stays upright with a gentle sway and subtle inward curl.
-      const tilt = (Math.random() - 0.5) * 0.3;
-      this.one('auraFlame', x + cos * r, y + Math.random() * 0.32, z + sin * r, tint, {
-        vx: -cos * 0.14 - sin * 0.22,
-        vy: 1.15 + Math.random() * 0.75,
-        vz: -sin * 0.14 + cos * 0.22,
-        life: 0.68 + Math.random() * 0.42,
-        size: (0.4 + Math.random() * 0.22) * scaleBoost,
-        aspect: 0.64 + Math.random() * 0.14,
+      // Rising stylized anime flame tongue: stays upright with subtle curl and soaring stretch.
+      const tilt = (Math.random() - 0.5) * 0.34;
+      const kind = fire ? 'auraFire' : 'auraFlame';
+      const flameColor = fire ? 0xffffff : tint;
+      this.one(kind, x + cos * r, y + Math.random() * 0.45, z + sin * r, flameColor, {
+        vx: -cos * 0.16 - sin * 0.28,
+        vy: (fire ? 1.35 : 1.15) + Math.random() * 0.9,
+        vz: -sin * 0.16 + cos * 0.28,
+        life: 0.62 + Math.random() * 0.42,
+        size: ((fire ? 0.56 : 0.44) + Math.random() * (fire ? 0.32 : 0.24)) * scaleBoost,
+        aspect: (fire ? 0.72 : 0.66) + Math.random() * 0.16,
         rotation: tilt,
-        spin: -tilt * 0.8 + (Math.random() - 0.5) * 0.35,
-        opacity: 0.8,
+        spin: -tilt * 0.75 + (Math.random() - 0.5) * 0.4,
+        opacity: fire ? 0.9 : 0.82,
         additive: false,
-        growY: 0.32,
+        growY: fire ? 0.38 : 0.32,
       });
       return;
     }
 
-    // Luminous rising ember wisp: tiny glowing star-spark drifting slightly higher and wider.
-    const wispR = r * (0.95 + Math.random() * 0.25);
-    this.one('auraWisp', x + cos * wispR, y + 0.16 + Math.random() * 0.55, z + sin * wispR, tint, {
-      vx: -sin * 0.35 + (Math.random() - 0.5) * 0.15,
-      vy: 1.35 + Math.random() * 0.9,
-      vz: cos * 0.35 + (Math.random() - 0.5) * 0.15,
-      life: 0.75 + Math.random() * 0.5,
-      size: (0.18 + Math.random() * 0.12) * scaleBoost,
-      aspect: 0.82,
-      rotation: (Math.random() - 0.5) * 0.22,
-      spin: (Math.random() - 0.5) * 0.4,
-      opacity: 0.92,
+    // Crisp snapping ember spark: darts upward and outward from the blazing aura flames.
+    const wispR = r * (1.02 + Math.random() * 0.32);
+    this.one('auraWisp', x + cos * wispR, y + 0.18 + Math.random() * 0.85, z + sin * wispR, tint, {
+      vx: cos * 0.24 - sin * 0.42 + (Math.random() - 0.5) * 0.18,
+      vy: 1.55 + Math.random() * 1.1,
+      vz: sin * 0.24 + cos * 0.42 + (Math.random() - 0.5) * 0.18,
+      life: 0.68 + Math.random() * 0.52,
+      size: (0.16 + Math.random() * 0.14) * scaleBoost,
+      aspect: 0.84,
+      rotation: (Math.random() - 0.5) * 0.25,
+      spin: (Math.random() - 0.5) * 0.45,
+      opacity: 0.96,
       additive: true,
-      growY: 0.15,
+      growY: 0.16,
     });
   }
 

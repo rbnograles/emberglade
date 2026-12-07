@@ -360,6 +360,41 @@ function glowHalo(colour) {
   }
   return glowHalos.get(key);
 }
+
+const PRESENCE_MANTLE_URL = new URL('../../assets/aura/aura_flame_mantle.png', import.meta.url).href;
+const PRESENCE_FIRE_URL = new URL('../../assets/aura/aura_flame_fire.png', import.meta.url).href;
+let presenceFlameMaps = null;
+
+/**
+ * Lazily loads shared smooth-filtered anime flame textures for `PlayerModel.presenceAura`.
+ *
+ * How: Creates two `THREE.Texture` instances (`aura_flame_mantle.png` and `aura_flame_fire.png`)
+ * once on first browser render and caches them across all character models, returning `null` in
+ * headless Node tests where `document` is absent.
+ * Why: Allows the player's Conqueror's Will / Aura Armor Set flame cloak to display crisp,
+ * multi-tone stylized anime fire without breaking server-side or Vitest unit tests.
+ * Benefits:
+ * - Zero duplicate texture uploads across character instances.
+ * - Safe no-op fallback in headless Vitest environments.
+ *
+ * @returns {{ mantle: THREE.Texture, fire: THREE.Texture } | null} Cached texture pair or `null`.
+ */
+function getPresenceFlameMaps() {
+  if (presenceFlameMaps) return presenceFlameMaps;
+  if (typeof document === 'undefined') return null;
+  const loader = new THREE.TextureLoader();
+  const load = (url) => {
+    const t = loader.load(url);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  presenceFlameMaps = {
+    mantle: load(PRESENCE_MANTLE_URL),
+    fire: load(PRESENCE_FIRE_URL),
+  };
+  return presenceFlameMaps;
+}
 // where the halos of a lit part go: one at the middle of each cluster of its lit voxels (an eye, a
 // sensor, a core), in the colour they average to
 function glowSpots(g) {
@@ -965,20 +1000,21 @@ export class PlayerModel {
       blending: THREE.AdditiveBlending,
       fog: false,
     });
-    const innerRingGeo = new THREE.RingGeometry(0.60, 0.82, 36);
+    const innerRingGeo = new THREE.RingGeometry(0.55, 0.85, 36);
     innerRingGeo.rotateX(-Math.PI / 2);
-    this.presenceInnerRing = new THREE.Mesh(innerRingGeo, glowMat(0.55));
-    this.presenceInnerRing.visible = false;
-    this.presenceInnerRing.position.y = 0.08;
+    this.presenceInnerRing = new THREE.Mesh(innerRingGeo, glowMat(0.42));
+    this.presenceInnerRing.visible = true;
+    this.presenceInnerRing.position.y = 0.06;
     this.presenceInnerRing.renderOrder = 5;
-    const outerRingGeo = new THREE.RingGeometry(0.88, 0.99, 36);
+    const outerRingGeo = new THREE.RingGeometry(0.88, 1.04, 36);
     outerRingGeo.rotateX(-Math.PI / 2);
-    this.presenceOuterRing = new THREE.Mesh(outerRingGeo, glowMat(0.36));
-    this.presenceOuterRing.visible = false;
-    this.presenceOuterRing.position.y = 0.06;
+    this.presenceOuterRing = new THREE.Mesh(outerRingGeo, glowMat(0.24));
+    this.presenceOuterRing.visible = true;
+    this.presenceOuterRing.position.y = 0.05;
     this.presenceOuterRing.renderOrder = 5;
     // The old tapered cylinder floated around the block figure instead of following its silhouette.
-    // Per-part glow meshes are added after the character's body, outfit and armor exist.
+    // Per-part glow meshes are replaced by a stylized anime body-wrapping flame mantle (back, flanks,
+    // and lower legs) so the face and armor stay crisp while roaring fire wraps the figure.
     this.presenceShell = null;
     this.presenceMotes = [];
     const wispGeo = new THREE.OctahedronGeometry(0.065, 0);
@@ -988,6 +1024,37 @@ export class PlayerModel {
       wisp.renderOrder = 6;
       this.presenceMotes.push(wisp);
       this.presenceAura.add(wisp);
+    }
+    this.presenceFlames = [];
+    const flameMaps = getPresenceFlameMaps();
+    const flameSpecs = [
+      // Roaring back mantle soaring past the shoulders and head
+      { kind: 'mantle', w: 1.85, h: 2.55, x: 0, y: 1.18, z: -0.34, rotY: 0, opacity: 0.92, phase: 0.0 },
+      // Left and right billowing shoulder/flank flame veils
+      { kind: 'mantle', w: 1.38, h: 2.22, x: -0.44, y: 1.06, z: -0.04, rotY: Math.PI * 0.34, opacity: 0.84, phase: 1.7 },
+      { kind: 'mantle', w: 1.38, h: 2.22, x: 0.44, y: 1.06, z: -0.04, rotY: -Math.PI * 0.34, opacity: 0.84, phase: 3.1 },
+      // Lower curling flame licks wrapping around the boots and knees
+      { kind: 'fire', w: 0.88, h: 1.48, x: -0.36, y: 0.68, z: 0.24, rotY: -Math.PI * 0.22, opacity: 0.82, phase: 4.5 },
+      { kind: 'fire', w: 0.88, h: 1.48, x: 0.36, y: 0.68, z: 0.24, rotY: Math.PI * 0.22, opacity: 0.82, phase: 5.8 },
+    ];
+    for (const spec of flameSpecs) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: flameMaps?.[spec.kind] ?? null,
+        color: 0xffffff,
+        transparent: true,
+        opacity: spec.opacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+      });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(spec.w, spec.h), mat);
+      plane.position.set(spec.x, spec.y, spec.z);
+      plane.rotation.y = spec.rotY;
+      plane.renderOrder = 6;
+      plane.userData.fx = true;
+      plane.userData.noCoat = true;
+      this.presenceAura.add(plane);
+      this.presenceFlames.push({ mesh: plane, baseY: spec.y, baseOpacity: spec.opacity, phase: spec.phase });
     }
     this.presenceAura.add(this.presenceInnerRing, this.presenceOuterRing);
     g.add(this.presenceAura);
@@ -1520,16 +1587,16 @@ export class PlayerModel {
   }
 
   /**
-   * Updates the passive Presence / Fear Aura glow on the player character.
+   * Updates the passive Presence / Fear Aura roaring flame cloak on the player character.
    *
    * How: Reads the pure descriptor from `game.fear.auraVisual()` (`{ active, tier, color, accent, intensity }`),
-   * caches the state key so material recoloring only happens on tier/color transitions, and shows/hides
-   * the glowing foot rings, translucent body radiance shell, and rising diamond wisps.
-   * Why: Gives players immediate, unmistakable visual feedback on their character when the passive
-   * Fear Aura awakens or upgrades via Rare-repelling Titles, Armor Sets, or Skills.
+   * caches the state key so material updates only happen on tier/color transitions, and toggles the
+   * body-wrapping stylized anime flame mantle and glowing ember ground rings.
+   * Why: Gives players unmistakable visual feedback when Conqueror's Will or a qualifying Aura Armor Set
+   * activates the monster-repelling Presence Aura.
    * Benefits:
-   * - Zero per-frame allocations; dirty-key check avoids redundant uniform/material updates.
-   * - Visually separates normal awakened aura from Rare-repelling and Sovereign aura tiers.
+   * - Zero per-frame allocations; dirty-key check avoids redundant material updates.
+   * - Keeps the face and chest armor clear while roaring flames wrap the back, flanks, and legs.
    *
    * @param {{ active?: boolean, tier?: string, color?: number, accent?: number, intensity?: number }|null} visual
    * @returns {void}
@@ -1540,16 +1607,52 @@ export class PlayerModel {
     this.presenceKey = key;
     this.presenceAura.visible = !!visual?.active;
     if (!visual?.active) return;
-    const primary = visual.color ?? 0x7fd8ff;
-    const accent = visual.accent ?? 0xffffff;
-    this.presenceIntensity = visual.intensity ?? 0.75;
+    const primary = visual.color ?? 0xff6b1a;
+    const accent = visual.accent ?? 0xffd24a;
+    this.presenceIntensity = visual.intensity ?? 1.0;
     this.presenceColor = primary;
-    // Hidden ring and mote materials retain their colors for existing aura data consumers.
     this.presenceInnerRing.material.color.setHex(primary);
     this.presenceOuterRing.material.color.setHex(accent);
     this.presenceMotes.forEach((wisp, i) => {
       wisp.material.color.setHex(i % 2 === 0 ? primary : accent);
     });
+    this.movePresenceAura(0);
+  }
+
+  /**
+   * Animates the body-wrapping anime flame mantle and ground ember rings each frame while active.
+   *
+   * How: Advances `this.presenceTime` and drives layered multi-harmonic flickering across each
+   * flame plume's width, height, vertical surge, gentle sway tilt, and opacity, while pulsing the
+   * ground ember rings under the feet.
+   * Why: Makes the static flame veil planes read as roaring, living anime fire that moves with the
+   * character without lagging behind sprints or jumps.
+   * Benefits:
+   * - Pure transform/opacity updates with zero allocations per frame.
+   * - Scales cleanly with `this.presenceIntensity` for Sovereign vs base aura tiers.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
+  movePresenceAura(dt) {
+    if (!this.presenceAura.visible) return;
+    this.presenceTime += dt;
+    const t = this.presenceTime;
+    const boost = 0.92 + Math.min(0.32, Math.max(0, (this.presenceIntensity ?? 1) - 0.8) * 0.55);
+    const ringPulse = 1 + Math.sin(t * 5.2) * 0.06;
+    this.presenceInnerRing.scale.setScalar(ringPulse * boost);
+    this.presenceOuterRing.scale.setScalar((1 + Math.sin(t * 3.8 + 1.2) * 0.08) * boost);
+    this.presenceInnerRing.rotation.y = t * 0.85;
+    this.presenceOuterRing.rotation.y = -t * 0.55;
+    for (const f of this.presenceFlames ?? []) {
+      const p = f.phase;
+      const surge = 1 + Math.sin(t * 7.8 + p) * 0.09 + Math.sin(t * 14.3 + p * 1.9) * 0.045;
+      const breath = 1 + Math.cos(t * 6.1 + p * 1.3) * 0.07;
+      f.mesh.scale.set(breath * boost, surge * boost, 1);
+      f.mesh.position.y = f.baseY + (surge - 1) * 0.35;
+      f.mesh.rotation.z = Math.sin(t * 4.4 + p) * 0.06;
+      f.mesh.material.opacity = Math.min(1, f.baseOpacity * (0.86 + 0.14 * Math.sin(t * 11.5 + p * 2.1)));
+    }
   }
 
   /**
@@ -2696,6 +2799,7 @@ export class PlayerModel {
     const burstT = this.heroDive ? null : this.sonicBurstT ?? null;
     this.burstSqueeze = (this.burstSqueeze ?? 0) + (burstSqueezeAt(burstT) - (this.burstSqueeze ?? 0)) * Math.min(1, dt * 14);
     this.moveAura(dt);
+    this.movePresenceAura(dt);
     this.moveBurstRing(dt);
     this.phase = moving || swimming ? this.phase + dt * (swimming ? (moving ? 8.5 : 4.2) : speed * 2.4) : 0;
     const s = Math.sin(this.phase) * 0.7;
