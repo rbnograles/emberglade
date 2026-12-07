@@ -34,8 +34,10 @@ after a generated note's end marker; they are kept.
 Run from the root of the checkout being described (the main checkout `D:\Code\GameDev\survival-craft`
 or a worktree). It needs only Node and git.
 
-1. **Load context.** Read `Emberglade/00 - Start Here.md` and `Emberglade/Maps/Vault Sync Report.md`.
-   If the task is in one area, read that system note too.
+1. **Load context and graphs.** Read `Emberglade/00 - Start Here.md` and `Emberglade/Maps/Vault Sync Report.md`.
+   Then inspect the Obsidian graphs and maps (`Emberglade/Emberglade Brain.canvas`,
+   `Emberglade/Maps/Systems Map.md`, `Emberglade/Maps/Hotspots.md`) to see the current system shape
+   and cross-system dependencies. If the task is in one area, read that system note too.
 2. **Check drift.**
    ```powershell
    node .claude/skills/emberglade-vault/scripts/sync-vault.mjs --check
