@@ -117,7 +117,7 @@ This table shows what the player does in **every system at the same time** durin
 
 ## Act 0: Arrival and World Start Modes
 
-Source files: [opening.js](../src/game/opening.js), [story.js](../src/game/story.js), [camp.js](../src/world/camp.js).
+Source files: [opening.js](../src/game/story/opening.js), [story.js](../src/game/story/story.js), [camp.js](../src/world/features/camp.js).
 
 Every fresh world plays a one-time 4-act opening scene before control starts (`story.introSeen === false`). The text adapts to the player's name, starting class (`forager`, `warrior`, `hunter`, `guardian`, `explorer`, `arcanist`, or `artisan`), and world mode.
 
@@ -130,7 +130,7 @@ Every fresh world plays a one-time 4-act opening scene before control starts (`s
 
 ## Act I: Hesper's Watch and The Twelve Trials (Stages 1 to 12 · Lv 1 to 200)
 
-Source files: [story.js](../src/game/story.js), [mythics.js](../src/game/mythics.js), [beginning-city.js](../src/world/beginning-city.js).
+Source files: [story.js](../src/game/story/story.js), [mythics.js](../src/game/creatures/mythics.js), [beginning-city.js](../src/world/settlements/beginning-city.js).
 
 Act I replaces the old 3-day-only prologue with **12 continuous quest stages**. Each stage hooks directly into the parallel systems that unlock at that level band.
 
@@ -168,7 +168,7 @@ Stages 4 through 11 pair each Legendary boss hunt with the exact Guild Rank, Kee
 
 ## Act II: The Twelve Seals and Mid-to-Late Synergy (Lv 200 to 940)
 
-Source files: [twelve.js](../src/game/twelve.js), [mythics.js](../src/game/mythics.js), [world-story.js](../src/game/world-story.js).
+Source files: [twelve.js](../src/game/story/twelve.js), [mythics.js](../src/game/creatures/mythics.js), [world-story.js](../src/game/story/world-story.js).
 
 Once Stage 12 finishes, **Mythical Seal Guardians (`Lv 200–940`)** wake across all 12 countries. Notice how each Seal links to the parallel gear, travel, Guild, and Chronicle milestones of its level:
 
@@ -193,7 +193,7 @@ Reporting all 12 seals to Hesper pays **120 glade coins**, **1 full level of XP*
 
 ## Act III: Apex Endgame Convergence (Lv 950 to 1000)
 
-Source files: [finale.js](../src/game/finale.js), [guild.js](../src/game/guild.js), [questlines.js](../src/game/questlines.js).
+Source files: [finale.js](../src/game/story/finale.js), [guild.js](../src/game/settlements/guild.js), [questlines.js](../src/game/story/questlines.js).
 
 Every parallel track converges at the **Caldera of the Unmade** between Level 950 and Level 1000:
 
@@ -208,7 +208,7 @@ Every parallel track converges at the **Caldera of the Unmade** between Level 95
 
 ## World Pressure Across Act II and Act III: The Low Ember
 
-Source files: [disasters.js](../src/game/disasters.js), [raids.js](../src/game/raids.js).
+Source files: [disasters.js](../src/game/creatures/disasters.js), [raids.js](../src/game/simulation/raids.js).
 
 > [!WARNING]
 > Standard 3-day village raids never cause World Crumble. Only unstopped **15-day Low Ember breakouts** add to `raids.breaks`.
@@ -223,12 +223,12 @@ Source files: [disasters.js](../src/game/disasters.js), [raids.js](../src/game/r
 
 | Module | Code Changes |
 | --- | --- |
-| [story.js](../src/game/story.js) | Define 12 stages in `ACT_I`. Open each stage when the player completes the previous one. Reserve the Titan reveal for Stage 12. |
-| [mythics.js](../src/game/mythics.js) | Rescale `TWELVE` levels to `200, 260, 320, 380, 440, 500, 570, 640, 710, 790, 870, 940`; update `GRADES.mythical` to `[200, 320, 440, 640, 870]` |
-| [twelve.js](../src/game/twelve.js) | Gate guardian waking and seal taking behind `story.done` (Act I Stage 12 cleared); show a dormant-stone toast if approached early |
-| [unlocks.js](../src/game/unlocks.js) | Open `world_story` after Stage 3 (or Lv 15); gate `seals` tab, `the_twelve`, and `breakout` behind Act I Stage 12 completion |
-| [world-story.js](../src/game/world-story.js) | Keep early regional arc Chapter 12 completable via its existing 12-regional-kills option while Seals wait for Act II |
-| [ui/story.js](../src/ui/story.js) & [bigmap.js](../src/ui/bigmap.js) | Show `Act I · Stage X/12` badge, 12-Legendary trial tracker strip, and dormant seal marker states |
+| [story.js](../src/game/story/story.js) | Define 12 stages in `ACT_I`. Open each stage when the player completes the previous one. Reserve the Titan reveal for Stage 12. |
+| [mythics.js](../src/game/creatures/mythics.js) | Rescale `TWELVE` levels to `200, 260, 320, 380, 440, 500, 570, 640, 710, 790, 870, 940`; update `GRADES.mythical` to `[200, 320, 440, 640, 870]` |
+| [twelve.js](../src/game/story/twelve.js) | Gate guardian waking and seal taking behind `story.done` (Act I Stage 12 cleared); show a dormant-stone toast if approached early |
+| [unlocks.js](../src/game/progression/unlocks.js) | Open `world_story` after Stage 3 (or Lv 15); gate `seals` tab, `the_twelve`, and `breakout` behind Act I Stage 12 completion |
+| [world-story.js](../src/game/story/world-story.js) | Keep early regional arc Chapter 12 completable via its existing 12-regional-kills option while Seals wait for Act II |
+| [ui/story.js](../src/ui/story/story.js) & [bigmap.js](../src/ui/maps/bigmap.js) | Show `Act I · Stage X/12` badge, 12-Legendary trial tracker strip, and dormant seal marker states |
 | `tests/` | Update Prologue, Twelve, Mythics, and Unlocks Vitest suites; add coverage for immediate stage transitions, parallel milestone hooks, and Lv 200 Mythical scaling |
 
 ### Trial requirements and saved progress

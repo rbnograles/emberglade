@@ -12,8 +12,8 @@
  *
  * @module world/npc-houses/hermitage-yard
  */
-import { Plan } from '../plan.js';
-import { buildQuestHouse } from '../quest-houses.js';
+import { Plan } from '../settlements/plan.js';
+import { buildQuestHouse } from '../settlements/quest-houses.js';
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 

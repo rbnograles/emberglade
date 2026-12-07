@@ -1,6 +1,6 @@
 ---
 name: emberglade-villages
-description: How an Emberglade village or town is laid out and landscaped so it reads as a lived-in place, not a grid of houses on a flat pad, and how that maps onto village() and settlementGround in src/world/structures.js. Use when changing a village or town layout, its streets, paths, plazas, terraces, retaining walls, ponds, fields and farms, lanterns, trees and hedges, market or harbour quarters, a region's town style (desert, harbour, snow, blossom), how villagers fill it, or when the user sends Minecraft village, farm or landscaping references.
+description: How an Emberglade village or town is laid out and landscaped so it reads as a lived-in place, not a grid of houses on a flat pad, and how that maps onto village() and settlementGround in src/world/settlements/structures.js. Use when changing a village or town layout, its streets, paths, plazas, terraces, retaining walls, ponds, fields and farms, lanterns, trees and hedges, market or harbour quarters, a region's town style (desert, harbour, snow, blossom), how villagers fill it, or when the user sends Minecraft village, farm or landscaping references.
 ---
 
 # Emberglade villages
@@ -87,7 +87,7 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
 11. **Fill it with people.** A comment on an anime-world trailer asked for more NPCs because the
     maps felt empty. Streets, the market, the farms and the square should have people in them at
     the right hours.
-    - A villager is only somewhere if the plan gives them a reason. `game/routines.js` reads the
+    - A villager is only somewhere if the plan gives them a reason. `game/settlements/routines.js` reads the
       plan's objects: `soil` and `tree` for farmers, a `table` under a roof for a stall, the
       `guild_board`, the hearth and the well.
     - Every new district needs objects that give its people work.
@@ -118,7 +118,7 @@ patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
 
 ## The code
 
-- **`village(rand, shapeSpec)`** (`world/structures.js`) builds one village plan, out to
+- **`village(rand, shapeSpec)`** (`world/settlements/structures.js`) builds one village plan, out to
   `VILLAGE_R` (57) tiles:
   1. the core square, ±5 tiles of `stone_floor`, with the hearth, well, workbench and tables;
   2. boulevards 3 tiles wide, out to the shaped wall;
@@ -130,7 +130,7 @@ patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
   7. a shaped town wall with gates and bastion towers.
   The guild board and guild master spots are fixed (`GUILD_BOARD`, `VILLAGE_GUILD_MASTER`), and
   other modules depend on them. Move them only together with those modules.
-- **Shapes.** `world/settlement-shapes.js` provides the shapes: box, circle, octagon, hexagon, star
+- **Shapes.** `world/settlements/settlement-shapes.js` provides the shapes: box, circle, octagon, hexagon, star
   and mountain merge. Its helpers are `insideShape`, `shapePerimeter`, `shapeBastions` and
   `shapeAxisRadius`.
 - **Ground.** `settlementGround(st, x, z, naturalHeight)` gives the height under a village.
@@ -150,7 +150,7 @@ patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
   - A farm-district plot is a field plus a `bed` and a work piece by its gate.
 - **Placement.** `planSettlement(seed, cellX, cellZ, natural)` places settlements on a
   `CELL`-sized (448) grid. `roads.js` joins the towns with highways.
-  - `villagersOf(st, seed)` (`game/villagers.js`) decides who lives in a settlement.
+  - `villagersOf(st, seed)` (`game/settlements/villagers.js`) decides who lives in a settlement.
   - `routines.js` gives them their day.
   - The special cities are in their own modules: `beginning-city.js`, `exile-city.js` and
     `landmarks.js`.

@@ -1,12 +1,12 @@
 # Emberglade pose library
 
-These are the eight action poses from the Emberglade key art (`src/render/keyart.js`, shown behind the
+These are the eight action poses from the Emberglade key art (`src/render/presentation/keyart.js`, shown behind the
 front door and at `/keyart.html`), plus the hero's standing pose. The user approved the picture on
 2026-12-04 and asked for them as a reference first. None of them is wired into `PlayerModel` yet,
 apart from the bow draw, which the game already has. Use this page when a skill, an action or a
 cutscene needs a body pose. Keep the numbers as a starting point, then tune them in the Browser pane.
 
-## Conventions on the game rig (`PlayerModel`, `src/render/characters.js`)
+## Conventions on the game rig (`PlayerModel`, `src/render/characters/characters.js`)
 
 - The figure faces +z. `armL` and `legL` sit at **-x**, `armR` and `legR` at **+x**. The held item is
   always in `armR`, the bow included.

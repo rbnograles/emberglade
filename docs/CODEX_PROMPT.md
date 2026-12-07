@@ -15,7 +15,7 @@ You are picking up **Emberglade**, a cozy top-down voxel survival game that runs
 ```bash
 npm install
 npm run dev      # http://localhost:5173  (add ?play to skip the title menu)
-npm test         # Vitest, 34 tests in tests/game.test.js
+npm test         # Vitest, 34 tests in tests/simulation/game.test.js
 npm run build
 ```
 
@@ -29,7 +29,7 @@ In dev, `window.__emberglade` exposes `{ game, chunks, camera, scene, setPaused,
 - `src/world/` – `worldgen.js` (deterministic terrain from a seed), `biomes.js`, `objects.js` (what stands on tiles), `worldstate.js` (the player's changes layered over the generated world).
 - `src/render/` – three.js only: `voxel.js` (the `Vox` voxel-sculpture builder), `models.js` (every world model and every item model, built in code), `chunks.js` (terrain, water, lava and object meshes per 16×16 chunk), `characters.js` (player, deer, creatures, fish, vehicles), `sky.js`, `weather.js`, `effects.js`, `itemicons.js` (renders an icon per item from its voxel model).
 - `src/ui/` – DOM over the canvas: `hud.js`, `panels.js` (inventory and crafting cards), `menu.js` (title / pause menu), `minimap.js`, `bigmap.js`, `icons.js`, `style.css`.
-- `src/main.js` – wires input, the frame loop, camera and events. `src/audio.js` – all sound is synthesised with Web Audio. `src/settings.js` – volume, key bindings, character look.
+- `src/main.js` – wires input, the frame loop, camera and events. `src/core/audio.js` – all sound is synthesised with Web Audio. `src/core/settings.js` – volume, key bindings, character look.
 
 **World.** Infinite and generated per tile from a seed. Tiles have a height in 0.5 steps; the ground cannot be dug. Features: whole continents and open oceans thousands of tiles across, seabed down to 22 deep, mountain massifs inland up to about 56 high, ponds, five lowland biomes, and exactly two harsh regions per world: the **Frozen Wastes** (snow, walkable sea ice) and the **Volcanic Lands** (ash, volcanoes, lava, a boiling sea only a submarine can cross). `GEN_VERSION` in `game.js` must be bumped whenever generation changes shape; older saves are then moved to safe ground.
 
@@ -49,7 +49,7 @@ In dev, `window.__emberglade` exposes `{ game, chunks, camera, scene, setPaused,
 2. **Nothing has been play-tested end to end.** Rules were tested one at a time and scenes were set up by script. Play a fresh world through to iron and into both harsh regions, and tune what feels wrong (hunger, thirst, energy, creature numbers, gear costs).
 3. **Sound has never been heard by its author.** Listen to the effects, music, rain and blizzard wind and fix anything unpleasant.
 4. **Start-up became slower** (about half a second to about 3.5 seconds) after the last terrain change. Profile it; `Game.pickSpawn` is the likely cause.
-5. **The held item** still uses an old flat pixel sprite (`iconPixels` in `src/ui/icons.js`), not the voxel item models now used for icons.
+5. **The held item** still uses an old flat pixel sprite (`iconPixels` in `src/ui/menus/icons.js`), not the voxel item models now used for icons.
 6. **Leftovers:** `assets/kenney_voxel-pack` is barely used now; decide whether to use it properly or remove it.
 
 ## What to build

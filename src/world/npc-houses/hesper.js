@@ -9,9 +9,9 @@
  *
  * @module world/npc-houses/hesper
  */
-import { Plan } from '../plan.js';
-import { buildHesperHouse } from '../hesper-house.js';
-import { CROPS } from '../crops.js';
+import { Plan } from '../settlements/plan.js';
+import { buildHesperHouse } from '../settlements/hesper-house.js';
+import { CROPS } from '../features/crops.js';
 
 export const HESPER_CAMP_RADIUS = 13;
 export const HESPER_SPOT = [1, 1];

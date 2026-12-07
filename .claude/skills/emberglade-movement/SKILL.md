@@ -31,7 +31,7 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
    do.
 3. **Tall grass and crops close round the legs.** In the field clip the camera runs low, and the
    grass fills the bottom of the frame, hiding the legs and swaying as the player pushes through.
-   Grass already sways in the wind (`WIND_IN` in `render/chunks.js`). The next step is grass and
+   Grass already sways in the wind (`WIND_IN` in `render/environment/chunks.js`). The next step is grass and
    crops that part and spring back around the player.
 4. **Ledges the player walks up must be walkable.**
    - A climb of up to `STEP_LIP` (0.15 tiles) needs no jump.
@@ -63,9 +63,9 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
 - **Speeds** (`main.js`, around the movement update):
   - walking 4.2 and sprinting 6.5 tiles a second, both times `game.footSpeedScale`;
   - wading 3.2 and swimming 2.4, both times `game.swimSpeedScale`, and surfing `SURF_SPEED`.
-  - `game.canSprint` needs stamina, no winding and no water, and no mount (`game/game.js`).
+  - `game.canSprint` needs stamina, no winding and no water, and no mount (`game/simulation/game.js`).
   - Footsteps come every 0.34 s walking and 0.24 s sprinting.
-- **Jumping and climbing** (`game/game.js`):
+- **Jumping and climbing** (`game/simulation/game.js`):
   - `JUMP_SPEED` 6.2 and `GRAVITY` 20 give a jump about 0.95 tiles high;
   - `STEP_LIP` is 0.15;
   - `BANK_LIP` 1.45 is the bank a swimmer can climb out onto, and `SWIM_JUMP` 5.6 jumps from deep
@@ -76,10 +76,10 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
   - `CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, head: 1.3 }` is the
     on-foot camera;
   - its easing rates are 10 for turning and tilting and 8 for zoom (`ease(rate, dt)` in
-    `render/follow-camera.js`). The far view follows at 9 across the ground and 4 for height;
+    `render/cameras/follow-camera.js`). The far view follows at 9 across the ground and 4 for height;
   - the close view turns about the head, whose height is eased by `followHeight` with
     `CLOSE_HEIGHT = { rate: 4, maxLag: 1 }`. The head never trails more than a tile, so a long
-    fall or a teleport cannot strand the camera. Tests: `tests/follow-camera.test.js`;
+    fall or a teleport cannot strand the camera. Tests: `tests/render/follow-camera.test.js`;
   - tuning `CLOSE_HEIGHT.rate` (measured December 2026):
     - at rate 4 a jump of about 1.1 tiles lifts the camera about 0.85, and it settles about
       0.4 s after landing. Running up stairs at 3 tiles a second, it trails by 0.74;
@@ -93,10 +93,10 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
 
   - scenery never moves the camera (December 2026). Trees, walls, props, roofs and glass between
     the camera and the character are cut away in a dithered hole (`addSeeThrough` and
-    `SEE_THROUGH` in `render/follow-camera.js`, hooked into the chunk object and glass materials).
+    `SEE_THROUGH` in `render/cameras/follow-camera.js`, hooked into the chunk object and glass materials).
     Only the ground and rock stop the camera, and they bring it in at rate 18, not in one frame.
     The camera never jumps over the head to look down, at any zoom: the user rejected that.
-- **Foliage** (`render/chunks.js`): `WIND_IN` sets how far trees, grass, flowers, bushes and kelp
+- **Foliage** (`render/environment/chunks.js`): `WIND_IN` sets how far trees, grass, flowers, bushes and kelp
   sway.
 
 ## Verify, every time

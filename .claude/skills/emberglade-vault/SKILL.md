@@ -67,7 +67,7 @@ or a worktree). It needs only Node and git.
    - `05 - Working Knowledge` for a gotcha learned this session.
    Verify every fact against the code before writing it. Bump the note's `updated` date and
    `checked-against` commit. Use full-path wikilinks for repo notes
-   (`[[Emberglade/Repo/src/game/game.js.md|game.js]]`) and plain names for numbered, system and map
+   (`[[Emberglade/Repo/src/game/simulation/game.js.md|game.js]]`) and plain names for numbered, system and map
    notes (`[[Vehicles]]`, `[[Hotspots]]`).
 6. **Lint.** Run `--check` again: it must report no broken links. Say what was synced and what was
    left for the owner.

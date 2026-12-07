@@ -199,7 +199,7 @@ npm run token-usage
 Or invoke directly with custom transcript paths:
 
 ```powershell
-node scripts/project-token-usage.mjs --codex-home D:/Code/GWD/codex-home --output docs/token-usage.md
+node scripts/reporting/project-token-usage.mjs --codex-home D:/Code/GWD/codex-home --output docs/token-usage.md
 ```
 
 Override source locations with `--codex-home` and `--claude-projects` if needed. The script reads transcripts locally and writes aggregate numbers only.
