@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import pixelSheets from '../../../assets/skill-fx/sheets.json';
 
-const pixelURLs = import.meta.glob('../../assets/skill-fx/*.png', { eager: true, query: '?url', import: 'default' });
+const pixelURLs = import.meta.glob('../../../assets/skill-fx/*.png', { eager: true, query: '?url', import: 'default' });
 
 const URLS = {
   glow: new URL('../../../assets/kenney_fx/glow.png', import.meta.url).href, // a soft round light
@@ -41,6 +41,11 @@ export const SHEETS = Object.freeze({
 });
 export const SPRITE_NAMES = Object.freeze([...Object.keys(URLS), ...Object.keys(pixelSheets)]);
 
+// The image of one sprite. Undefined only for a name that is not a sprite.
+export function spriteURL(name) {
+  return URLS[name] ?? pixelURLs[`../../../assets/skill-fx/${name}.png`];
+}
+
 const textures = new Map();
 /**
  * How: Load one shared base texture per sprite and use nearest filtering for pixel sheets.
@@ -52,7 +57,7 @@ const textures = new Map();
 export function fxTexture(name) {
   let t = textures.get(name);
   if (!t) {
-    t = new THREE.TextureLoader().load(URLS[name] ?? pixelURLs[`../../assets/skill-fx/${name}.png`]);
+    t = new THREE.TextureLoader().load(spriteURL(name));
     t.colorSpace = THREE.SRGBColorSpace;
     if (pixelSheets[name]) {
       t.magFilter = t.minFilter = THREE.NearestFilter;
