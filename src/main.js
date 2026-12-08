@@ -48,7 +48,7 @@ import { OBJECTS, keepsLeftovers } from './world/features/objects.js';
 import { WATER_Y } from './world/generation/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/generation/worldstate.js';
 import { swingPiece, pieceBox } from './render/engine/piece-outline.js';
-import { BLOCK, BEDROCK, ceilingAbove } from './world/terrain/columns.js';
+import { BLOCK, BEDROCK, PLAYER_HEIGHT, ceilingAbove } from './world/terrain/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot, rockAt } from './world/terrain/caveview.js';
 import { CHARGE_MAX } from './game/combat/actives.js';
 import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW, SEE_THROUGH } from './render/cameras/follow-camera.js';
@@ -1775,12 +1775,21 @@ function secondaryAction() {
   camera.updateMatrixWorld();
   target = currentTarget();
   // say why a piece will not go where it is aimed, instead of failing silently
-  const problem = target ? game.placeProblem(target.x, target.z) : null;
+  const spot = pieceSpot();
+  const problem = !target ? null : spot ? game.placeProblem(spot.x, spot.z, spot.level, spot.faced) : game.placeProblem(target.x, target.z);
   if (problem && placeNote <= 0) {
     placeNote = 1.5;
     game.toast(problem);
   }
-  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? target?.lay ?? null);
+  // Jump and place: a block that only the body is in the way of, in a jump, goes down the moment
+  // the feet are clear of it (see the frame loop).
+  const laid = ITEMS[game.held?.id]?.lay ? target?.block ?? target?.lay : null;
+  if (laid && jumping() && game.placeBlockProblem(laid) === 'You are standing there') {
+    feetLay = { block: laid, left: FEET_LAY_WAIT };
+    return;
+  }
+  if (spot) game.secondary(spot.x, spot.z, game.inReach(spot.x, spot.z, spot.level), playerModel.facing, null, spot);
+  else if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? target?.lay ?? null);
   hud.refresh();
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -2054,6 +2063,11 @@ function autoTarget() {
   const at = (x, z) => ({ x, z, reach: game.inReach(x, z), px: x + 0.5, pz: z + 0.5 });
   // the ground just ahead, aimed at from above: to lay a block on, or to dig
   const groundAhead = () => {
+    // jump and place: in a jump, a block goes under the feet
+    if (def?.lay && jumping()) {
+      const block = game.feetBlock();
+      return { ...at(block.x, block.z), reach: true, block };
+    }
     const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.baseAt(t.x, t.z);
     return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
   };
@@ -2248,6 +2262,28 @@ const holdingBuildable = () => {
   const def = ITEMS[game.held?.id];
   return !!(def && (def.place || def.floor || def.roof));
 };
+// Where the piece in hand would go: the empty block outside the face the cursor is on, as
+// { x, z, level, y, faced } (see pickTarget). Null with no piece in hand, or when the layer keys chose a storey.
+const pieceSpot = () => (holdingBuildable() && target?.spot) || null;
+// Can the piece in hand go where it is aimed?
+const canPlaceAimed = () => {
+  const spot = pieceSpot();
+  return spot ? game.canPlace(spot.x, spot.z, spot.level, spot.faced) : !!target && game.canPlace(target.x, target.z);
+};
+// Jump and place. A block laid under the feet in a jump waits here until the feet are clear of it.
+const FEET_LAY_WAIT = 0.6; // seconds a click made too early in the jump is kept
+let feetLay = null; // { block, left }
+// In a jump, or about to be: the jump key is down.
+const jumping = () => !game.vehicle && (game.midJump || keys.has(K.jump) || !!controllers.state.jump);
+// Does the aim ray meet the character's body before it meets the ground `before` away?
+function aimOnBody(ray, before) {
+  const o = ray.origin, d = ray.direction, flat = d.x * d.x + d.z * d.z;
+  if (flat < 1e-8) return false;
+  const t = ((p.x - o.x) * d.x + (p.z - o.z) * d.z) / flat;
+  if (t <= 0 || t >= before) return false;
+  const y = o.y + d.y * t;
+  return Math.hypot(o.x + d.x * t - p.x, o.z + d.z * t - p.z) <= 0.45 && y >= p.y - 0.1 && y <= p.y + PLAYER_HEIGHT + 0.1;
+}
 // Which way stairs placed now would climb: 0 toward +x, 1 +z, 2 -x, 3 -z (the way the character faces).
 const stairRotation = () => {
   const sx = Math.sin(playerModel.facing), sz = Math.cos(playerModel.facing);
@@ -2260,8 +2296,9 @@ function pickTarget() {
   // the tile under it is the one meant, however the camera is tilted. Storeys count up from what
   // is underfoot, which may be the top of an arch rather than the ground beneath it.
   const level = game.buildLevel;
-  // a block of earth or stone is laid against whatever face the cursor is on, at any height
-  if (typeof level === 'number' && level > 0 && !ITEMS[game.held?.id]?.lay) {
+  // Only once the layer keys have chosen a storey. Left alone, a piece goes against whatever face
+  // the cursor is on, at any height, as a block of earth or stone does (see `spot` below).
+  if (typeof level === 'number' && level > 0 && game.buildShift !== 0 && !ITEMS[game.held?.id]?.lay) {
     const ray = raycaster.ray, planeY = game.underfoot + level * STOREY + 0.05;
     if (Math.abs(ray.direction.y) < 1e-4) return null;
     const t = (planeY - ray.origin.y) / ray.direction.y;
@@ -2272,6 +2309,12 @@ function pickTarget() {
   }
   // under water the cursor points at the seabed, not the surface above it
   const [hit] = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged), false);
+  // Jump and place: in a jump with a block in hand, a cursor on the character means the ground
+  // under the feet. First person aims at that ground by looking down.
+  if (!view.active && ITEMS[game.held?.id]?.lay && jumping() && aimOnBody(raycaster.ray, hit?.distance ?? Infinity)) {
+    const block = game.feetBlock();
+    return { x: block.x, z: block.z, reach: true, px: p.x, pz: p.z, block };
+  }
   if (!hit) return null;
   const pt = hit.point;
   // a built storey above the ground (a tower's upper wall, the floor overhead) is aimed at itself
@@ -2331,13 +2374,31 @@ function pickTarget() {
       lay = { ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK };
     }
   }
-  if (storey) {
-    // a storey overhead is only in reach when the arm gets up to it, as with rock overhead
-    const [x, z] = best, base = game.gen.tile(x, z).h + storey * STOREY;
-    const reach = game.inReach(x, z) && game.blockInReach(x, z, base, base + STOREY);
-    return { x, z, reach, px: pt.x, pz: pt.z, block, lay, level: storey };
+  // With a piece in hand (a wall, stairs, a floor, a roof): the empty block just outside the face
+  // the cursor is on, and the level of its tile that block is. The piece goes there, as a block in
+  // Minecraft: on top of what is aimed at from above, beside what is aimed at from the side. Only
+  // the ground and solid pieces are built against; a tree, a chest or grass is its own tile, as ever.
+  let spot = null;
+  const built = hit.object.material === chunks.objectMat || !!storey;
+  if (holdingBuildable() && game.buildShift === 0 && (hit.object.material === chunks.terrainMat || built)) {
+    const obj = !built ? null : storey ? game.world.getAt(best[0], best[1], storey) : game.world.get(best[0], best[1]);
+    const od = obj && OBJECTS[obj.t];
+    if (!obj || od?.block || od?.stairs) {
+      // a roof caps the piece it is set on: it goes on that piece's own level
+      const n = hit.face.normal, out = ITEMS[game.held.id].roof && built && n.y > 0.5 ? -1 : 1;
+      const sx = Math.floor(pt.x + n.x * 0.02 * out), sz = Math.floor(pt.z + n.z * 0.02 * out), sy = pt.y + n.y * 0.12 * out;
+      spot = { x: sx, z: sz, level: game.cellLevel(sx, sz, sy), y: Math.floor(sy), faced: true };
+    } else {
+      // its own tile and level, wherever the builder stands: grass gives way, anything else is in the way
+      spot = { x: best[0], z: best[1], level: storey, y: 0, faced: false };
+    }
   }
-  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block, lay };
+  if (storey) {
+    // a storey overhead is in reach when the arm gets up to it, as with rock overhead
+    const [x, z] = best, base = game.gen.tile(x, z).h + storey * STOREY;
+    return { x, z, reach: game.blockInReach(x, z, base, base + STOREY), px: pt.x, pz: pt.z, block, lay, spot, level: storey };
+  }
+  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block, lay, spot };
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
@@ -2798,30 +2859,32 @@ function updateGhost() {
   const { body, edges } = ghostGeometry.get(key);
   ghost.geometry = body;
   ghostEdges.geometry = edges;
+  // a piece is shown in the block the cursor chose for it: outside the aimed face (pieceSpot)
+  const spot = pieceSpot(), gx = spot?.x ?? target.x, gz = spot?.z ?? target.z;
   [[1, 0], [0, -1], [-1, 0], [0, 1]].forEach(([dx, dz], i) => {
-    fenceArms[i].visible = what === 'fence' && game.world.get(target.x + dx, target.z + dz)?.t === 'fence';
+    fenceArms[i].visible = what === 'fence' && game.world.get(gx + dx, gz + dz)?.t === 'fence';
   });
-  const ok = game.canPlace(target.x, target.z);
+  const ok = canPlaceAimed();
   ghost.material.color.setHex(ok ? 0xffffff : 0xff4a4a);
   ghost.material.opacity = ok ? 0.7 : 0.55;
-  const tile = game.gen.tile(target.x, target.z);
-  const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
+  const tile = game.gen.tile(gx, gz);
+  const base = def.vehicle ? tile.h : !spot ? game.baseAt(gx, gz) : spot.level === null ? spot.y : game.baseAt(gx, gz, spot.level);
   const y = def.roof ? base + STOREY : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
   if (!door) {
-    ghost.position.set(target.x + 0.5, y, target.z + 0.5);
+    ghost.position.set(gx + 0.5, y, gz + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
     const r = OBJECTS[what] && game.turns(what) ? game.placeRotation(what, playerModel.facing) : null;
     ghost.rotation.y = r === null ? 0 : (OBJECTS[what].stairs ? [0, -Math.PI / 2, Math.PI, Math.PI / 2] : [Math.PI / 2, 0, -Math.PI / 2, Math.PI])[r];
     if (def.turnRoof) ghost.rotation.y = roofTurn(game.roofForPlacement(what, playerModel.facing)) * Math.PI / 2;
-    showFront(r, target.x + 0.5, y, target.z + 0.5);
+    showFront(r, gx + 0.5, y, gz + 0.5);
     return;
   }
   // a door has no front: it lies across the way it was turned, or fits the walls beside it
   showFront(null);
-  const level = game.levelAt(target.x, target.z) ?? 0;
-  const rotation = game.doorRotation(target.x, target.z, playerModel.facing, level, what);
-  ghost.position.set(target.x + 0.5, base, target.z + 0.5);
-  ghost.rotation.y = doorTurn(game.world, target.x, target.z, { rotation }, level) * Math.PI / 2;
+  const level = (spot ? spot.level : game.levelAt(gx, gz)) ?? 0;
+  const rotation = game.doorRotation(gx, gz, playerModel.facing, level, what);
+  ghost.position.set(gx + 0.5, base, gz + 0.5);
+  ghost.rotation.y = doorTurn(game.world, gx, gz, { rotation }, level) * Math.PI / 2;
 }
 
 // ---------- touch: a double tap on a creature shows its card, kept up while it lasts ----------
@@ -3841,7 +3904,7 @@ function step(dt, realDt = dt) {
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
   const hideTileBox = armed() || (game.inCombat && !ITEMS[game.held?.id]?.lay);
-  marker.visible = !!target?.reach && !hideTileBox;
+  marker.visible = !!target?.reach && !hideTileBox && !pieceSpot(); // a piece's own shape shows where it goes
   if (marker.visible) {
     const tt = game.gen.tile(target.x, target.z);
     marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : game.baseAt(target.x, target.z)) + 0.04, target.z + 0.5);
@@ -3887,9 +3950,23 @@ function step(dt, realDt = dt) {
   // holding the Place button keeps building as you walk: floors and walls go down in a row
   placeNote -= dt;
   placeRepeat -= dt;
-  if (controllers.state.place && placeRepeat <= 0 && holdingBuildable() && !panels.open && !bigmap.open) {
-    placeRepeat = 0.22;
-    if (target && game.canPlace(target.x, target.z)) secondaryAction();
+  if (controllers.state.place && placeRepeat <= 0 && (holdingBuildable() || layHeld) && !panels.open && !bigmap.open) {
+    const spot = layHeld ? target?.block ?? target?.lay : null;
+    // a block that cannot go down yet is tried again each frame, so one held through a jump lands under the feet
+    if (layHeld ? spot && !game.placeBlockProblem(spot) : canPlaceAimed()) {
+      placeRepeat = 0.22;
+      secondaryAction();
+    }
+  }
+  // Jump and place: the block that waited for the feet to clear goes down, or is given up.
+  if (feetLay) {
+    feetLay.left -= dt;
+    const why = ITEMS[game.held?.id]?.lay ? game.placeBlockProblem(feetLay.block) : 'gone';
+    if (!why) {
+      game.secondary(feetLay.block.ox, feetLay.block.oz, true, playerModel.facing, feetLay.block);
+      hud.refresh();
+    }
+    if (why !== 'You are standing there' || feetLay.left <= 0) feetLay = null;
   }
   // Holding the right button with blocks or pieces in hand keeps placing, as in Minecraft: the
   // first goes down after a short hold, then one every PLACE_EVERY s wherever the cursor points.
@@ -3897,9 +3974,11 @@ function step(dt, realDt = dt) {
     const looking = drag.moved && document.pointerLockElement !== canvas; // a drag that turns the view is not a hold
     drag.held = (drag.held ?? 0) + dt;
     if (!looking && drag.held >= PLACE_HOLD && placeRepeat <= 0) {
-      placeRepeat = PLACE_EVERY;
       const spot = layHeld ? target?.block ?? target?.lay : null;
-      if (layHeld ? spot && !game.placeBlockProblem(spot) : target && game.canPlace(target.x, target.z)) {
+      // what cannot go down yet is tried again each frame, as in Minecraft: a block held through
+      // a jump goes under the feet the moment they are clear
+      if (layHeld ? spot && !game.placeBlockProblem(spot) : canPlaceAimed()) {
+        placeRepeat = PLACE_EVERY;
         secondaryAction();
         drag.placed = true;
       }
@@ -4202,7 +4281,7 @@ function step(dt, realDt = dt) {
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
         : `Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Drop Slam · Hold ${keyName(K.sprint)}: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
       : '';
-  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra || katanaHint(K), rotate: canTurn() ? keyName(K.rotate) : '' });
+  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(pieceSpot()?.level ?? game.buildLevel) : flightExtra || katanaHint(K), rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
   // the Skills button waits for Skills to unlock (Lv 5) AND an active on the bar
   const hasSkills = isFeatureUnlocked(game, 'skills') && game.progress.bar.some(Boolean);
