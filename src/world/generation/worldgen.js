@@ -825,8 +825,8 @@ export class Worldgen {
         cellX,
         cellZ,
         (x, z) => this.natural(x, z),
-        (x, z) => {
-          const rid = this.regionAt?.(x, z)?.rid;
+        (x, z, sunken) => {
+          const rid = sunken ? null : this.regionAt?.(x, z)?.rid;
           if (Number.isInteger(rid) && this._dungeonRids.has(rid) && this._dungeonRids.get(rid) !== key) return false;
           return !this.settlementsNear(x, z, 165).length
             && dungeonFootprintClear(this, x, z)
@@ -834,7 +834,7 @@ export class Worldgen {
         },
       );
       if (dg) {
-        const rid = this.regionAt?.(dg.x, dg.z)?.rid;
+        const rid = dg.sunken ? null : this.regionAt?.(dg.x, dg.z)?.rid;
         if (Number.isInteger(rid)) this._dungeonRids.set(rid, key);
         this.dungeonSlotMeta.set(dg.slot, { tier: dg.tier, totalFloors: dg.totalFloors, calamity: false });
       }

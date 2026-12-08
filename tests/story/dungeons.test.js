@@ -118,6 +118,25 @@ describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, c
     expect(g.gen.plannedFloorAt(d0.x, d0.z)).toBeTruthy();
   });
 
+  it('keeps the drowned court underwater and opens its stairwell at diving depth', () => {
+    const g = new Game();
+    const gen = g.gen;
+    const d = gen.dungeonsNear(860, -236, 1).find((site) => site.sunken);
+    expect(d).toMatchObject({ name: 'Owlmaw Drowned Court', x: 860, z: -236 });
+    const gateZ = d.z - 1;
+    expect(gen.tile(d.x, gateZ)).toMatchObject({ water: true, salt: true, bed: d.h });
+    expect(gen.object(d.x, gateZ)).toMatchObject({ t: 'dungeon_gate', dungeonKey: d.key });
+    expect(gen.object(d.x - 2, d.z - 5)?.t).toBe('tube_sponge');
+    Object.assign(g.player, { x: d.x + 0.5, z: gateZ + 0.5, y: 0 });
+    g.dungeons.tick(2);
+    expect(g.dungeons.inside).toBeNull();
+    g.player.y = d.h;
+    g.dungeons.tick(2);
+    expect(g.dungeons.inside).toMatchObject({ key: d.key, floor: 1 });
+    expect(g.dungeons.exitDungeon()).toBe(true);
+    expect(g.player.y).toBe(d.h);
+  });
+
   it('enforces Level 100 minimum on the 12 Calamity Dungeons and increases difficulty every floor going down', () => {
     const g = new Game({ seed: 7 });
     const cal = g.dungeons.calamityDungeons()[0];

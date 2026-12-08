@@ -387,6 +387,14 @@ export function buildModels() {
     }
     m.set('kelp', kelp.build(0.11));
     m.set('clam', new Vox().blob(0, 0.8, 0, 2.0, 1.2, 1.7, mix([0xf2e6d8, 0xe8d4c4, 0xf7efe6], 42), 0.2, 42).box(-1, 1, 1, 0, 1, 1, 0xe8a0b4).build(0.11));
+    const sponge = new Vox();
+    const violet = mix([0x775abc, 0x8a61bf, 0xa271c9], 49);
+    for (const [x, z, height] of [[-2, 0, 6], [1, 2, 4], [2, -1, 8]]) {
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (dx || dz) sponge.box(x + dx, 0, z + dz, x + dx, height, z + dz, violet);
+      }
+    }
+    m.set('tube_sponge', sponge.build(0.11));
     const coral = new Vox();
     const pink = mix([0xf0728a, 0xf78fa3, 0xf2a03d], 43);
     coral.box(0, 0, 0, 0, 4, 0, pink).box(-2, 2, 0, -1, 2, 0, pink).box(-2, 3, 0, -2, 6, 0, pink).box(1, 3, 0, 2, 3, 0, pink)

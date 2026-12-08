@@ -3,10 +3,41 @@ import { StructureGenerator } from '../settlements/structure-generator.js';
 
 export const DUNGEON_RADIUS = 5;
 
+// Rows run north to south. The gap in the south wall leads straight to the stairwell.
+const SUNKEN_COURT = [
+  'k..s..c..k.',
+  '.rww..wrr..',
+  '.w.c...s.k.',
+  '..s.....r..',
+  '.r...G.Ww..',
+  '.w.......c.',
+  '.r..c...r..',
+  '..k.....w..',
+  '.cs.r...r.k',
+  '.rw.LAR..c.',
+  'k..s...c..s',
+];
+const COURT_PIECES = {
+  k: 'kelp', s: 'tube_sponge', c: 'coral', r: 'ruin_stub', w: 'ruin_wall',
+  G: 'dungeon_gate', W: 'dungeon_waystone', L: 'great_arch_l', A: 'great_arch', R: 'great_arch_r',
+};
+
 export class DungeonEntranceGenerator extends StructureGenerator {
   static storeyHeight = 2;
 
-  static layout(plan, key, tier, calamity = false) {
+  static layout(plan, key, tier, calamity = false, sunken = false) {
+    if (sunken) {
+      SUNKEN_COURT.forEach((row, z) => [...row].forEach((mark, x) => {
+        const c = plan.at(x - DUNGEON_RADIUS, z - DUNGEON_RADIUS);
+        if (Math.abs(x - DUNGEON_RADIUS) <= 1 && z >= 3 && z <= 9) c.floor = 'stone_floor';
+        const t = COURT_PIECES[mark];
+        if (!t) return;
+        c.obj = { t };
+        if ('rwGLARW'.includes(mark)) Object.assign(c.obj, { fixed: true, placed: true });
+        if (mark === 'G' || mark === 'W') Object.assign(c.obj, { dungeonKey: key, tier });
+      }));
+      return;
+    }
     const R = DUNGEON_RADIUS; // 5 -> 11x11 footprint (-5..5)
     const W = 4; // walled hall from -4..4 (9x9 interior/walls)
     const wallType = calamity ? 'brick_wall' : 'stone_wall';

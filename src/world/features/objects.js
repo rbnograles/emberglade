@@ -174,6 +174,7 @@ const RAW_OBJECTS = {
   wall_lantern: { ...placed('Wall lantern', 0.3), item: 'lantern' },
   coral_wall: { name: 'Coral wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'coral_wall' },
   // sea floor
+  tube_sponge: { name: 'Violet tube sponge' },
   kelp: { name: 'Kelp', pick: true, drops: [['kelp', 1, 2]], regrow: 3, pickR: 0.5 },
   clam: { name: 'Clam', pick: true, drops: [['clam', 1, 1], ['pearl', 1, 1, 0.3]], regrow: 5 },
   coral: { name: 'Coral', pick: true, drops: [['coral', 1, 1]], regrow: 6, pickR: 0.55 },
