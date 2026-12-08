@@ -72,6 +72,38 @@ describe('moving parts', () => {
     expect(g.vehicleSpeed({ kind: 'submarine' }, true)).toBe(VEHICLES.submarine.speed);
   });
 
+  it.each(['boat', 'rowboat'])('draws foam along both sides of a moving %s', (kind) => {
+    const boat = { id: 1, kind, x: 0, z: 0, y: SEA.h + VEHICLES[kind].float, dir: 0 };
+    const game = { vehicles: [boat], player: {}, gen: { tile: () => SEA } };
+    const scene = new THREE.Scene();
+    const view = new Vehicles(scene, game, models());
+    const wake = () => scene.getObjectByName('boat foam');
+    view.update(0);
+    expect(wake()).toBeUndefined();
+
+    for (let frame = 1; frame <= 6; frame++) {
+      boat.x += 0.27;
+      view.update(frame * 0.06);
+    }
+    const { geometry } = wake();
+    const { position, color } = geometry.attributes;
+    const activeVertices = () => Array.from({ length: geometry.drawRange.count / 6 * 4 }, (_, i) => i);
+    const vertices = activeVertices();
+    expect(vertices.some((i) => position.getZ(i) < -VEHICLES[kind].halfWidth)).toBe(true);
+    expect(vertices.some((i) => position.getZ(i) > VEHICLES[kind].halfWidth)).toBe(true);
+    expect(vertices.some((i) => position.getY(i) > SEA.h + 0.15)).toBe(true);
+    const opacity = Math.max(...vertices.map((i) => color.getW(i)));
+
+    view.update(0.8);
+    expect(wake().visible).toBe(true);
+    expect(Math.max(...activeVertices().map((i) => color.getW(i)))).toBeLessThan(opacity);
+    view.update(2);
+    expect(wake().visible).toBe(false);
+    boat.x += 20;
+    view.update(2.1);
+    expect(wake().visible).toBe(false);
+  });
+
   it('gives propellers and rotors their own spinning part, and wheels their own rolling one', () => {
     expect(rig('plane')).toEqual([expect.objectContaining({ kind: 'spin', axis: 'x' })]);
     expect(rig('submarine')).toEqual([expect.objectContaining({ kind: 'spin', axis: 'x' })]);

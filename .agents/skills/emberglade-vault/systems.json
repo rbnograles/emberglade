@@ -352,6 +352,7 @@
       "match": [
         "src/game/simulation/vehicle-rules.js",
         "src/game/combat/tank.js",
+        "src/render/effects/boat-wake.js",
         "src/render/equipment/vehiclemodels.js",
         "src/ui/equipment/vehicle-view.js"
       ]
