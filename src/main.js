@@ -728,6 +728,11 @@ const windmills = new Windmills(scene, models);
 const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
 const panels = new Panels(game);
+panels.onCampTravel = (campfire) => {
+  panels.hide();
+  bigmap.showCampfires(campfire);
+  sfx('ui');
+};
 // the phone's character card has a button to the full sheet
 panels.onSheet = (tab) => {
   panels.hide();
@@ -993,7 +998,7 @@ game.on((type, data) => {
     playerModel.startSwing();
     firstPersonItem.startSwing(pendingSwingKind ?? resolveSwingKind(false), game.swingTime);
     playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
-  } else if (type === 'open') panels.show(data.what === 'chest' ? data : null, data.what === 'craft' ? 'craft' : null);
+  } else if (type === 'open') panels.show(data.what === 'chest' ? data : null, data.what === 'craft' ? 'craft' : null, data.campfire);
   if (type === 'eat') {
     playerModel.startEat(data.id);
     // crumbs in the food's own colour, one puff per bite
@@ -1576,6 +1581,8 @@ let target = null; // {x, z, reach}
 
 addEventListener('keydown', (e) => {
   const K = settings.keys;
+  if (e.code === 'Tab' && bigmap.open && !bigmap.campCard.hidden) return;
+  if (e.code === 'Space' && e.target instanceof Element && e.target.closest('.camp-travel, #map-campfires')) return;
   if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump || (e.code === K.descend && (game.soaring || game.swimming || game.waterWalking)))) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
@@ -1838,14 +1845,17 @@ function useChoice() {
   return inFront(options, p.x, p.z, playerModel.facing) ?? { label: 'Use' };
 }
 
-// The usable thing on a tile, on the player's own storey, as { x, z, obj }. Nothing under the rock
+// The usable thing on a tile, on the player's own storey. Nothing under the rock
 // the player stands on counts.
 function usableAt(x, z) {
   const level = game.levelAt(x, z, false);
   const obj = level === null ? null : game.world.getAt(x, z, level);
-  return obj && (usable(obj.t) || (keepsLeftovers(obj) && obj.items.some(Boolean))) ? { x, z, obj } : null;
+  return obj && (usable(obj.t) || (keepsLeftovers(obj) && obj.items.some(Boolean))) ? { x, z, obj, level } : null;
 }
-const objectUse = ({ x, z, obj }) => ({ x: x + 0.5, z: z + 0.5, gap: tileGap(x, z, p.x, p.z), label: objectUseVerb(obj), run: () => game.interact(x, z) });
+function objectUse({ x, z, obj, level }) {
+  const ownCamp = obj.t === 'campfire' && game.world.playerCampfireAt(x, z, level);
+  return { x: x + 0.5, z: z + 0.5, gap: tileGap(x, z, p.x, p.z), label: ownCamp ? 'Open camp' : objectUseVerb(obj), run: () => game.interact(x, z) };
+}
 
 function objectUseVerb(obj) {
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';

@@ -5927,7 +5927,8 @@ export class Game {
       this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
     } else if (obj.t === 'campfire' || obj.t === 'workbench') {
       if (obj.t === 'campfire' && obj.placed) this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
-      this.emit('open', { what: 'craft' });
+      const campfire = this.world.playerCampfireAt(tx, tz, level) ? { x: tx, z: tz, l: level } : null;
+      this.emit('open', { what: 'craft', campfire });
     }
     else return false;
     return true;

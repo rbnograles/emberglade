@@ -221,17 +221,20 @@ export class Panels {
    *
    * @param {{x: number, z: number, l?: number}|null} [chestPos=null] - The chest, cabinet or dropped pack to open with the pack.
    * @param {'pack'|'craft'|null} [view=null] - On a phone, the side to show. `null` keeps the last one. A chest always shows the pack.
+   * @param {{x: number, z: number, l: number|string}|null} [campfire=null] - The player-built campfire used to open crafting.
    */
-  show(chestPos = null, view = null) {
+  show(chestPos = null, view = null, campfire = null) {
     const obj = chestPos && this.game.world.getAt(chestPos.x, chestPos.z, chestPos.l ?? 0);
     const leftovers = keepsLeftovers(obj); // a hoard that did not all fit
     this.chest = obj?.t === 'chest' || obj?.t === 'cabinet' || obj?.t === 'lostbag' || leftovers ? new Inventory(0, obj.items) : null;
     this.chestPos = this.chest ? chestPos : null;
+    this.campfire = campfire;
     this.chestTitle = leftovers ? OBJECTS[obj.t].name : this.chest?.slots.length > 18 ? 'Your dropped pack' : 'Chest';
     if (this.chest) this.view = 'pack';
     else if (view) this.view = view;
     this.root.classList.remove('hidden');
     this.render();
+    if (campfire) this.root.querySelector('.camp-travel')?.focus();
     // the bars on the phone's character card follow the fight while the panel is open
     clearInterval(this.charTimer);
     this.charTimer = setInterval(() => (this.open && this.phone ? this.refreshCharacter() : null), 400);
@@ -242,6 +245,7 @@ export class Panels {
     clearInterval(this.charTimer);
     this.root.classList.add('hidden');
     this.chest = null;
+    this.campfire = null;
     this.hover = null;
     this.game.clearGrid();
     this.renderCursor();
@@ -564,6 +568,7 @@ export class Panels {
     card.append(head);
 
     if (craft) {
+      if (this.campfire) card.append(this.campTravelButton());
       const [main, list] = this.craftingBody(stations);
       card.append(main);
       return [card, list];
@@ -1148,6 +1153,14 @@ export class Panels {
     return badges;
   }
 
+  campTravelButton() {
+    const campfire = this.campfire;
+    const button = el('button', 'chip camp-travel', 'Fast Travel');
+    button.type = 'button';
+    button.addEventListener('click', () => this.onCampTravel(campfire));
+    return button;
+  }
+
   /** The button that closes the panel. */
   closeButton() {
     const close = el('button', 'close', '✕');
@@ -1168,6 +1181,7 @@ export class Panels {
     const head = el('header');
     head.append(el('h2', '', 'Crafting'), this.stationBadges(stations), this.closeButton());
     card.append(head);
+    if (this.campfire) card.append(this.campTravelButton());
     const [main, list] = this.craftingBody(stations);
     card.append(main);
     return [card, list];
