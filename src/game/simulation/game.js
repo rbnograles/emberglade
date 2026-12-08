@@ -42,7 +42,7 @@ import { RCELL } from '../../world/geography/region-map.js';
 import { WORLD_SEED } from '../../world/geography/worldtypes.js';
 import { REGION_GEN } from '../persistence/world-migration.js';
 import { hash2 } from '../../core/noise.js';
-import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK, cubeLevel } from '../../world/terrain/columns.js';
+import { PLAYER_HEIGHT, PLAYER_EYE, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK, cubeLevel } from '../../world/terrain/columns.js';
 import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut, isBuildingBlock } from '../../world/terrain/blocks.js';
 import { isReplaceableMaterial } from '../../world/terrain/materials.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../../world/generation/worldstate.js';
@@ -88,7 +88,9 @@ import { SAVE_VERSION } from '../persistence/save-version.js';
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
 const GEN_VERSION = 14; // shared generated interiors and stairways
-export const REACH = 3.5;
+// How far the hand reaches to lay, place, mine and take down: this many blocks from the eye to the
+// nearest point of the block, in any direction (the reach of a Minecraft player in Survival).
+export const REACH = 4.5;
 const BREAK_FORGET = 1.2; // seconds without a blow before a half-broken block or piece mends
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
@@ -2344,19 +2346,36 @@ export class Game {
     return f && f.d <= VERTICAL_REACH + 0.02 ? f.level : null;
   }
 
+  // The level whose block holds height `y` on this tile: the ground or a floor of rock when `y` is
+  // in the block that stands on it, else the storey over the ground that `y` is in. Null inside the
+  // ground or under it, and past the top storey. This is how the face the cursor is on chooses the
+  // level a piece goes on, as in Minecraft: the piece goes in the empty block outside that face.
+  cellLevel(tx, tz, y) {
+    const t = this.gen.tile(tx, tz);
+    if (!t.water) {
+      let floor = null;
+      for (const s of surfaces(t)) if (s <= y + 1e-6 && y < s + STOREY && (floor === null || s > floor)) floor = s;
+      if (floor !== null) return Math.abs(floor - t.h) < 0.05 ? 0 : seatLevel(floor);
+    }
+    const level = Math.floor((y - t.h) / STOREY + 1e-6);
+    return level >= (t.water ? 0 : 1) && level <= TOP_LEVEL ? level : null;
+  }
+
   // The height a piece aimed at this tile stands at.
-  baseAt(tx, tz) {
-    const t = this.gen.tile(tx, tz), level = this.levelAt(tx, tz);
+  baseAt(tx, tz, level = this.levelAt(tx, tz)) {
+    const t = this.gen.tile(tx, tz);
     return level === null ? t.h : levelBase(t, level);
   }
 
   // Why a tile cannot be reached for building or using, in words; null when it can.
-  reachProblem(tx, tz) {
-    if (this.inReach(tx, tz)) return null;
-    if (Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return 'Too far away: step closer';
-    const f = this.floorNear(tx, tz);
-    if (!f || f.d <= VERTICAL_REACH + 0.02) return 'Too far away: step closer';
-    return f.y > this.player.y ? 'Too far above you' : 'Too far below you';
+  reachProblem(tx, tz, level = this.levelAt(tx, tz)) {
+    if (this.inReach(tx, tz, level)) return null;
+    const p = this.player;
+    const side = Math.hypot(p.x - Math.max(tx, Math.min(p.x, tx + 1)), p.z - Math.max(tz, Math.min(p.z, tz + 1)));
+    if (side > REACH) return 'Too far away: step closer';
+    const y = level === null ? this.floorNear(tx, tz)?.y : levelBase(this.gen.tile(tx, tz), level);
+    if (y === undefined || Math.abs(y - p.y) <= VERTICAL_REACH + 0.02) return 'Too far away: step closer';
+    return y > p.y ? 'Too far above you' : 'Too far below you';
   }
 
   shiftBuildLevel(by) {
@@ -3087,11 +3106,12 @@ export class Game {
 
   // Can the player's hand get to this tile: close enough, and some floor of it within a storey of
   // their feet (not the ground under the rock they stand on, nor the top of a cliff from its foot)?
-  inReach(tx, tz) {
-    if (Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return false;
-    if (this.levelAt(tx, tz) === null) return false;
+  // `level`: the level of the tile that is meant, when the cursor chose it (see cellLevel).
+  inReach(tx, tz, level = this.levelAt(tx, tz)) {
+    if (level === null) return false;
+    const t = this.gen.tile(tx, tz), base = levelBase(t, level);
+    if (!this.blockInReach(tx, tz, base, base + STOREY)) return false;
     // the seabed is only in reach when you have dived down near it
-    const t = this.gen.tile(tx, tz);
     return !t.water || this.player.y - t.bed <= 1.6;
   }
 
@@ -4479,11 +4499,25 @@ export class Game {
     return terrainPiece(tile, sample);
   }
 
-  // Can the player's arm get to rock between two heights on this tile? As far sideways as
-  // anything else, and no more than a storey above their head or below their feet.
+  // Can the player's arm get to the block between two heights on this tile? Yes when its nearest
+  // point is within REACH of the eye: the same distance sideways, up and down.
   blockInReach(x, z, y0, y1) {
-    const p = this.player;
-    return Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) <= REACH && y1 > p.y - VERTICAL_REACH && y0 < p.y + PLAYER_HEIGHT + VERTICAL_REACH;
+    const p = this.player, eye = p.y + PLAYER_EYE;
+    const dx = p.x - Math.max(x, Math.min(p.x, x + 1)), dz = p.z - Math.max(z, Math.min(p.z, z + 1));
+    const dy = eye - Math.max(y0, Math.min(eye, y1));
+    return dx * dx + dy * dy + dz * dz <= REACH * REACH + 1e-9;
+  }
+
+  // In the air on foot, from a jump or a fall: a block can go under the feet (see feetBlock).
+  get midJump() {
+    return !this.vehicle && !this.swimming && !this.gliding && !this.soaring && !this.climbing && this.inAir;
+  }
+
+  // The block target under the player's feet: the top face of the ground below their middle. Laid
+  // there in the middle of a jump, a block lifts the player one block (Minecraft's jump and place).
+  feetBlock() {
+    const p = this.player, x = Math.floor(p.x), z = Math.floor(p.z), y = this.underfoot;
+    return { x, z, y: y - BLOCK, face: 'top', ox: x, oz: z, oy: y, feet: true };
   }
 
   // The solid blocks of a piece, bottom first: [[y, material], ...].
@@ -5324,11 +5358,13 @@ export class Game {
   }
 
   // Why the held piece cannot go on this tile, in words for the player; null when it can.
-  placeProblem(tx, tz) {
+  // `level` and `faced`: as for canPlace.
+  placeProblem(tx, tz, level = this.levelAt(tx, tz), faced = false) {
     const def = this.held ? ITEMS[this.held.id] : null;
-    if (!def || (!def.place && !def.floor && !def.roof) || this.canPlace(tx, tz)) return null;
-    if (!this.inReach(tx, tz)) return this.reachProblem(tx, tz);
-    const t = this.gen.tile(tx, tz), w = this.world, level = this.levelAt(tx, tz);
+    if (!def || (!def.place && !def.floor && !def.roof) || this.canPlace(tx, tz, level, faced)) return null;
+    if (faced && level === null) return 'Something is already there';
+    if (!this.inReach(tx, tz, level)) return this.reachProblem(tx, tz, level);
+    const t = this.gen.tile(tx, tz), w = this.world;
     if (isSeat(level) && def.roof) return 'Roofs go on built walls and floors, not on bare rock';
     if (this.noRoom(tx, tz, level, !!def.roof)) return 'No room under the rock';
     if (t.water || t.lava) return 'It cannot stand on water';
@@ -5347,7 +5383,8 @@ export class Game {
       }
       if (def.roof) return w.getRoof(tx, tz, level) ? 'Already roofed' : 'A roof goes over a floor or wall of the building';
       if (w.getAt(tx, tz, level)) return 'Something is already there';
-      if (!w.getFloor(tx, tz, level)) return 'Nothing to stand it on: it needs a wall below it or a floor here';
+      if (OBJECTS[w.getAt(tx, tz, level - 1)?.t]?.stairs) return 'The stairwell has to stay open';
+      if (!faced && !w.getFloor(tx, tz, level)) return 'Nothing to stand it on: it needs a wall below it or a floor here';
       return OBJECTS[def.place]?.stairs ? 'Stairs need open space above them' : 'You are standing there';
     }
     if (def.roof) return w.getRoof(tx, tz) ? 'Already roofed' : 'The storey above has a floor here';
@@ -5401,16 +5438,18 @@ export class Game {
     return !!this.findClearSpot(p.x, p.z, PLAYER_RADIUS + 0.08, { tx, tz, level, kind });
   }
 
-  canPlace(tx, tz) {
+  // Can the held piece go on this tile? `level`: the level it goes on, the player's own unless the
+  // cursor chose one (cellLevel). `faced`: it is set against the face the cursor is on, so that face
+  // holds it up and it needs nothing under it, as a block in Minecraft.
+  canPlace(tx, tz, level = this.levelAt(tx, tz), faced = false) {
     const def = this.held ? ITEMS[this.held.id] : null;
     if (def?.vehicle) return !this.launchProblem(def.vehicle, tx, tz);
-    if (!def || (!def.place && !def.floor && !def.roof) || !this.inReach(tx, tz)) return false;
-    const level = this.levelAt(tx, tz);
+    if (!def || (!def.place && !def.floor && !def.roof) || !this.inReach(tx, tz, level)) return false;
     if (this.noRoom(tx, tz, level, !!def.roof)) return false;
     const obj = this.world.getAt(tx, tz, level);
     if (this.gen.tile(tx, tz).water || this.gen.tile(tx, tz).lava) return false;
     if (isSeat(level)) return this.canPlaceSeat(tx, tz, level, def, obj);
-    if (level > 0) return this.canPlaceUpper(tx, tz, level, def);
+    if (level > 0) return this.canPlaceUpper(tx, tz, level, def, faced);
     // a roof and the floor of the storey above cannot share a tile
     const replaceable = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
     if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed || replaceable);
@@ -5436,7 +5475,9 @@ export class Game {
   //               storey, or a built piece directly below: a wall goes straight on top of a wall
   //   a roof      caps a tile that is part of the building, and cannot share it with the floor above
   // Any storey can be built on from any other, as long as the tile is within arm's reach.
-  canPlaceUpper(tx, tz, level, def) {
+  // `faced`: set against the face the cursor is on, which holds it up: a floor or a standing piece
+  // then needs nothing under it (never over a staircase).
+  canPlaceUpper(tx, tz, level, def, faced = false) {
     const w = this.world, t = this.gen.tile(tx, tz);
     if (t.water || t.lava) return false;
     const built = (o) => !!o?.placed && !OBJECTS[o.t].stairs;
@@ -5444,13 +5485,18 @@ export class Game {
     if (def.floor) {
       if (w.getFloor(tx, tz, level) || w.getRoof(tx, tz, level - 1) || OBJECTS[under?.t]?.stairs) return false;
       const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.getFloor(tx + dx, tz + dz, level) || built(w.getAt(tx + dx, tz + dz, level)));
-      return !!w.getFloor(tx, tz, level - 1) || built(under) || beside;
+      return faced || !!w.getFloor(tx, tz, level - 1) || built(under) || beside;
     }
     if (def.roof) {
       if (w.getRoof(tx, tz, level) || (level < TOP_LEVEL && w.getFloor(tx, tz, level + 1))) return false;
       return !!w.getFloor(tx, tz, level) || built(here);
     }
-    if (here || !(w.getFloor(tx, tz, level) || built(under))) return false;
+    if (here || !(w.getFloor(tx, tz, level) || built(under) || (faced && !OBJECTS[under?.t]?.stairs))) return false;
+    // nor in a block that a piece on a floor of rock already stands in
+    if (faced) {
+      const base = levelBase(t, level);
+      for (const s of w.seatsAt(tx, tz)) if (Math.abs(seatY(s) - base) < STOREY - 0.05 && w.cell(tx, tz, s)) return false;
+    }
     if (OBJECTS[def.place].stairs && (level >= TOP_LEVEL || w.getFloor(tx, tz, level + 1) || w.getAt(tx, tz, level + 1))) return false;
     return this.playerClearsPlacement(tx, tz, level, def.place);
   }
@@ -5511,7 +5557,9 @@ export class Game {
   }
 
   // ---- right click: place / plant / water / eat / interact ----
-  secondary(tx, tz, hasTarget, facing = 0, block = null) {
+  // `spot`: { level, faced } when the cursor chose the level a piece goes on, by the face it is on
+  // (cellLevel); `faced` as for canPlace.
+  secondary(tx, tz, hasTarget, facing = 0, block = null, spot = null) {
     const held = this.held;
     const def = held ? ITEMS[held.id] : null;
 
@@ -5542,11 +5590,12 @@ export class Game {
       return;
     }
     if (!hasTarget) return;
-    const level = this.levelAt(tx, tz) ?? 0;
+    const level = (spot ? spot.level : this.levelAt(tx, tz)) ?? 0;
+    const canPlace = () => (spot ? this.canPlace(tx, tz, spot.level, spot.faced !== false) : this.canPlace(tx, tz));
     if (typeof level === 'number' && level > 0) {
       // upstairs: build on that storey, or use what stands there
       if (!def?.roof && !def?.floor && !def?.place) return void this.interact(tx, tz);
-      if (!this.canPlace(tx, tz)) return;
+      if (!canPlace()) return;
       this.inv.removeAt(this.selected, 1);
       if (def.roof) {
         this.world.setRoof(tx, tz, this.roofForPlacement(held.id, facing), level);
@@ -5579,7 +5628,7 @@ export class Game {
     }
 
     if (def?.roof) {
-      if (!this.canPlace(tx, tz)) return;
+      if (!canPlace()) return;
       this.world.setRoof(tx, tz, this.roofForPlacement(held.id, facing), level);
       this.playerRoofs.add(`${tx},${tz},${level}`);
       this.inv.removeAt(this.selected, 1);
@@ -5588,7 +5637,7 @@ export class Game {
     }
     const canReplaceObj = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
     if (def?.floor) {
-      if (!this.canPlace(tx, tz)) return;
+      if (!canPlace()) return;
       if (canReplaceObj) this.world.removeAt(tx, tz, level);
       this.inv.removeAt(this.selected, 1);
       this.world.setFloor(tx, tz, held.id, level);
@@ -5599,7 +5648,7 @@ export class Game {
     }
 
     if (def?.place && (!obj || canReplaceObj)) {
-      if (!this.canPlace(tx, tz)) return;
+      if (!canPlace()) return;
       const placed = this.newPlaced(def.place, tx, tz, facing, level);
       this.inv.removeAt(this.selected, 1);
       this.world.setAt(tx, tz, level, placed);
@@ -5612,7 +5661,8 @@ export class Game {
       return;
     }
 
-    this.interact(tx, tz);
+    // a piece aimed at a face that will not go there does nothing: the tile beside is not being used
+    if (!spot || spot.faced === false) this.interact(tx, tz);
   }
 
   // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles, and open
