@@ -1008,6 +1008,7 @@ export class WorldStory {
     const liberated = this.liberated.has(fortressKey);
     const { x, z } = f.banner;
     if (g.world.get(x, z)?.t !== 'fortress_banner') return false;
+    if (!liberated) this.wakeFortress(f);
     const left = (g.mercenaries?.active ?? []).filter((h) => h.fortressKey === fortressKey).length;
     if (!liberated && left > 0 && g.rules?.enemies !== 0) {
       g.toast(`War Banner guarded! Defeat the remaining ${left} defender${left === 1 ? '' : 's'} of ${f.name} first!`);
@@ -1015,6 +1016,7 @@ export class WorldStory {
     }
     if (!g.takeQuestFlag(x, z, 'fortress_banner') || liberated) return true;
     this.liberated.add(fortressKey);
+    if (fortressKey === 'fortress:0') g.story?.syncDewhavenSteps();
     this.discovered.add(fortressKey);
     const def = fortressTierDef(f.tier);
     const xp = Math.round(xpToNext(g.progress?.level ?? 1) * def.xpShare);

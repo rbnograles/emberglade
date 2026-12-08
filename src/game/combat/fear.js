@@ -35,7 +35,7 @@
  * @module game/fear
  */
 import { ENEMY_KINDS } from '../simulation/game.js';
-import { isGreat, levelOf, LORE, mightAt } from '../creatures/mythics.js';
+import { LEGENDARY_MIN_LEVEL, isBoss, levelOf, LORE, mightAt } from '../creatures/mythics.js';
 import { regionOf, clampLevelToRegion } from '../../world/geography/regions.js';
 
 /** Player level at which the aura awakens. Below it, nothing fears the player. @type {number} */
@@ -135,7 +135,7 @@ export const isRareOrBelow = (tier) => RARE_OR_BELOW_TIERS.has(tier);
  */
 export function cowedBy(kind, playerLevel, opts = {}) {
   const spec = ENEMY_KINDS[kind];
-  if (!spec || isGreat(spec.tier)) return false;
+  if (!spec || isBoss(spec)) return false;
   if (opts.repelRare && isRareOrBelow(spec.tier)) return true;
   if (opts.fearUnlocked === false) return false;
   if (playerLevel < FEAR_AWAKEN) return false;
@@ -213,7 +213,7 @@ export function wildSpawnLevel(biome, kind, playerLevel, roll = Math.random) {
 export function scaleEnemyToLevel(e, targetLevel) {
   if (!e || !Number.isFinite(targetLevel)) return e;
   const baseLv = kindLevel(e.kind);
-  const lv = Math.max(1, Math.round(targetLevel));
+  const lv = Math.max(ENEMY_KINDS[e.kind]?.tier === 'legendary' ? LEGENDARY_MIN_LEVEL : 1, Math.round(targetLevel));
   e.level = lv;
   if (lv === baseLv) return e;
   const spec = ENEMY_KINDS[e.kind];

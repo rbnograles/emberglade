@@ -1999,17 +1999,20 @@ export class BigMap {
       const lit = g.story?.totemsLit?.includes(t.id);
       const active = activeTotemId === t.id;
       if (!lit && !active && (g.story?.day ?? 0) < 2) continue;
-      if (lit) {
+      if (t.id === 'totem_4' && g.story?.duskmawHunt && !g.story.dewhavenBossSlain) {
+        this.marker(t.x + 0.5, t.z + 0.5, '#d96bff', 'Duskmaw · Lv 65', true, true, {
+          category: 'The Duskhollow Hunt', detail: 'Hunt Duskmaw near the Duskhollow stones.', revealLabel: true,
+        });
+      } else if (lit) {
         this.marker(t.x + 0.5, t.z + 0.5, '#78e8d8', `✦ ${t.name} ✓`, true, false, {
           category: 'Dewhaven Ward',
           detail: 'Restored ward totem protecting Dewhaven.',
           revealLabel: true,
         });
       } else if (active) {
-        const guarded = t.boss && !g.story?.dewhavenBossSlain;
-        this.marker(t.x + 0.5, t.z + 0.5, guarded ? '#d96bff' : '#ffd24a', guarded ? `⚔ ${t.name} (Duskmaw)` : `◈ ${t.name}`, true, true, {
+        this.marker(t.x + 0.5, t.z + 0.5, '#ffd24a', `◈ ${t.name}`, true, true, {
           category: 'Dewhaven Ward',
-          detail: guarded ? 'Duskmaw guards the fifth ward totem. Defeat it to restore the ward.' : 'Cold Dewhaven ward totem. Restore it for Hesper.',
+          detail: 'Cold Dewhaven ward totem. Restore it for Hesper.',
           revealLabel: true,
         });
       }

@@ -7,7 +7,7 @@
 // The game owns one KatanaStances (game.katana). main.js feeds it the attack and guard input and
 // game.tick advances it; game.hurt asks it whether a blow was blocked.
 import { ENEMY_KINDS } from '../simulation/game.js';
-import { isGreat } from '../creatures/mythics.js';
+import { isBoss } from '../creatures/mythics.js';
 import { isKatana } from '../equipment/katanas.js';
 import { ITEMS } from '../equipment/items.js';
 
@@ -68,7 +68,7 @@ const TOSS_TIME = 0.7; // seconds a thrown foe is in the air
 const SHOCK_SHARE = 0.6; // of the cleave's power the shockwave deals to the others it reaches
 const PIN_GUARD = 0.3; // a pierced foe also loses its footing (poise) this long
 
-const great = (e) => isGreat(ENEMY_KINDS[e.kind]?.tier);
+const great = (e) => isBoss(ENEMY_KINDS[e.kind]);
 const sizeOf = (e) => ENEMY_KINDS[e.kind]?.size ?? 1;
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 

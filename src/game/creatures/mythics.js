@@ -112,8 +112,11 @@ export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 // The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
 export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
 export const isGreat = (tier) => GREAT_TIERS.includes(tier);
-// The levels each grade starts at: Legendary I to III (spanning region caps 1–940), Mythical I to V (The Twelve, Lv 35–940).
-export const GRADES = { legendary: [1, 250, 550], mythical: [200, 320, 440, 640, 870] };
+// Meadow bosses keep their arena combat rules below the Legendary level floor.
+export const isBoss = (spec) => !!spec && (isGreat(spec.tier) || !!spec.mythic || !!spec.territorial);
+// The levels each grade starts at: Legendary I to III (starting at level 65), Mythical I to V (The Twelve, Lv 35–940).
+export const LEGENDARY_MIN_LEVEL = 65;
+export const GRADES = { legendary: [LEGENDARY_MIN_LEVEL, 250, 550], mythical: [200, 320, 440, 640, 870] };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 // A creature's grade within its tier (1 up), or 0 for a tier without grades.
 export function gradeOf(tier, level) {
@@ -213,7 +216,7 @@ export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, uncommon: { hp: 1, hit: 1
 const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 }, unmade: { level: 1000, hp: 168000, hit: 3720 } };
 const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
 setLevel('behemoth', 980);
-setLevel('duskmaw', 10);
+setLevel('duskmaw', LEGENDARY_MIN_LEVEL);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
 // The level a creature is a fair fight at, as the hover tip and the journal show it.
 export const levelOf = (kind, tier) => KIND_MIGHT[kind]?.level ?? TIER_LEVEL[tier] ?? 1;
@@ -226,7 +229,7 @@ export function atOrAbove(kind, tier, least, grade = 0) {
   return !grade || gradeOf(tier, levelOf(kind, tier)) >= grade;
 }
 // A creature's tier, from its level.
-export const tierOfLevel = (level) => (level < 150 ? 'unique' : level < 500 ? 'legendary' : level < 950 ? 'mythical' : level < 1000 ? 'abomination' : 'absolute');
+export const tierOfLevel = (level) => (level < LEGENDARY_MIN_LEVEL ? 'unique' : level < 500 ? 'legendary' : level < 950 ? 'mythical' : level < 1000 ? 'abomination' : 'absolute');
 export const REACH_ABOVE = 50; // hunts and disasters bring nothing more than this many levels above you, if they can help it
 
 // Of these territories ({ kind, tier }), the ones a character of this level can hope to face: those at
@@ -303,12 +306,12 @@ for (const id of TWELVE_ORDER) {
 }
 
 // id -> the entry it adds to ENEMY_KINDS (see game.js).
-// The Twelve keep the 'mythical' tier across their Act II levels (200–940). The other 24 country
-// bosses hold the 'legendary' tier (graded I–III by level) so every region has great-creature territories.
+// The Twelve keep the 'mythical' tier across their Act II levels (200–940). The country
+// bosses start at Unique in the meadow and reach Legendary at level 65.
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
   // the Twelve have a guardian's might already (GUARDIAN_MIGHT), so only the square root of the toughness
   hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp * greatToughness(LEVELS[id]) ** (TWELVE[id] ? 0.5 : 1)), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true,
-  tier: TWELVE[id] ? 'mythical' : 'legendary', biome,
+  tier: TWELVE[id] ? 'mythical' : LEVELS[id] < LEGENDARY_MIN_LEVEL ? 'unique' : 'legendary', biome,
   ...(TWELVE[id] ? { twelve: true } : {}), ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
@@ -389,10 +392,10 @@ const WANDER_ROWS = [
   // the caldera and rises only for the finale (game/finale.js), so it is left out of WANDERER_OF below.
   ['unmade', 'The Unmade Titan', 'absolute', 1.4, 8, 8, 'keen', 'ember', 0x221d28, '', [['golem_core', 3, 4], ['crystal', 8, 12], ['emberglass', 6, 8], ['rimeglass', 6, 8], ['coin', 200, 260]],
     'Twelve parts of it, and every one awake', 'It has sat on its throne since before the hearths were lit, and the seals no longer hold it there.'],
-  // Duskmaw: one-of-a-kind Legendary beast of Dewhaven that stole the fifth ward totem's light.
+  // Duskmaw appears once in Hesper's Duskhollow Hunt.
   // Excluded from WANDERER_OF via STORY_ONLY so once defeated it never appears anywhere in the game again.
   ['duskmaw', 'Duskmaw', 'legendary', 2.6, 2.5, 2.2, 'ember', 'gloom', 0x2d243b, '', [['gloom_shard', 3, 5], ['hide', 3, 5], ['bone', 2, 4], ['coin', 24, 34]],
-    'Hunts in the dusk and swallows ward-light', 'A horned, black-furred beast that crept into Dewhaven when the outer totems went dark. There is only one; once brought down, it never returns.'],
+    'Hunts in the dusk and swallows ward-light', 'At Duskhollow, the long grass parts around a horned, black-furred beast. There is only one; once brought down, it never returns.'],
 ];
 // kinds of WANDER_ROWS that never wander, nor stand for their tier: they come only where the story puts them
 const STORY_ONLY = new Set(['unmade', 'duskmaw']);
@@ -486,8 +489,8 @@ export const DENIZEN_HEALTH = 10;
 export const ROAM_BELOW = 15;
 for (const [id, , , level] of DENIZEN_ROWS) setLevel(id, level);
 export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp * (ROAMING_DENIZENS.has(id) ? 1 : greatToughness(level))), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true,
-  tier: ROAMING_DENIZENS.has(id) ? 'unique' : ABOMINATION_DENIZENS.has(id) ? 'abomination' : 'legendary', biome,
+  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp * (ROAMING_DENIZENS.has(id) ? 1 : greatToughness(level))), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true, territorial: !ROAMING_DENIZENS.has(id),
+  tier: level < LEGENDARY_MIN_LEVEL || ROAMING_DENIZENS.has(id) ? 'unique' : ABOMINATION_DENIZENS.has(id) ? 'abomination' : 'legendary', biome,
   ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));

@@ -264,13 +264,17 @@ export function openHesper(game, hesper, said) {
         lit.includes('totem_4'),
       ]));
     } else if ((game.story?.day ?? 0) >= TRIALS_START) {
-      body.append(createTrackerStrip('Legendary Trials', LEGENDARY_TRIALS.map((ids) => game.story.trialDone(ids))));
+      body.append(createTrackerStrip('The Twelve Trials', LEGENDARY_TRIALS.map((ids) => game.story.trialDone(ids))));
     }
 
     const now = game.story.hudLine();
     if (now) {
       const sigil = game.story?.done ? '◈' : '✦';
       body.append(createQuestPlaque(now, sigil));
+    }
+
+    if (game.story?.duskmawHunt && !game.story.dewhavenBossSlain) {
+      body.append(createQuestPlaque({ who: 'The Duskhollow Hunt', what: 'Hunt Duskmaw near Duskhollow on Dewhaven.', state: 'Lv 65' }, '✦'));
     }
 
     // Surface the Sovereign & Hero story questline inside Hesper's dialogue once unlocked

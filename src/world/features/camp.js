@@ -27,27 +27,28 @@ const TRIES = 300; // per ease level
  */
 export function campWardContains(camp, x, z, y = camp?.h) {
   if (!camp || y < camp.h - 0.1) return false;
-  const r = camp.radius;
+  const r = camp.wardRadius ?? camp.radius;
   return Math.hypot((x - camp.x - 0.5) / r, (z - camp.z - 0.5) / r, (y - camp.h) / CAMP_WARD_HEIGHT) <= 1;
 }
 
 // Find the nearest point of the flight segment in the dome's normalized coordinates.
 export function campWardCrosses(camp, x, y, z, nx, ny, nz, padding = 0) {
   if (!camp) return false;
+  const radius = camp.wardRadius ?? camp.radius;
   const base = camp.h - 0.1 - padding;
   if (Math.max(y, ny) < base) return false;
   const start = y < base ? (base - y) / (ny - y) : 0;
   const end = ny < base ? (base - y) / (ny - y) : 1;
-  const px = (x - camp.x - 0.5) / camp.radius;
+  const px = (x - camp.x - 0.5) / radius;
   const py = (y - camp.h) / CAMP_WARD_HEIGHT;
-  const pz = (z - camp.z - 0.5) / camp.radius;
-  const dx = (nx - x) / camp.radius;
+  const pz = (z - camp.z - 0.5) / radius;
+  const dx = (nx - x) / radius;
   const dy = (ny - y) / CAMP_WARD_HEIGHT;
-  const dz = (nz - z) / camp.radius;
+  const dz = (nz - z) / radius;
   const lengthSq = dx * dx + dy * dy + dz * dz;
   const closest = lengthSq ? -(px * dx + py * dy + pz * dz) / lengthSq : 0;
   const t = Math.max(start, Math.min(end, closest));
-  const limit = 1 + padding / Math.min(camp.radius, CAMP_WARD_HEIGHT);
+  const limit = 1 + padding / Math.min(radius, CAMP_WARD_HEIGHT);
   return Math.hypot(px + dx * t, py + dy * t, pz + dz * t) <= limit;
 }
 
@@ -55,7 +56,7 @@ export function campWardCrosses(camp, x, y, z, nx, ny, nz, padding = 0) {
 export function campWardBodyLimit(camp, y, body) {
   if (!camp || y + body.h < camp.h || y > camp.h + CAMP_WARD_HEIGHT) return 0;
   const height = Math.max(0, y - camp.h) / CAMP_WARD_HEIGHT;
-  return camp.radius * Math.sqrt(1 - height * height) + body.r;
+  return (camp.wardRadius ?? camp.radius) * Math.sqrt(1 - height * height) + body.r;
 }
 
 /**
@@ -294,7 +295,7 @@ export const DEWHAVEN_TOTEM_SPECS = Object.freeze([
   { id: 'totem_1', index: 0, name: 'Northwatch Totem', angle: Math.PI * 0.25, minR: 50, maxR: 92 },
   { id: 'totem_2', index: 1, name: 'Eastbrook Totem', angle: Math.PI * 0.75, minR: 60, maxR: 108, raidId: 'dewhaven_1' },
   { id: 'totem_3', index: 2, name: 'Westvale Totem', angle: Math.PI * 1.25, minR: 70, maxR: 122, raidId: 'dewhaven_2' },
-  { id: 'totem_4', index: 3, name: 'Duskhollow Totem', angle: Math.PI * 1.75, minR: 85, maxR: 142, boss: true },
+  { id: 'totem_4', index: 3, name: 'Duskhollow Totem', angle: Math.PI * 1.75, minR: 85, maxR: 142 },
 ]);
 
 /**

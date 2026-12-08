@@ -1864,7 +1864,6 @@ function objectUseVerb(obj) {
   }
   if (obj.t === 'dewhaven_totem') {
     if (obj.lit || game.story?.totemsLit?.includes(obj.totemId)) return 'Inspect ward';
-    if (obj.totemId === 'totem_4' && !game.story?.dewhavenBossSlain) return 'Challenge Duskmaw';
     const hasTotem = game.inv.count('dewhaven_totem') > 0
       || (game.story?.earnedTotemTotal?.() ?? 0) > (game.story?.totemsLit?.length ?? 0);
     return hasTotem ? 'Place & light totem' : 'Inspect pedestal';

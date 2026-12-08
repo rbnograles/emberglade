@@ -1,7 +1,7 @@
 import { xpToNext } from '../progression/progress.js';
 import { bearing } from './quests.js';
 import { checkTitleUnlocks } from '../progression/titles.js';
-import { LORE, TWELVE_ORDER, DEWHAVEN_BOSS_KIND } from '../creatures/mythics.js';
+import { LORE, TWELVE_ORDER, LEGENDARY_MIN_LEVEL, DEWHAVEN_BOSS_KIND } from '../creatures/mythics.js';
 import { rankIndex } from '../settlements/guild.js';
 import { isFeatureUnlocked } from '../progression/unlocks.js';
 import { roomNear } from '../creatures/territories.js';
@@ -118,12 +118,12 @@ export const ACT_I = [
   {
     title: 'The Fifth Totem',
     steps: [
-      { text: 'Speak to Hesper about the fifth totem', need: { 'talk:hesper': 1 }, xp: 10, say: "Come back to my fire. Something far worse than raiders stole the fifth totem." },
-      { text: 'Defeat Duskmaw at Duskhollow to claim the 5th Ward Totem', need: { 'slay:duskmaw': 1 }, xp: 60, totemId: 'totem_4', boss: true, say: "A unique, legendary beast crept into Dewhaven when the outer wards failed: Duskmaw. There is only one of its kind. Hunt it down at the Duskhollow Pedestal, take the fifth Ward Totem from it, and end its threat for good." },
-      { text: 'Place and light the Ward Totem at Duskhollow Pedestal (5/5)', need: { 'totem:totem_4': 1 }, xp: 25, totemId: 'totem_4', say: "Duskmaw is gone for good and the fifth Ward Totem is yours. Set it into the Duskhollow Pedestal to complete the five-totem ward." },
+      { text: 'Speak to Hesper about the fifth totem', need: { 'talk:hesper': 1 }, xp: 10, say: "Come back to my fire. I know whose banner the raiders carried." },
+      { text: 'Raid Blackthorn Palisade and claim Dunstan’s banner', need: { 'banner:blackthorn': 1 }, xp: 60, fortressKey: 'fortress:0', say: "Dunstan took the last totem to Blackthorn Palisade. Break his garrison and claim the banner. You’ll find the totem under his colors." },
+      { text: 'Place and light the Ward Totem at Duskhollow Pedestal (5/5)', need: { 'totem:totem_4': 1 }, xp: 25, totemId: 'totem_4', say: "The fifth Ward Totem is yours. Set it into the Duskhollow Pedestal to complete the five-totem ward." },
       { text: 'Return to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 15, say: "All five wards are burning. Come back to my house so we can seal Dewhaven's ward together." },
     ],
-    close: "All five totems are burning — the one at my house and the four you won and placed across Dewhaven. The ward holds, and Dewhaven is safe in my keeping again. Now walk to the City of Beginning and listen to how its people speak of the evenings.",
+    close: "All five totems are burning — the one at my house and the four you won and placed across Dewhaven. The ward holds, and Dewhaven is safe in my keeping again. When you reach level 65, ask me what prowls Duskhollow. For now, walk to the City of Beginning and listen to how its people speak of the evenings.",
   },
   {
     title: 'The City of Beginning',
@@ -233,7 +233,9 @@ export class Story {
     this.dewhavenRaidsWon = Array.isArray(s.dewhavenRaidsWon)
       ? [...new Set(s.dewhavenRaidsWon.filter((id) => typeof id === 'string'))]
       : (legacyPreTotem || s.done ? ['dewhaven_1', 'dewhaven_2'] : []);
-    this.dewhavenBossSlain = !!(s.dewhavenBossSlain || legacyPreTotem || s.done || (game?.journal?.slain?.[DEWHAVEN_BOSS_KIND] ?? 0) > 0);
+    this.blackthornTotem = !!(legacyPreTotem || (s.blackthornTotem ?? (s.dewhavenBossSlain || s.done)));
+    this.dewhavenBossSlain = !!(s.dewhavenBossSlain || game.journal?.slain?.[DEWHAVEN_BOSS_KIND]);
+    this.duskmawHunt = !!s.duskmawHunt;
     const v = s.village;
     this.village = v && typeof v.key === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z)
       ? { key: v.key, name: String(v.name ?? 'the village'), x: v.x, z: v.z } : null;
@@ -480,8 +482,8 @@ export class Story {
   /**
    * Automatically satisfies Dewhaven steps already completed earlier by an exploring player.
    *
-   * How: Loops while the current step asks for an already-lit totem, already-won raid, or already-slain Duskmaw.
-   * Why: Prevents softlocks if a player lights an outlying totem or defeats Duskmaw before Hesper assigns that step.
+   * How: Loops while the current step asks for an already-lit totem, already-won raid, or captured banner.
+   * Why: Prevents softlocks if a player lights an outlying totem or captures the banner before Hesper assigns that step.
    * Benefits: Exploration and story stay harmonious.
    *
    * @returns {void}
@@ -489,7 +491,14 @@ export class Story {
   syncDewhavenSteps() {
     for (let guard = 0; guard < 12 && !this.done && this.current; guard++) {
       const need = this.current.need;
-      if (need['slay:duskmaw'] && this.dewhavenBossSlain) { this.note('slay:duskmaw'); continue; }
+      if (need['banner:blackthorn'] && (this.blackthornTotem || this.game.worldStory?.liberated.has('fortress:0'))) {
+        if (!this.blackthornTotem) {
+          this.blackthornTotem = true;
+          this.grantWardTotems(1);
+        }
+        this.note('banner:blackthorn');
+        continue;
+      }
       const litKey = Object.keys(need).find((k) => k.startsWith('totem:') && this.totemsLit.includes(k.slice(6)));
       if (litKey) { this.note(litKey); continue; }
       const raidKey = Object.keys(need).find((k) => k.startsWith('raid:') && this.dewhavenRaidsWon.includes(k.slice(5)));
@@ -500,9 +509,9 @@ export class Story {
 
   /**
    * Returns total outlying ward totems earned so far from Dewhaven Raid I (2), Raid II (1),
-   * and Duskmaw (1), capped at 4.
+   * and Blackthorn Palisade (1), capped at 4.
    *
-   * How: Sums fixed totem awards for each won Dewhaven raid and Duskmaw's defeat.
+   * How: Sums fixed totem awards for each won Dewhaven raid and the captured banner.
    * Why: Keeps inventory recovery and save/reload state deterministic with zero drift.
    * Benefits: Players can never lose a required quest totem permanently.
    *
@@ -512,7 +521,7 @@ export class Story {
     let n = 0;
     if (this.dewhavenRaidsWon.includes('dewhaven_1')) n += DEWHAVEN_RAID_PLANS.dewhaven_1.rewardTotems;
     if (this.dewhavenRaidsWon.includes('dewhaven_2')) n += DEWHAVEN_RAID_PLANS.dewhaven_2.rewardTotems;
-    if (this.dewhavenBossSlain) n += 1;
+    if (this.blackthornTotem) n += 1;
     return Math.min(DEWHAVEN_TOTAL_TOTEMS - 1, n);
   }
 
@@ -522,7 +531,7 @@ export class Story {
    *
    * How: Calls `inv.add('dewhaven_totem', count)` directly so it does not double-trigger unrelated
    * collection goals, drops any remainder with `game.dropLoot`, and emits `'inv'`.
-   * Why: Gives players tangible Ward Totem items after winning raids and defeating Duskmaw so
+   * Why: Gives players tangible Ward Totem items after winning raids and claiming the banner so
    * they can carry and place them where Hesper directs.
    * Benefits:
    * - Never loses totems on a full pack.
@@ -563,6 +572,10 @@ export class Story {
     return g.inv.count('dewhaven_totem') + (g.cursor?.id === 'dewhaven_totem' ? (g.cursor.n ?? 1) : 0);
   }
 
+  syncWardRadius() {
+    if (this.camp) this.camp.wardRadius = this.camp.radius * (this.totemsLitCount() === DEWHAVEN_TOTAL_TOTEMS ? 2 : 1);
+  }
+
   /**
    * Restores lit Dewhaven ward totems at their current pedestals after a save loads.
    *
@@ -575,6 +588,7 @@ export class Story {
   syncTotemWorldState() {
     const g = this.game;
     if (!g?.world || !g.gen?.dewhavenTotems) return;
+    this.syncWardRadius();
     for (const [key, obj] of g.world.over) {
       if (obj?.t !== 'dewhaven_totem' || !obj.fixed) continue;
       if (g.gen.dewhavenTotemMap.get(key)?.id === obj.totemId) continue;
@@ -613,13 +627,17 @@ export class Story {
       const rally = dewhavenRaidSpot(g.gen, this.camp, step.raidId);
       return { x: rally.x, z: rally.z, name: DEWHAVEN_RAID_PLANS[step.raidId]?.targetName ?? 'Dewhaven Raid', color: '#ff7a4a' };
     }
+    if (step.fortressKey) {
+      const fort = g.gen.fortresses.get(step.fortressKey);
+      if (fort) return { x: fort.banner.x, z: fort.banner.z, name: fort.name, color: '#ff7a4a' };
+    }
     const totem = this.activeTotemTarget();
     if (totem) {
       return {
         x: totem.x + 0.5,
         z: totem.z + 0.5,
         name: totem.name,
-        color: totem.boss && !this.dewhavenBossSlain ? '#d96bff' : '#78e8d8',
+        color: '#78e8d8',
       };
     }
     if (DEWHAVEN_STAGES.includes(this.day) && step.need?.['talk:hesper'] && this.camp) {
@@ -686,7 +704,7 @@ export class Story {
    */
   wakeDewhavenBoss() {
     const g = this.game;
-    if (this.dewhavenBossSlain || (g.journal?.slain?.[DEWHAVEN_BOSS_KIND] ?? 0) > 0) return null;
+    if (!this.duskmawHunt || g.progress.level < LEGENDARY_MIN_LEVEL || this.dewhavenBossSlain || (g.journal?.slain?.[DEWHAVEN_BOSS_KIND] ?? 0) > 0) return null;
     if (g.rules?.enemies <= 0) return null;
     const existing = g.enemies.find((e) => e.kind === DEWHAVEN_BOSS_KIND && e.hp > 0);
     if (existing) return existing;
@@ -697,26 +715,15 @@ export class Story {
     if (!e) return null;
     e.home = 'dewhaven:duskmaw';
     e.dewhavenBoss = true;
-    g.herald('Duskmaw, the shadow that snuffed the fifth totem, emerges from the dusk!');
+    g.herald('Duskmaw emerges from the shadows of Duskhollow!');
     g.emit('story', { state: 'duskmaw_wake' });
     return e;
   }
 
-  /**
-   * Permanently records Duskmaw's defeat so it can never appear again in Dewhaven or anywhere
-   * in the game, and awards the fifth Dewhaven Ward Totem item.
-   *
-   * @param {boolean} [peaceful=false] - True when waived on a peaceful world.
-   * @returns {void}
-   */
-  onDewhavenBossSlain(peaceful = false) {
+  onDewhavenBossSlain() {
     if (this.dewhavenBossSlain) return;
     this.dewhavenBossSlain = true;
-    this.grantWardTotems(1);
-    this.note('slay:duskmaw');
-    if (!peaceful) {
-      this.game.toast('Duskmaw has fallen! Collected the 5th Dewhaven Ward Totem — place it on the Duskhollow Pedestal.');
-    }
+    this.game.toast('Hesper’s Duskhollow Hunt complete. Duskmaw has fallen.');
     this.game.emit('story', { state: 'duskmaw_slain' });
   }
 
@@ -724,11 +731,11 @@ export class Story {
    * Handles player interaction (`F` or right-click with a Ward Totem) with one of the 4 outlying
    * Dewhaven ward pedestals.
    *
-   * How: Wakes Duskmaw if `totem_4` is still guarded, verifies the player holds an earned
+   * How: Verifies the player holds an earned
    * `dewhaven_totem` item (recovering missing earned items via `ensureEarnedTotemItem()`),
    * consumes 1 Ward Totem, swaps the world pedestal to its lit glowing state, fires a ward beam,
    * and advances Hesper's story step.
-   * Why: Makes collecting totems from raids/Duskmaw and physically placing/lighting them at
+   * Why: Makes collecting totems from raids and physically placing/lighting them at
    * Hesper's marked Dewhaven locations tactile, visible, and impossible to softlock.
    * Benefits:
    * - Empty pedestals tell players clearly to defeat a Dewhaven raid first if they have no totem.
@@ -744,16 +751,6 @@ export class Story {
     const totem = this.totemById(obj?.totemId) ?? g.gen?.dewhavenTotemMap?.get(`${tx},${tz}`);
     if (!totem) return false;
     const x = tx + 0.5, z = tz + 0.5;
-
-    if (totem.boss && !this.dewhavenBossSlain) {
-      if (g.rules?.enemies <= 0) {
-        this.onDewhavenBossSlain(true);
-      } else {
-        this.wakeDewhavenBoss();
-        g.toast(`Duskmaw guards the ${totem.name}! Defeat it first to seize the fifth Ward Totem.`);
-        return true;
-      }
-    }
 
     if (this.totemsLit.includes(totem.id)) {
       g.emit('wardbeam', { x, y: g.ground(x, z), z });
@@ -776,6 +773,10 @@ export class Story {
     }
 
     this.totemsLit.push(totem.id);
+    if (this.totemsLitCount() === DEWHAVEN_TOTAL_TOTEMS) {
+      this.syncWardRadius();
+      g.toast("All five totems burn. Hesper’s night ward now reaches twice as far.");
+    }
     g.world.set(tx, tz, { t: 'dewhaven_totem', totemId: totem.id, fixed: true, lit: true });
     g.emit('wardbeam', { x, y: g.ground(x, z), z });
     g.emit('inv');
@@ -883,8 +884,7 @@ export class Story {
     const v = this.village;
     const reach = Math.max(REACH_VILLAGE, (v?.radius ?? 0) + 8);
     if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= reach) this.note('reach');
-    // Wake Duskmaw when approaching the Duskhollow Totem during The Fifth Totem stage (if not permanently slain)
-    if (!this.dewhavenBossSlain && this.current?.boss && this.game.rules?.enemies > 0) {
+    if (!this.dewhavenBossSlain && this.duskmawHunt && this.game.rules?.enemies > 0) {
       const totem = this.totemById('totem_4');
       if (totem && Math.hypot(totem.x + 0.5 - p.x, totem.z + 0.5 - p.z) <= DEWHAVEN_BOSS_WAKE) {
         this.wakeDewhavenBoss();
@@ -903,10 +903,14 @@ export class Story {
       if (this.village && v?.place === this.village.key) this.note('talk:village');
       return null;
     }
+    const hunt = !this.dewhavenBossSlain && this.totemsLitCount() === DEWHAVEN_TOTAL_TOTEMS
+      && this.game.progress.level >= LEGENDARY_MIN_LEVEL && this.game.rules?.enemies > 0;
+    if (hunt) this.duskmawHunt = true;
+    const huntLines = hunt ? ['The Duskhollow Hunt · Tracks like clawed hands circle the old stones. Hunt Duskmaw near Duskhollow on Dewhaven.'] : [];
     this.advanceTrials();
     if (this.done) {
       this.game.worldStory?.note?.('talk:hesper');
-      return this.game.twelve?.talk() ?? this.ending();
+      return [...huntLines, ...(this.game.twelve?.talk() ?? this.ending())];
     }
     const first = !this.met;
     const fresh = this.fresh;
@@ -927,7 +931,7 @@ export class Story {
     if (DEWHAVEN_STAGES.includes(this.day)) this.ensureEarnedTotemItem();
     const lines = this.done ? this.ending() : this.words(first, fresh || this.day > prevStage);
     if (this.day > prevStage) this.fresh = false;
-    return lines;
+    return [...huntLines, ...lines];
   }
 
   // Hesper gives the previous stage's closing line once, then describes the current objective.
@@ -1011,7 +1015,7 @@ export class Story {
     const { met, day, step, progress, fainted, village, rumoured, seen, fresh, done, introSeen, totemsLit, dewhavenRaidsWon, dewhavenBossSlain } = this;
     return {
       met, day, step, progress: { ...progress }, fainted, village, rumoured, seen, fresh, done, introSeen,
-      totemsLit: [...totemsLit], dewhavenRaidsWon: [...dewhavenRaidsWon], dewhavenBossSlain,
+      totemsLit: [...totemsLit], dewhavenRaidsWon: [...dewhavenRaidsWon], dewhavenBossSlain, blackthornTotem: this.blackthornTotem, duskmawHunt: this.duskmawHunt,
     };
   }
 }

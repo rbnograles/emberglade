@@ -341,7 +341,7 @@ describe('Title Effect System', () => {
       .filter(([, spec]) => spec.tier === 'legendary')
       .map(([kind]) => kind);
 
-    expect(legendaryKinds.length).toBe(40); // with the five country dragons
+    expect(legendaryKinds.length).toBe(38); // includes Duskmaw
 
     const seenNames = new Set();
     for (const kind of legendaryKinds) {

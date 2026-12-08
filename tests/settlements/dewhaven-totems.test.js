@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { Game } from '../../src/game/simulation/game.js';
+import { ENEMY_KINDS, Game } from '../../src/game/simulation/game.js';
 import { GOALS } from '../../src/game/progression/goals.js';
 import { CITY_STAGE, DEWHAVEN_TOTAL_TOTEMS } from '../../src/game/story/story.js';
 import { DEWHAVEN_BOSS_KIND, WANDERERS, WANDERER_OF, levelOf, LORE } from '../../src/game/creatures/mythics.js';
@@ -135,26 +135,31 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     expect(g.inv.count('dewhaven_totem')).toBe(0);
     expect(s.day).toBe(4); // Stage 5: The Fifth Totem
 
-    // Speak to Hesper -> hunt Duskmaw at Duskhollow Pedestal
     s.talkedTo(hesper);
-    expect(s.current.boss).toBe(true);
+    const fort = g.gen.fortresses.get(s.current.fortressKey);
+    expect(s.activeObjectiveSpot().name).toBe(fort.name);
     standBy(g, t4.x, t4.z);
-    expect(g.interact(t4.x, t4.z)).toBe(true);
-    expect(s.totemsLitCount()).toBe(4);
-    const boss = g.enemies.find((e) => e.kind === DEWHAVEN_BOSS_KIND && e.hp > 0);
-    expect(boss).toBeTruthy();
-
-    // Defeat Duskmaw -> permanently gone AND awards the 5th Ward Totem
-    g.killEnemy(boss);
-    expect(s.dewhavenBossSlain).toBe(true);
-    expect(g.inv.count('dewhaven_totem')).toBe(1);
-    expect(g.journal.slain[DEWHAVEN_BOSS_KIND]).toBe(1);
-    expect(g.spawnEnemy(t4.x + 2, t4.z + 2, DEWHAVEN_BOSS_KIND)).toBeNull();
+    g.interact(t4.x, t4.z);
     expect(s.wakeDewhavenBoss()).toBeNull();
-
+    expect(s.totemsLitCount()).toBe(4);
+    const camp = g.gen.camp;
+    g.time = 0.7;
+    expect(g.campWardAt(camp.x + 24, camp.z, camp.h)).toBe(false);
+    standBy(g, fort.banner.x, fort.banner.z);
+    g.interact(fort.banner.x, fort.banner.z);
+    const defenders = g.mercenaries.active.filter(h => h.fortressKey === fort.key);
+    expect(defenders).toHaveLength(fort.raiders + 1);
+    expect(defenders.find(h => !h.isRaider)).toMatchObject({ shortName: 'Dunstan', lv: 10 });
+    g.interact(fort.banner.x, fort.banner.z);
+    expect(g.inv.count('dewhaven_totem')).toBe(0);
+    for (const h of defenders) g.woundMercenary(h, h.maxHp + 500, 0, 0, { melee: true });
+    g.interact(fort.banner.x, fort.banner.z);
+    expect(g.inv.count('dewhaven_totem')).toBe(1);
+    standBy(g, t4.x, t4.z);
     // Place & light Duskhollow Totem (5/5) -> report to Hesper -> City of Beginning opens!
     expect(g.interact(t4.x, t4.z)).toBe(true);
     expect(s.totemsLitCount()).toBe(DEWHAVEN_TOTAL_TOTEMS);
+    expect(g.campWardAt(camp.x + 24, camp.z, camp.h)).toBe(true);
     expect(g.inv.count('dewhaven_totem')).toBe(0);
     expect(g.world.get(t4.x, t4.z)?.lit).toBe(true);
     expect(s.current.need).toEqual({ 'talk:hesper': 1 });
@@ -162,12 +167,25 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     expect(s.day).toBe(CITY_STAGE);
     expect(s.village?.name).toBe('City of Beginning');
 
-    // Persistence check: after save & reload, lit totems stay lit and Duskmaw still cannot spawn
+    // Persistence check: after save & reload, lit totems stay lit and the wider ward protects the camp
     const save = JSON.parse(JSON.stringify(g.serialize()));
     const oldWestvale = `${t3.x + 300},${t3.z}`;
     save.world[oldWestvale] = save.world[`${t3.x},${t3.z}`];
     delete save.world[`${t3.x},${t3.z}`];
     const reloaded = new Game(save);
+    expect(reloaded.campWardAt(camp.x + 24, camp.z, camp.h)).toBe(true);
+    reloaded.progress.level = 64;
+    reloaded.story.talkedTo(hesper);
+    expect(reloaded.story.wakeDewhavenBoss()).toBeNull();
+    reloaded.progress.level = 65;
+    expect(reloaded.story.talkedTo(hesper).join(' ')).toContain('Duskhollow Hunt');
+    standBy(reloaded, t4.x, t4.z);
+    reloaded.story.tick(2);
+    const boss = reloaded.enemies.find(e => e.kind === DEWHAVEN_BOSS_KIND);
+    expect(boss.kind).toBe(DEWHAVEN_BOSS_KIND);
+    expect(reloaded.story.wakeDewhavenBoss()).toBe(boss);
+    reloaded.killEnemy(boss);
+    expect(reloaded.inv.count('dewhaven_totem')).toBe(0);
     expect(reloaded.story.dewhavenBossSlain).toBe(true);
     expect(reloaded.story.totemsLitCount()).toBe(DEWHAVEN_TOTAL_TOTEMS);
     expect(reloaded.world.get(t1.x, t1.z)?.lit).toBe(true);
@@ -177,10 +195,13 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     expect(reloaded.spawnEnemy(t4.x + 2, t4.z + 2, DEWHAVEN_BOSS_KIND)).toBeNull();
   });
 
-  it('defines Duskmaw as a story-only Legendary Lv 10 boss with a valid voxel rig', () => {
+  it('defines Duskmaw as a story-only Legendary Lv 65 boss with a valid voxel rig', () => {
     expect(WANDERERS[DEWHAVEN_BOSS_KIND]).toMatchObject({ tier: 'legendary', story: true });
     expect(Object.values(WANDERER_OF)).not.toContain(DEWHAVEN_BOSS_KIND);
-    expect(levelOf(DEWHAVEN_BOSS_KIND, 'legendary')).toBe(10);
+    expect(levelOf(DEWHAVEN_BOSS_KIND, 'legendary')).toBe(65);
+    for (const [kind, spec] of Object.entries(ENEMY_KINDS)) {
+      if (spec.tier === 'legendary') expect(levelOf(kind, spec.tier), kind).toBeGreaterThanOrEqual(65);
+    }
     expect(LORE[DEWHAVEN_BOSS_KIND].name).toBe('Duskmaw');
     const rig = ENEMY_RIGS[DEWHAVEN_BOSS_KIND];
     expect(rig.parts.length).toBeGreaterThanOrEqual(7);
@@ -200,7 +221,7 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     const loaded = new Game(raw);
     expect(loaded.story.day).toBe(CITY_STAGE);
     expect(loaded.story.totemsLitCount()).toBe(DEWHAVEN_TOTAL_TOTEMS);
-    expect(loaded.story.dewhavenBossSlain).toBe(true);
+    expect(loaded.story.blackthornTotem).toBe(true);
   });
 
   it('wires dewhaven_totem into main.js USABLE interaction list and removes the #guide-story UI overlay', () => {

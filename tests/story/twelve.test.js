@@ -23,22 +23,22 @@ describe('the tier ladder', () => {
     expect(countries).toEqual(Object.keys(MYTHICS_OF).sort());
   });
 
-  it('places the other 24 country bosses in Legendary I, II or III within their region caps', () => {
+  it('places the other 24 country bosses in Unique or Legendary within their region caps', () => {
     const others = Object.keys(MYTHICS).filter((k) => !TWELVE[k]);
     expect(others.length).toBe(24);
     const grades = { 1: 0, 2: 0, 3: 0 };
     for (const k of others) {
       const spec = MYTHICS[k], level = levelOf(k, spec.tier);
-      expect(spec.tier, k).toBe('legendary');
+      expect(spec.tier, k).toBe(level < 65 ? 'unique' : 'legendary');
       expect(level, k).toBeGreaterThanOrEqual(20);
       expect(level, k).toBeLessThanOrEqual(940);
-      grades[gradeOf('legendary', level)]++;
+      if (spec.tier === 'legendary') grades[gradeOf(spec.tier, level)]++;
       expect(spec.twelve).toBeUndefined();
     }
     expect(grades[1]).toBeGreaterThan(0);
     expect(grades[2]).toBeGreaterThan(0);
     expect(grades[3]).toBeGreaterThan(0);
-    expect(tierName('cockatrice', 'legendary')).toBe('Legendary I');
+    expect(tierName('cockatrice', MYTHICS.cockatrice.tier)).toBe('Unique');
     expect(MYTHICS.cockatrice.hp).toBeLessThan(MYTHICS.griffin.hp);
     expect(MYTHICS.megalodon.hp).toBeGreaterThan(MYTHICS.cockatrice.hp);
   });
@@ -68,7 +68,8 @@ describe('the tier ladder', () => {
       expect(DENIZENS[k].tier).toBe('legendary');
       expect(tierName(k, 'legendary')).toBe('Legendary III');
     }
-    expect(tierOfLevel(149)).toBe('unique');
+    expect(tierOfLevel(64)).toBe('unique');
+    expect(tierOfLevel(65)).toBe('legendary');
     expect(tierOfLevel(499)).toBe('legendary');
     expect(tierOfLevel(949)).toBe('mythical');
     expect(tierOfLevel(999)).toBe('abomination');
@@ -125,7 +126,7 @@ describe('the tables keyed by tier', () => {
     const { killXp } = await import('../../src/game/progression/progress.js');
     expect(killXp('cyclops', 'mythical')).toBe(Math.round(mightAt(570).xp / 10) * 10);
     expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(200).xp / 10) * 10);
-    expect(killXp('cockatrice', 'legendary')).toBe(Math.round(mightAt(24).xp / 10) * 10);
+    expect(killXp('cockatrice', MYTHICS.cockatrice.tier)).toBe(Math.round(mightAt(24).xp / 10) * 10);
     expect(killXp('titan', 'absolute')).toBe(60000);
     expect(killXp('behemoth', 'abomination')).toBeGreaterThan(55000);
   });
@@ -427,9 +428,9 @@ const takeAll = (g, list) => {
 
 describe("Hesper's chapter 1", () => {
   it('ends Act I by naming the country of the gentlest seal', { timeout: 60000 }, async () => {
-    const { ENDING } = await import('../../src/game/story/story.js');
+    const { ACT_I, ENDING } = await import('../../src/game/story/story.js');
     const g = await game();
-    Object.assign(g.story, { met: true, done: false, day: 11, step: 0 });
+    Object.assign(g.story, { met: true, done: false, day: ACT_I.length - 1, step: 0 });
     g.progress.level = 200;
     const said = g.story.talkedTo(hesper);
     expect(g.story.done).toBe(true);
