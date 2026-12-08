@@ -52,6 +52,9 @@ describe('quest buildings', () => {
     expect(at(0, 5, -10)).toBe('dark_oak_planks');
     expect(solidAt(tile(1, -10), camp.h + 4, camp.h + 6)).toBe(false);
     expect(at(0, 11, -7)).toBe('deepslate');
+    const slope = camp.cells.get('0,-6');
+    const roofLevel = camp.h + 10 - tile(0, -6).h;
+    expect(slope.up[roofLevel].obj).toMatchObject({ t: 'deepslate_stairs', rotation: 3 });
     expect(at(-4, 11, -7)).toBe('cobblestone');
     expect(at(-2, 11, -10)).toBe('stone_bricks');
     expect(at(0, 3, -14)).toBe('deepslate');

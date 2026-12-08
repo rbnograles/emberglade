@@ -1,4 +1,5 @@
-import { ROOF_COURSES, ROOF_MATERIALS } from '../../world/settlements/castle-roofs.js';
+import { FLOOR_PANELS } from '../../world/terrain/blocks.js';
+import { ROOF_COURSES, ROOF_MATERIALS, SPIRES } from '../../world/settlements/castle-roofs.js';
 // Grid crafting. The grid is always 3x3 cells (row-major); by hand only the top-left 2x2 is usable.
 // pattern: rows of legend characters, '.' = empty. Shaped recipes may sit anywhere in the grid and may be mirrored.
 // shapeless: list of items, any arrangement. station: null, 'workbench' or 'campfire' (must be standing near one).
@@ -7,7 +8,7 @@ import { OUTFIT_LIST } from './outfits.js';
 import { RANK_ARMOR_RECIPES, EX_SUIT_RECIPES } from './armour.js';
 import { WEAPON_RECIPES } from './weapons.js';
 import { KATANA_RECIPES } from './katanas.js';
-import { HOUSE_BLOCKS, WOOD_FAMILIES, STONE_FAMILIES, METAL_FAMILIES } from '../../world/settlements/house-pieces.js';
+import { HOUSE_BLOCKS, SETTLEMENT_FITTINGS, WOOD_FAMILIES, STONE_FAMILIES, METAL_FAMILIES } from '../../world/settlements/house-pieces.js';
 
 export const GRID = 3;
 /**
@@ -35,6 +36,14 @@ const ROOF_EXTRA = {
 };
 
 export const RECIPES = [
+  ...Object.entries(SETTLEMENT_FITTINGS).map(([out, shapeless]) => ({ out, n: 1, shapeless, station: 'workbench' })),
+  ...SPIRES.map(({ id, colour, radius }) => ({
+    out: id, n: 1, station: 'workbench',
+    shapeless: [...Array(radius).fill(({ '': 'deepslate_stairs', _red: 'brick_stairs', _teal: 'verdigris_stairs' })[colour]), 'stone_pier'],
+  })),
+  ...Object.entries(FLOOR_PANELS).map(([out, [material]]) => ({
+    out, n: 1, shapeless: [material, 'fiber'], station: 'workbench',
+  })),
   ...Object.entries(HOUSE_BLOCKS).map(([out, { materials, n = 4, pattern, legend }]) => (
     pattern ? { out, n, pattern, legend, station: 'workbench' } : { out, n, shapeless: materials, station: 'workbench' }
   )),

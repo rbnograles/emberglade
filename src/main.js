@@ -2314,7 +2314,7 @@ function pickTarget() {
     return { x: tx, z: tz, reach: game.inReach(tx, tz), px: hx, pz: hz };
   }
   // under water the cursor points at the seabed, not the surface above it
-  const [hit] = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged), false);
+  const [hit] = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged, holdingBuildable() || !!ITEMS[game.held?.id]?.lay), false);
   // Jump and place: in a jump with a block in hand, a cursor on the character means the ground
   // under the feet. First person aims at that ground by looking down.
   if (!view.active && ITEMS[game.held?.id]?.lay && jumping() && aimOnBody(raycaster.ray, hit?.distance ?? Infinity)) {
@@ -2369,34 +2369,32 @@ function pickTarget() {
       ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK,
     };
   }
-  // On a solid built piece (a wall, a log, a block of a house) with a block in hand: the empty
-  // block just outside the face the cursor touches, so blocks go against walls and on top of them.
-  let lay = null;
-  if (!block && ITEMS[game.held?.id]?.lay && hit.object.material === chunks.objectMat) {
-    const obj = storey ? game.world.getAt(best[0], best[1], storey) : game.world.get(best[0], best[1]);
-    if (obj && OBJECTS[obj.t]?.block) {
-      const n = hit.face.normal, e = 0.01, size = blockHeight(game.held?.id);
-      const base = n.y > 0.5 ? pt.y : n.y < -0.5 ? pt.y - size : Math.floor((pt.y + e) / size) * size;
-      lay = { ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK };
-    }
-  }
-  // With a piece in hand (a wall, stairs, a floor, a roof): the empty block just outside the face
-  // the cursor is on, and the level of its tile that block is. The piece goes there, as a block in
-  // Minecraft: on top of what is aimed at from above, beside what is aimed at from the side. Only
-  // the ground and solid pieces are built against; a tree, a chest or grass is its own tile, as ever.
-  let spot = null;
-  const built = hit.object.material === chunks.objectMat || !!storey;
-  if (holdingBuildable() && game.buildShift === 0 && (hit.object.material === chunks.terrainMat || built)) {
-    const obj = !built ? null : storey ? game.world.getAt(best[0], best[1], storey) : game.world.get(best[0], best[1]);
-    const od = obj && OBJECTS[obj.t];
-    if (!obj || od?.block || od?.stairs) {
-      // a roof caps the piece it is set on: it goes on that piece's own level
-      const n = hit.face.normal, out = ITEMS[game.held.id].roof && built && n.y > 0.5 ? -1 : 1;
-      const sx = Math.floor(pt.x + n.x * 0.02 * out), sz = Math.floor(pt.z + n.z * 0.02 * out), sy = pt.y + n.y * 0.12 * out;
-      spot = { x: sx, z: sz, level: game.cellLevel(sx, sz, sy), y: Math.floor(sy), faced: true };
+  let spot = null, lay = null;
+  const held = ITEMS[game.held?.id];
+  if ((held?.lay || holdingBuildable()) && hit.object.material !== chunks.waterMat) {
+    const n = hit.face.normal, e = 0.01;
+    const insideX = Math.floor(pt.x - n.x * e), insideZ = Math.floor(pt.z - n.z * e);
+    const inside = game.cellLevel(insideX, insideZ, pt.y - n.y * e);
+    const source = !block && inside !== null ? game.world.getAt(insideX, insideZ, inside) : null;
+    const obj = (source?.placed || OBJECTS[source?.t]?.block) ? source : null;
+    const scenery = !block && !source && !storey ? game.world.get(...best) : null;
+    if (source && !obj) {
+      spot = { x: insideX, z: insideZ, level: inside, y: Math.floor(pt.y), faced: false };
+    } else if (scenery && !scenery.placed && !game.world.getRoof(insideX, insideZ) && !game.world.getFloor(insideX, insideZ)) {
+      spot = { x: best[0], z: best[1], level: storey, y: Math.floor(pt.y), faced: false };
     } else {
-      // its own tile and level, wherever the builder stands: grass gives way, anything else is in the way
-      spot = { x: best[0], z: best[1], level: storey, y: 0, faced: false };
+      // A stair tread or a narrow post still occupies one grid cell. Snap to its outer face.
+      const x = obj ? insideX + Math.round(n.x) : Math.floor(pt.x + n.x * e);
+      const z = obj ? insideZ + Math.round(n.z) : Math.floor(pt.z + n.z * e);
+      const size = blockHeight(game.held?.id);
+      const bottom = obj ? game.baseAt(insideX, insideZ, inside) : pt.y;
+      const top = obj ? bottom + STOREY : pt.y;
+      const y = n.y > 0.5 ? top : n.y < -0.5 ? bottom - size : Math.floor((pt.y + e) / size) * size;
+      if (held?.lay && !block) lay = { ox: x, oz: z, oy: Math.round(y / BLOCK) * BLOCK };
+      if (holdingBuildable() && game.buildShift === 0) {
+        const sy = held.roof && obj && n.y > 0.5 ? bottom + e : n.y > 0.5 ? top + e : pt.y + n.y * e;
+        spot = { x, z, level: game.cellLevel(x, z, sy), y: Math.floor(sy), faced: true };
+      }
     }
   }
   if (storey) {

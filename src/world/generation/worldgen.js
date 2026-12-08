@@ -373,7 +373,9 @@ export class Worldgen {
       if (changed.wet && (t.water || Number.isFinite(changed.flood))) {
         // water reaches this ground: a bed dug deeper, or dry ground dug below the water beside it
         if (!t.water) Object.assign(t, { h0: t.h, h: changed.flood, water: true, salt: !!changed.salt, shore: false, flooded: true });
-        t.bed = changed.h;
+        if (changed.h >= t.h && !t.flooded) {
+          Object.assign(t, { h0: t.h, h: changed.h, water: false, bed: null });
+        } else t.bed = changed.h;
         t.hollows = changed.hollows;
       } else if (!t.water) {
         t.h0 = t.h;

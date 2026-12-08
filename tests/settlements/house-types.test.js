@@ -4,7 +4,9 @@ import { Plan } from '../../src/world/settlements/structures.js';
 import { buildHouse, HOUSE_TYPES } from '../../src/world/settlements/houses.js';
 import { OBJECTS } from '../../src/world/features/objects.js';
 import { ITEMS } from '../../src/game/equipment/items.js';
-import { roofItem } from '../../src/world/settlements/castle-roofs.js';
+import { RECIPES, layout, matchRecipe } from '../../src/game/equipment/crafting.js';
+import { SETTLEMENT_FITTINGS } from '../../src/world/settlements/house-pieces.js';
+import { SPIRES, roofItem } from '../../src/world/settlements/castle-roofs.js';
 
 const STYLE = { base: 'stone_wall', upper: 'timber_wall', roof: 'clay', floor: 'wood_floor', spire: '' };
 const levels = (c) => [[0, c], ...Object.entries(c.up ?? {}).map(([l, u]) => [Number(l), u])];
@@ -27,6 +29,15 @@ describe('house types', () => {
         if (s.floor) expect(ITEMS[s.floor]?.floor, `${type} ${s.floor}`).toBeTruthy();
         if (s.roof) expect(ITEMS[roofItem(s.roof)]?.roof, `${type} ${s.roof}`).toBeTruthy();
       }
+    }
+  });
+
+  it('lets a builder craft the fittings and spires used in settlements', () => {
+    const workbench = new Set(['workbench']);
+    for (const id of [...Object.keys(SETTLEMENT_FITTINGS), ...SPIRES.map(spire => spire.id)]) {
+      const recipe = RECIPES.find(r => r.out === id);
+      expect(matchRecipe(layout(recipe), workbench)?.out, id).toBe(id);
+      expect(ITEMS[id].place === id || ITEMS[id].roof, id).toBeTruthy();
     }
   });
 

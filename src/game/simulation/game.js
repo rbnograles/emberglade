@@ -2100,7 +2100,7 @@ export class Game {
     if (w.getRoof(tx, tz)) top = Math.max(top, t.h + STOREY);
     for (let l = 1; l <= TOP_LEVEL; l++) {
       const c = w.cell(tx, tz, l);
-      if (c?.roof) top = Math.max(top, t.h + (l + 1) * STOREY);
+      if (c?.roof || OBJECTS[c?.obj?.t]?.stairs || OBJECTS[c?.obj?.t]?.block) top = Math.max(top, t.h + (l + 1) * STOREY);
       else if (c?.floor) top = Math.max(top, t.h + l * STOREY);
     }
     return top;
@@ -2110,6 +2110,11 @@ export class Game {
   get rainCovered() {
     const p = this.player, tx = Math.floor(p.x), tz = Math.floor(p.z), lvl = this.playerLevel;
     if (this.world.coveredAt(tx, tz, p.y) || !!this.world.getRoof(tx, tz, lvl)) return true;
+    const tile = this.gen.tile(tx, tz);
+    if (this.world.upperLevelsAt(tx, tz).some(level => {
+      const base = levelBase(tile, level), obj = this.world.getAt(tx, tz, level);
+      return base > p.y && (OBJECTS[obj?.t]?.stairs || OBJECTS[obj?.t]?.block || this.world.getRoof(tx, tz, level));
+    })) return true;
     return typeof lvl === 'number' && lvl < TOP_LEVEL && !!this.world.getRoof(tx, tz, lvl + 1);
   }
 
@@ -2250,19 +2255,17 @@ export class Game {
     const lip = y + STEP_LIP + 0.02;
     // rock above the tile (an arch, a cave roof, an overhang) can be stood on like any other surface
     const rock = slabTopBelow(t, lip);
-    if (t.water) {
-      if (this.waterWalkingAt(t, y)) return Math.max(rock, t.h);
-      return Math.max(rock, t.h - t.bed > SWIM_DEPTH ? t.h - FLOAT_SINK : t.bed);
-    }
+    let ground = t.h;
+    if (t.water && !this.waterWalkingAt(t, y)) ground = t.h - t.bed > SWIM_DEPTH ? t.h - FLOAT_SINK : t.bed;
     // in a hollow dug under the surface, the hollow's floor is the ground
-    if (t.hollows && lip < t.h) {
-      const floor = surfaceBelow(t, lip);
-      if (floor > -Infinity) return floor;
-    }
-    let best = Math.max(t.h, rock);
+    const inHollow = t.hollows && lip < t.h;
+    const hollowFloor = inHollow ? surfaceBelow(t, lip) : -Infinity;
+    let best = hollowFloor > -Infinity ? hollowFloor : Math.max(ground, rock);
     for (const s of this.world.seatsAt(tx, tz)) {
       const base = seatY(s);
       if (base > lip) continue;
+      const stair = this.stairHeight(x, z, s);
+      if (stair !== null && stair <= lip) best = Math.max(best, stair);
       if (this.world.getFloor(tx, tz, s)) best = Math.max(best, base);
       const so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
       if (isSquareBlocker(so, sd) && base + heightOf(so.t) <= lip) best = Math.max(best, base + heightOf(so.t));
@@ -2288,7 +2291,7 @@ export class Game {
     if (!o || !OBJECTS[o.t]?.stairs) return null;
     const fx = x - tx, fz = z - tz;
     const up = [fx, fz, 1 - fx, 1 - fz][o.rotation ?? 0];
-    return this.gen.tile(tx, tz).h + level * STOREY + Math.min(1, Math.max(0, up)) * (OBJECTS[o.t].rise ?? STOREY);
+    return levelBase(this.gen.tile(tx, tz), level) + Math.min(1, Math.max(0, up)) * (OBJECTS[o.t].rise ?? STOREY);
   }
 
   // Height of what is underfoot, that storeys are counted up from: the ground, or the top of the
@@ -2352,13 +2355,16 @@ export class Game {
   // level a piece goes on, as in Minecraft: the piece goes in the empty block outside that face.
   cellLevel(tx, tz, y) {
     const t = this.gen.tile(tx, tz);
-    if (!t.water) {
-      let floor = null;
-      for (const s of surfaces(t)) if (s <= y + 1e-6 && y < s + STOREY && (floor === null || s > floor)) floor = s;
-      if (floor !== null) return Math.abs(floor - t.h) < 0.05 ? 0 : seatLevel(floor);
-    }
+    let floor = null;
+    for (const s of surfaces(t)) if (s <= y + 1e-6 && y < s + STOREY && (floor === null || s > floor)) floor = s;
+    if (floor !== null) return !t.water && Math.abs(floor - t.h) < 0.05 ? 0 : seatLevel(floor);
     const level = Math.floor((y - t.h) / STOREY + 1e-6);
-    return level >= (t.water ? 0 : 1) && level <= TOP_LEVEL ? level : null;
+    if (t.water && level <= 0 && y >= t.bed) return seatLevel(t.h + level * STOREY);
+    if (level < 0 && t.hollows) {
+      const hollow = t.hollows.find(([lo, hi]) => lo <= y && y < hi);
+      if (hollow) return seatLevel(hollow[0] + Math.floor(y - hollow[0]));
+    }
+    return level >= 1 && level <= TOP_LEVEL ? level : null;
   }
 
   // The height a piece aimed at this tile stands at.
@@ -3112,7 +3118,7 @@ export class Game {
     const t = this.gen.tile(tx, tz), base = levelBase(t, level);
     if (!this.blockInReach(tx, tz, base, base + STOREY)) return false;
     // the seabed is only in reach when you have dived down near it
-    return !t.water || this.player.y - t.bed <= 1.6;
+    return !t.water || level !== 0 || this.player.y - t.bed <= 1.6;
   }
 
   // ---- items ----
@@ -4788,7 +4794,7 @@ export class Game {
     // the water runs on into any dug-out ground beside it that lies lower
     if (flood || t.water) this.spreadWater(x, z, flood ? flood.h : t.h, flood ? flood.salt : t.salt);
     if (next.h !== col.h) this.unseat(x, z);
-    this.dropSeats(x, z);
+    this.dropSeats(x, z, t);
     this.dropTorches(x, z, lo, y1);
     this.world.changed(x, z, true);
     this.record('dig');
@@ -4823,10 +4829,13 @@ export class Game {
   }
 
   // The seats of a tile whose floor has been mined away or buried come down too.
-  dropSeats(x, z) {
-    const floors = surfaces(this.gen.tile(x, z));
+  dropSeats(x, z, before) {
+    const tile = this.gen.tile(x, z), floors = surfaces(tile);
     for (const l of this.world.seatsAt(x, z)) {
-      if (!floors.some((f) => Math.abs(f - seatY(l)) < 0.05)) this.unseatLevel(x, z, l);
+      const y = seatY(l);
+      if (floors.some(f => Math.abs(f - y) < 0.05)) continue;
+      if (surfaces(before).some(f => Math.abs(f - y) < 0.05) ||
+          rockBetween(columnOf(tile), y, y + STOREY) > 0) this.unseatLevel(x, z, l);
     }
   }
 
@@ -4928,10 +4937,8 @@ export class Game {
     if (!PLACEABLE[this.held?.id]) return null;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
     const top = y + blockHeight(this.held.id);
-    if (this.gen.twelveAt(x, z)) return 'This is the ground of a seal: nothing is built on it';
     if (!this.blockInReach(x, z, y, top)) return 'Too far away: step closer';
     if (top > BUILD_TOP) return 'That is as high as the ground can be built';
-    if ((t.water && !t.flooded) || t.lava || t.ice) return 'It cannot stand on water';
     if (y < BEDROCK || rockBetween(columnOf(t), y, top) > 0) return 'Something is already there';
     if (touchesTile(p.x, p.z, x, z, PLAYER_RADIUS) && y < p.y + PLAYER_HEIGHT && top > p.y) return 'You are standing there';
     // what stands on the tile: nothing goes through a storey with something in it, and a block on
@@ -4942,7 +4949,8 @@ export class Game {
       const base = t.h + l * STOREY;
       if (y !== t.h && (top <= base || y >= base + STOREY)) continue;
       if (l) {
-        if (w.cell(x, z, l)) return 'Clear the tile first';
+        const cell = w.cell(x, z, l);
+        if (cell?.obj || cell?.floor || cell?.roof) return 'Clear the tile first';
       } else {
         const obj = w.get(x, z);
         if ((obj && !replaceableAt(obj)) || w.getFloor(x, z) || w.getRoof(x, z)) return 'Clear the tile first';
@@ -4985,10 +4993,11 @@ export class Game {
     this.inv.removeAt(this.selected, 1);
     const edit = { ...place(columnOf(t), y, top), put: addPut(t.put, y, top, material) };
     // a flooded hole filled back up to its water is dry ground again
+    if (t.water && !t.flooded) edit.wet = true;
     if (t.flooded && edit.h < t.h - 1e-6) Object.assign(edit, { wet: true, flood: t.h, salt: t.salt || undefined });
     this.shatteredGround.delete(x + ',' + z);
     this.gen.setGround(x, z, edit);
-    this.dropSeats(x, z);
+    this.dropSeats(x, z, t);
     this.dropTorches(x, z, y, top, true);
     this.world.changed(x, z, true);
     this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
@@ -5364,34 +5373,16 @@ export class Game {
     if (!def || (!def.place && !def.floor && !def.roof) || this.canPlace(tx, tz, level, faced)) return null;
     if (faced && level === null) return 'Something is already there';
     if (!this.inReach(tx, tz, level)) return this.reachProblem(tx, tz, level);
-    const t = this.gen.tile(tx, tz), w = this.world;
-    if (isSeat(level) && def.roof) return 'Roofs go on built walls and floors, not on bare rock';
+    const w = this.world;
     if (this.noRoom(tx, tz, level, !!def.roof)) return 'No room under the rock';
-    if (t.water || t.lava) return 'It cannot stand on water';
-    if (isSeat(level)) {
-      if (OBJECTS[def.place]?.stairs) return 'Stairs need a built storey to climb';
-      if (def.floor) return w.getFloor(tx, tz, level) ? 'There is already a floor here' : 'Clear what is standing here first';
-      if (w.getAt(tx, tz, level)) return 'Something is in the way: clear it first';
-      return 'You are standing there';
-    }
-    if (level > 0) {
-      if (def.floor) {
-        if (w.getFloor(tx, tz, level)) return 'There is already a floor here';
-        if (w.getRoof(tx, tz, level - 1)) return 'Take the roof below off first';
-        if (OBJECTS[w.getAt(tx, tz, level - 1)?.t]?.stairs) return 'The stairwell has to stay open';
-        return 'Nothing to rest on: it needs a wall or floor below, or a floor beside it';
-      }
-      if (def.roof) return w.getRoof(tx, tz, level) ? 'Already roofed' : 'A roof goes over a floor or wall of the building';
-      if (w.getAt(tx, tz, level)) return 'Something is already there';
-      if (OBJECTS[w.getAt(tx, tz, level - 1)?.t]?.stairs) return 'The stairwell has to stay open';
-      if (!faced && !w.getFloor(tx, tz, level)) return 'Nothing to stand it on: it needs a wall below it or a floor here';
-      return OBJECTS[def.place]?.stairs ? 'Stairs need open space above them' : 'You are standing there';
-    }
-    if (def.roof) return w.getRoof(tx, tz) ? 'Already roofed' : 'The storey above has a floor here';
-    if (def.floor) return w.getFloor(tx, tz) ? 'There is already a floor here' : 'Clear what is growing here first';
-    if (w.get(tx, tz)) return 'Something is in the way: clear it first';
-    if (OBJECTS[def.place]?.stairs) return 'Stairs need open space above them';
-    return 'You are standing there';
+    if (def.roof && w.getRoof(tx, tz, level)) return 'Already roofed';
+    if (def.floor && w.getFloor(tx, tz, level)) return 'There is already a floor here';
+    if (!isSeat(level) && ((def.floor && level > 0 && w.getRoof(tx, tz, level - 1)) ||
+        (def.roof && w.getFloor(tx, tz, level + 1)))) return 'Something is already there';
+    const obj = w.getAt(tx, tz, level);
+    if (obj && (!def.floor && !def.roof || !obj.placed)) return 'Clear the tile first';
+    if (def.place && !this.playerClearsPlacement(tx, tz, level, def.place)) return 'You are standing there';
+    return 'Place it against a block or the ground';
   }
 
   // Use the player's turn if set. Otherwise, align the door with the walls.
@@ -5446,59 +5437,39 @@ export class Game {
     if (def?.vehicle) return !this.launchProblem(def.vehicle, tx, tz);
     if (!def || (!def.place && !def.floor && !def.roof) || !this.inReach(tx, tz, level)) return false;
     if (this.noRoom(tx, tz, level, !!def.roof)) return false;
-    const obj = this.world.getAt(tx, tz, level);
-    if (this.gen.tile(tx, tz).water || this.gen.tile(tx, tz).lava) return false;
-    if (isSeat(level)) return this.canPlaceSeat(tx, tz, level, def, obj);
-    if (level > 0) return this.canPlaceUpper(tx, tz, level, def, faced);
-    // a roof and the floor of the storey above cannot share a tile
-    const replaceable = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
-    if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed || replaceable);
-    if (def.floor) return !this.world.getFloor(tx, tz) && (!(obj && !obj.placed) || replaceable) && obj?.t !== 'soil';
-    if (OBJECTS[def.place].stairs && (this.world.getFloor(tx, tz, 1) || this.world.getAt(tx, tz, 1))) return false; // nowhere to come up
-    return (!obj || replaceable) && this.playerClearsPlacement(tx, tz, 0, def.place);
-  }
-
-  // On a floor of rock (a hollow's floor, a ledge) a piece stands straight on the rock: no storeys
-  // and no stairs, and the rock is the roof.
-  canPlaceSeat(tx, tz, level, def, obj) {
-    if (def.roof || OBJECTS[def.place]?.stairs) return false;
-    const w = this.world;
-    const replaceable = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
-    if (def.floor) return !w.getFloor(tx, tz, level) && (!(obj && !obj.placed) || replaceable) && obj?.t !== 'soil';
-    return (!obj || replaceable) && this.playerClearsPlacement(tx, tz, level, def.place);
-  }
-
-  // Building above the ground needs something to stand on:
-  //   a floor     rests on a floor or a built piece directly below, or carries on from a floor or
-  //               piece beside it (never over a staircase: the stairwell stays open)
-  //   anything standing (wall, door, window, stairs, furniture)   needs a floor under it on its own
-  //               storey, or a built piece directly below: a wall goes straight on top of a wall
-  //   a roof      caps a tile that is part of the building, and cannot share it with the floor above
-  // Any storey can be built on from any other, as long as the tile is within arm's reach.
-  // `faced`: set against the face the cursor is on, which holds it up: a floor or a standing piece
-  // then needs nothing under it (never over a staircase).
-  canPlaceUpper(tx, tz, level, def, faced = false) {
     const w = this.world, t = this.gen.tile(tx, tz);
-    if (t.water || t.lava) return false;
-    const built = (o) => !!o?.placed && !OBJECTS[o.t].stairs;
-    const here = w.getAt(tx, tz, level), under = w.getAt(tx, tz, level - 1);
-    if (def.floor) {
-      if (w.getFloor(tx, tz, level) || w.getRoof(tx, tz, level - 1) || OBJECTS[under?.t]?.stairs) return false;
-      const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.getFloor(tx + dx, tz + dz, level) || built(w.getAt(tx + dx, tz + dz, level)));
-      return faced || !!w.getFloor(tx, tz, level - 1) || built(under) || beside;
+    const obj = w.getAt(tx, tz, level);
+    const natural = obj && !obj.placed && !isReplaceableMaterial(obj.t);
+    if (natural || (def.place && obj?.placed)) return false;
+    if (def.roof && w.getRoof(tx, tz, level)) return false;
+    if (def.floor && w.getFloor(tx, tz, level)) return false;
+    if (!isSeat(level)) {
+      if (def.floor && level > 0 && w.getRoof(tx, tz, level - 1)) return false;
+      if (def.roof && level < TOP_LEVEL && w.getFloor(tx, tz, level + 1)) return false;
     }
-    if (def.roof) {
-      if (w.getRoof(tx, tz, level) || (level < TOP_LEVEL && w.getFloor(tx, tz, level + 1))) return false;
-      return !!w.getFloor(tx, tz, level) || built(here);
+    if (level === 0 && t.water) return false; // Ground objects on water render at the seabed. Face hits use its actual height.
+    if (def.place && !this.playerClearsPlacement(tx, tz, level, def.place)) return false;
+
+    // A rock ledge and a numbered layer can refer to the same physical space.
+    const base = levelBase(t, level);
+    if (def.place) {
+      for (const other of w.seatsAt(tx, tz)) {
+        if (other !== level && Math.abs(seatY(other) - base) < STOREY - 0.05 && w.getAt(tx, tz, other)) return false;
+      }
+      if (isSeat(level)) {
+        const other = Math.round((base - t.h) / STOREY);
+        if (other >= 0 && other <= TOP_LEVEL && w.getAt(tx, tz, other)) return false;
+      }
     }
-    if (here || !(w.getFloor(tx, tz, level) || built(under) || (faced && !OBJECTS[under?.t]?.stairs))) return false;
-    // nor in a block that a piece on a floor of rock already stands in
-    if (faced) {
-      const base = levelBase(t, level);
-      for (const s of w.seatsAt(tx, tz)) if (Math.abs(seatY(s) - base) < STOREY - 0.05 && w.cell(tx, tz, s)) return false;
-    }
-    if (OBJECTS[def.place].stairs && (level >= TOP_LEVEL || w.getFloor(tx, tz, level + 1) || w.getAt(tx, tz, level + 1))) return false;
-    return this.playerClearsPlacement(tx, tz, level, def.place);
+    if (faced || (level === 0 && !t.water)) return true;
+    if (isSeat(level)) return surfaces(t).some(y => Math.abs(y - base) < 0.05);
+    if (w.getFloor(tx, tz, level) || obj?.placed || w.getAt(tx, tz, level - 1)?.placed ||
+        w.getFloor(tx, tz, level - 1) || w.getRoof(tx, tz, level - 1)) return true;
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+      const x = tx + dx, z = tz + dz;
+      const adjacent = this.cellLevel(x, z, base + 0.01);
+      return adjacent !== null && (w.getAt(x, z, adjacent)?.placed || w.getFloor(x, z, adjacent) || w.getRoof(x, z, adjacent));
+    });
   }
 
   // A newly placed thing, with whatever it needs to remember: a door's swing, stairs' direction, a chest's slots.

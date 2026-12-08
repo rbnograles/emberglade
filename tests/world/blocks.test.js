@@ -736,7 +736,7 @@ describe('placing blocks', () => {
     holdItem(g, 'dirt', 9);
     expect(g.placeBlockProblem(top(0, 0, 0))).toBe('You are standing there');
     expect(g.placeBlockProblem(top(0, 1, 2))).toBe(null); // and built on
-    expect(g.placeBlockProblem(top(-1, 0, 0))).toBe('It cannot stand on water');
+    expect(g.placeBlockProblem(top(-1, 0, 0))).toBeNull();
     expect(g.placeBlockProblem({ x: 2, z: 0, y: 2, face: 'top', ox: 2, oz: 0, oy: 2 })).toBe('Something is already there');
     g.world.set(1, 0, { t: 'boulder' });
     expect(g.placeBlockProblem(top(1, 0, 0))).toBe('Clear the tile first');

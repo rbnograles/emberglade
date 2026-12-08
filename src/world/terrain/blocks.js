@@ -54,6 +54,16 @@ export const BUILDING_BLOCKS = {
   cut_gold_slab: { name: 'Cut gold slab', paint: 0xe8bc3d, hits: 4, tool: 'pickaxe', slab: true },
 };
 
+// Thin decks used in generated lofts and stair landings.
+export const FLOOR_PANELS = {
+  oak_floor_panel: ['plank_block', 'Oak floor panel'],
+  spruce_floor_panel: ['spruce_planks', 'Spruce floor panel'],
+  stone_floor_panel: ['stone', 'Stone floor panel'],
+  paving_panel: ['dressed_stone', 'Paving panel'],
+  brick_floor_panel: ['brick_block', 'Brick floor panel'],
+  rime_floor_panel: ['rime_slab', 'Rime floor panel'],
+};
+
 export const LEGACY_FLOOR_BLOCKS = {
   wood_floor: 'plank_block', stone_floor: 'stone', brick_floor: 'brick_block',
   paving: 'dressed_stone', snow_floor: 'rime_slab',

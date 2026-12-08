@@ -579,6 +579,7 @@ export class Chunks {
         for (const s of this.world.seatsAt(x, z)) {
           const cell = this.world.cell(x, z, s), o = cell?.obj, base = seatY(s);
           if (!cell) continue;
+          if (cell.roof) list.push(roofPiece(cell.roof, base + STOREY));
           if (cell.floor && surface(cell.floor)) list.push({ m: surface(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
           if (!o || o.t === 'empty') continue;
           if (!o.placed && o.t !== 'soil' && !OBJECTS[o.t]?.item) natural(o, x, z, base);

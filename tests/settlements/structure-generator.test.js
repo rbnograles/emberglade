@@ -28,6 +28,17 @@ describe('shared structure compiler', () => {
     expect(() => Invalid.generate()).toThrow('tile 2,3 at layer 0: invalid roof');
   });
 
+  it('builds a turned clay slope from individual wall blocks and a player stair', () => {
+    class Roof extends StructureGenerator {
+      static layout(plan) { plan.roof(0, 0, 'clay_slope_2@3'); }
+    }
+    const cell = Roof.generate().cells.get('0,0');
+    expect(cell.roof).toBeNull();
+    expect(cell.up[1].obj.t).toBe('brick_wall');
+    expect(cell.up[2].obj.t).toBe('brick_wall');
+    expect(cell.up[3].obj).toEqual({ t: 'brick_stairs', placed: true, rotation: 2 });
+  });
+
   it('compiles the existing landmark types through the same checks', () => {
     const generators = [
       [LighthouseGenerator], [CottageGenerator, () => 0.5], [RuinGenerator, () => 0.5],

@@ -169,6 +169,7 @@ export function expandPlanStoreys(plan) {
       }
 
       if (t === 'timber_wall_jetty') {
+        if (lo > 0) out.level(x, z, lo - 1).obj ??= { ...obj, t: 'arch_bracket' };
         out.level(x, z, lo).obj = { ...obj };
         out.level(x, z, hi).obj = { ...obj, t: 'timber_wall' };
       } else if (t === 'window' || t === 'window_red') {
