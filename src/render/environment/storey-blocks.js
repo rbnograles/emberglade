@@ -31,12 +31,11 @@ const shade = (hex, k) => {
 const noise = (x, y, z, seed) => hash2(x * 7 + y * 13, z * 11 - y * 5, seed);
 
 // A stack of CUBES blocks; paint(x, y, z, k, top) is asked with y inside its own block (0..7).
-function stack(paint, cubes = CUBES, extra = null) {
+function stack(paint, cubes = CUBES) {
   const v = new Vox();
   for (let k = 0; k < cubes; k++) {
     v.box(0, k * 8, 0, 7, k * 8 + 7, 7, (x, y, z) => paint(x, y - k * 8, z, k, k === cubes - 1));
   }
-  extra?.(v);
   return v.build(0.125, { jitter: 0.04, bottom: true });
 }
 
@@ -170,13 +169,6 @@ export function storeyBlockModels(m) {
       for (const [key, cell] of [...frame.m]) if (cell[3] === null) frame.m.delete(key);
       m.set(id, frame.build(0.125, { bottom: true }));
       m.set('glass_block_clear', clear.build(0.125, { jitter: 0 }));
-      continue;
-    }
-    if (id === 'timber_wall_jetty') {
-      // the brackets under a jetty reach down and back to the wall below
-      m.set(id, stack(paint, CUBES, (v) => {
-        for (const x of [0, 7]) v.set(x, -1, 1, BEAM[0]).set(x, -1, 0, BEAM[0]).set(x, -2, 0, BEAM[0]).set(x, -3, 0, BEAM[0]);
-      }));
       continue;
     }
     m.set(id, stack(paint));

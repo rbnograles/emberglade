@@ -4,7 +4,7 @@ import { Inventory } from '../../src/game/equipment/inventory.js';
 import { matchRecipe, RECIPES } from '../../src/game/equipment/crafting.js';
 import { ITEMS } from '../../src/game/equipment/items.js';
 import { OBJECTS } from '../../src/world/features/objects.js';
-import { blockHeight, materialAt } from '../../src/world/terrain/blocks.js';
+import { blockHeight, materialAt, FLOOR_PANELS } from '../../src/world/terrain/blocks.js';
 
 describe('block building', () => {
   it('replaces floor stock and crafts ordinary blocks, glass blocks and panes', () => {
@@ -19,6 +19,10 @@ describe('block building', () => {
     expect(matchRecipe(grid('wood', 'wood', 'wood'), workbench)?.out).toBe('plank_block');
     expect(matchRecipe(grid('crystal', 'stone', 'coal'), workbench)?.out).toBe('glass_block');
     expect(matchRecipe(grid('glass_block', 'glass_block'), workbench)?.out).toBe('glass_pane');
+    for (const [panel, [material]] of Object.entries(FLOOR_PANELS)) {
+      expect(matchRecipe(grid(material, 'fiber'), workbench)?.out).toBe(panel);
+      expect(ITEMS[panel].floor).toBe(true);
+    }
     for (const id of ['glass_block', 'glass_pane']) {
       expect(ITEMS[id].place).toBe(id);
       expect(OBJECTS[id]).toMatchObject({ block: true, item: id });

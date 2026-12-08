@@ -96,11 +96,12 @@ describe('water at its own height', () => {
     expect(g.floodLevel(2, 0, g.gen.tile(2, 0), { h: 2.5 })).toBe(null);
   });
 
-  it('refuses to lay blocks, till or build on river water', () => {
+  it('extends a block from the bank over river water', () => {
     const g = madeWorld((x) => (x === 1 ? STREAM(1.2) : {}));
     g.inv.slots[0] = { id: 'dirt', n: 2 };
     g.selected = 0;
-    expect(g.placeBlockProblem({ x: 0, z: 0, y: 0, face: 'side', ox: 1, oz: 0, oy: 1.2 })).toBe('It cannot stand on water');
+    expect(g.placeBlock({ x: 0, z: 0, y: 0, face: 'side', ox: 1, oz: 0, oy: 1.2 })).toBe(true);
+    expect(g.gen.tile(1, 0).slabs).toContainEqual([1.2, 2.2]);
   });
 });
 

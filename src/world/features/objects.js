@@ -2,7 +2,7 @@
 // pick: taken instantly by hand. drops: [item, min, max]. regrow: days until it returns.
 // item: placed object that is returned to the inventory when broken. pickR: cursor pick radius.
 import { KEEPERS, carvingId, carvingName } from '../../game/settlements/keepers.js';
-import { HOUSE_BLOCKS } from '../settlements/house-pieces.js';
+import { SETTLEMENT_FITTINGS, HOUSE_BLOCKS } from '../settlements/house-pieces.js';
 import {
   MC_FENCE_COLLISION_HEIGHT,
   materialClassKey,
@@ -65,13 +65,12 @@ const RAW_OBJECTS = {
   stone_steps: { ...placed('Stone steps', 0), item: 'stone_stairs', stairs: true, rise: 0.75, hp: 3 },
   stone_steps_half: { ...placed('Stone steps', 0), item: 'stone_stairs', stairs: true, rise: 0.5, hp: 3 },
   stone_steps_quarter: { ...placed('Stone steps', 0), item: 'stone_stairs', stairs: true, rise: 0.25, hp: 3 },
-  window: { ...placed('Lattice window', 0.35), item: 'window', block: true },
+  window: { ...placed('Lattice window', 0.35), item: 'window', block: true, turns: true },
   brick_wall: { ...placed('Brick wall', 0.35), item: 'brick_wall', block: true },
   stone_arch: { ...placed('Dressed stone arch', 0), item: 'stone_arch', hp: 3 },
   stone_pier: { ...placed('Stone pier', 0.32), item: 'stone_pier', hp: 3 },
   slit_window: { ...placed('Arrow loop'), item: 'slit_window', block: true, turns: true, hp: 3 },
-  // the great gate of a castle's outer ward: laid by the world, never crafted, and each comes apart
-  // into what it is made of. The arch and the raised portcullis hang overhead and stop no one.
+  // The arch and the raised portcullis hang overhead and leave the gate open.
   ...Object.fromEntries(['great_arch_l', 'great_arch', 'great_arch_r'].map((id) => [id, { ...placed('Great arch', 0), item: 'stone_arch', hp: 4 }])),
   ...Object.fromEntries(['portcullis_l', 'portcullis', 'portcullis_r'].map((id) => [id, { ...placed('Raised portcullis', 0), item: 'stone_arch', hp: 4 }])),
   arch_pilaster: { name: 'Carved pillar', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
@@ -79,11 +78,11 @@ const RAW_OBJECTS = {
   corbel_wall: { name: 'Corbelled wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   chimney_cap: { name: 'Chimney cap', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   // the house types' own pieces (world/houses.js)
-  window_red: { ...placed('Red-framed window', 0.35), item: 'window', block: true },
+  window_red: { ...placed('Red-framed window', 0.35), item: 'window', block: true, turns: true },
   timber_wall_brace: { name: 'Braced timber wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
   log_wall: { name: 'Log wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'log_wall' },
   fieldstone_wall: { name: 'Fieldstone wall', block: true, top: 1, hp: 3, tool: null, pickR: 0.75, item: 'fieldstone_wall' },
-  // the weathered stone bricks of a ruined house (world/landmarks.js): laid by the world, never crafted.
+  // Weathered stone bricks in ruined houses.
   // A broken wall has lost bricks from its top course; a broken stub is one block high.
   cracked_brick_wall: { name: 'Cracked stone bricks', block: true, hp: 3, tool: 'pickaxe', pickR: 0.75, item: 'stone_brick_wall' },
   ruin_wall: { name: 'Broken stone bricks', block: true, hp: 3, tool: 'pickaxe', pickR: 0.75, item: 'stone_brick_wall' },
@@ -228,6 +227,7 @@ export const OBJECTS = Object.fromEntries(
     id,
     {
       ...def,
+      ...(Object.hasOwn(SETTLEMENT_FITTINGS, id) ? { item: id, turns: true } : {}),
       material: materialClassKey(id),
       dynamics: materialClassOf(id),
       dimensions: materialDimensionsOf(id),

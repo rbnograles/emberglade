@@ -45,7 +45,7 @@ describe('the lakeside village in Blossom Grove', () => {
       expect(st.cells.get(x + ',-25').obj).toMatchObject({ t: 'stone_steps_half', rotation: 3 });
     }
     expect(st.cells.get('38,9').obj).toMatchObject({ t: 'lantern', post: true, warm: true });
-    expect(st.cells.get('0,-42').up[11].roof).toContain('pagoda');
+    expect(Object.values(st.cells.get('0,-42').up).some(layer => layer.roof?.startsWith('pagoda_'))).toBe(true);
     expect(st.cells.get(GUILD_BOARD.village.join(',')).obj.t).toBe('guild_board');
 
     const frontier = [[0, 42]];

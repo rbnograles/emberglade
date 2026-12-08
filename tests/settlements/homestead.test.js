@@ -899,7 +899,7 @@ describe('multi-storey building', () => {
     expect(g.shiftBuildLevel(1)).toBe(2); // any storey can be aimed at from the ground
     expect(g.shiftBuildLevel(-1)).toBe(1);
     expect(g.canPlace(B[0], B[1])).toBe(true); // over a ground floor
-    expect(g.canPlace(S[0], S[1])).toBe(false); // the stairwell stays open
+    expect(g.canPlace(S[0], S[1])).toBe(true); // a stair supports another piece
     expect(g.canPlace(B[0], B[1] - 1)).toBe(false); // over bare ground: nothing to rest on
     g.secondary(B[0], B[1] - 1, true, EAST);
     expect(g.inv.count('wood_floor')).toBe(5); // nothing spent on a refusal
@@ -911,7 +911,7 @@ describe('multi-storey building', () => {
     // a wall upstairs needs the upstairs floor under it, or a wall below it
     hold(g, 'wood_wall', 2);
     expect(g.canPlace(C[0], C[1])).toBe(true);
-    expect(g.canPlace(C[0], C[1] - 1)).toBe(false);
+    expect(g.canPlace(C[0], C[1] - 1)).toBe(true); // touches the floor beside it
     // holding something that is not for building always aims at your own storey
     hold(g, 'stone_axe');
     expect(g.buildLevel).toBe(0);
@@ -1298,10 +1298,10 @@ describe('building help', () => {
     expect(g.placeProblem(x + 1, z + 1)).toMatch(/standing/);
     expect(g.placeProblem(x + 40, z + 1)).toMatch(/Too far/);
     g.secondary(x + 2, z + 1, true);
-    expect(g.placeProblem(x + 2, z + 1)).toMatch(/in the way/);
+    expect(g.placeProblem(x + 2, z + 1)).toMatch(/Clear the tile/);
     hold(g, 'wood_floor', 3);
     g.shiftBuildLevel(1);
-    expect(g.placeProblem(x + 3, z + 3)).toMatch(/Nothing to rest on/);
+    expect(g.placeProblem(x + 3, z + 3)).toMatch(/against a block/);
     expect(g.placeProblem(x + 2, z + 1)).toBe(null); // over the wall
     hold(g, 'berries');
     expect(g.placeProblem(x + 2, z + 2)).toBe(null); // not a building piece: nothing to say

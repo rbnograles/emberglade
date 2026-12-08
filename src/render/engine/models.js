@@ -1,6 +1,6 @@
 import { ROOF_COURSES, SPIRES } from '../../world/settlements/castle-roofs.js';
-import { HOUSE_BLOCKS } from '../../world/settlements/house-pieces.js';
-import { BUILDING_BLOCKS, LEGACY_FLOOR_BLOCKS } from '../../world/terrain/blocks.js';
+import { SETTLEMENT_FITTINGS, HOUSE_BLOCKS } from '../../world/settlements/house-pieces.js';
+import { BUILDING_BLOCKS, FLOOR_PANELS, LEGACY_FLOOR_BLOCKS } from '../../world/terrain/blocks.js';
 import { homesteadModels, stairModel } from '../environment/homestead.js';
 import { storeyBlockModels } from '../environment/storey-blocks.js';
 import { addFieldModels, addFieldItemModels } from '../equipment/fieldmodels.js';
@@ -460,6 +460,7 @@ export function buildModels() {
     .build(0.16));
   homesteadModels(m);
   for (const [old, block] of Object.entries(LEGACY_FLOOR_BLOCKS)) m.set(block + '_surface', m.get(old));
+  for (const [id, [surface]] of Object.entries(FLOOR_PANELS)) m.set(id + '_surface', m.get(surface + '_surface'));
   storeyBlockModels(m); // storey pieces redrawn as whole 1x1x1 blocks, two to a storey
   for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
   addFieldModels(m);
@@ -628,6 +629,8 @@ export function buildItemModels(world) {
     };
     m.set(id, new Vox().box(0, 0, 0, 7, topY, 7, texture).build(0.125, { bottom: true }));
   }
+  for (const id of Object.keys(SETTLEMENT_FITTINGS)) use(id);
+  for (const [id, [surface]] of Object.entries(FLOOR_PANELS)) use(id, surface + '_surface');
   for (const id of ['glass_block', 'glass_pane']) use(id);
   for (const id of [...Object.keys(HOUSE_BLOCKS), 'snow_floor']) use(id);
   for (const k of KEEPERS) use(carvingId(k));

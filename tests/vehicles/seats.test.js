@@ -111,7 +111,7 @@ describe('building on the floor of a tunnel', () => {
     }
   });
 
-  it('lays a floor on the tunnel floor, takes it up again, and refuses what rock makes no sense for', () => {
+  it('places floors, roofs and walkable stairs on the tunnel floor', () => {
     const g = tunnel();
     hold(g, 'wood_floor');
     g.secondary(2, 0, true);
@@ -124,11 +124,12 @@ describe('building on the floor of a tunnel', () => {
     expect(g.world.getFloor(2, 0, '@0')).toBe(null);
     expect(count(g, 'plank_block')).toBe(1);
     hold(g, 'roof');
-    expect(g.canPlace(2, 0)).toBe(false);
-    expect(g.placeProblem(2, 0)).toBe('Roofs go on built walls and floors, not on bare rock');
+    g.secondary(2, 0, true);
+    expect(g.world.getRoof(2, 0, '@0')).toBe('roof');
     hold(g, 'stairs');
-    expect(g.canPlace(2, 0)).toBe(false);
-    expect(g.placeProblem(2, 0)).toBe('Stairs need a built storey to climb');
+    g.secondary(2, 0, true);
+    expect(g.world.getAt(2, 0, '@0')?.t).toBe('stairs');
+    expect(g.standY(2.5, 0.5, 0.5)).toBeCloseTo(0.5);
   });
 
   it('needs a storey of room under the roof of the tunnel', () => {

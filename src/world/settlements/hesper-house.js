@@ -26,6 +26,7 @@ export const HESPER_HOUSE_OFFSET_Z = -3;
  */
 export function buildHesperHouse(plan, ground) {
   const blocks = new Map();
+  const slopes = [];
   const dz = HESPER_HOUSE_OFFSET_Z;
   const cube = (x, z, y, id) => {
     const key = `${x},${z + dz}`;
@@ -81,7 +82,8 @@ export function buildHesperHouse(plan, ground) {
     const roofY = 7 + 4 - Math.abs(z + 4);
     for (let x = -4; x <= 4; x++) {
       const edge = Math.abs(x) === 4;
-      cube(x, z, roofY, edge ? 'cobblestone' : 'deepslate');
+      if (z === -4 || (x === -2 && z === -7)) cube(x, z, roofY, edge ? 'cobblestone' : 'deepslate');
+      else slopes.push({ x, z: z + dz, y: roofY, t: edge ? 'cobblestone_stairs' : 'deepslate_stairs', rotation: z < -4 ? 1 : 3 });
       if (roofY > 7) cube(x, z, roofY - 1, edge ? 'stone_bricks' : 'deepslate');
     }
     for (const x of [-3, 3]) for (let y = 7; y < roofY - 1; y++) {
@@ -124,11 +126,17 @@ export function buildHesperHouse(plan, ground) {
   for (let y = 4; y <= 11; y++) cube(-2, -7, y, y === 11 ? 'stone_bricks' : 'cobblestone');
   for (let x = 2; x <= 4; x++) cube(x, -4, -1, 'stone_bricks');
 
-  return new Map([...blocks].map(([key, stack]) => {
+  const columns = new Map([...blocks].map(([key, stack]) => {
     const put = [...stack].sort(([a], [b]) => a - b)
       .map(([y, id]) => [ground + y * CUBE, ground + (y + 1) * CUBE, id]);
     let column = { h: ground };
     for (const [lo, hi] of put) column = place(column, lo, hi);
     return [key, { ...column, put }];
   }));
+  for (const { x, z, y, t, rotation } of slopes) {
+    const base = columns.get(x + ',' + z)?.h ?? ground;
+    const level = Math.round((ground + y * CUBE - base) / CUBE);
+    plan.level(x, z, level).obj = { t, placed: true, rotation };
+  }
+  return columns;
 }
