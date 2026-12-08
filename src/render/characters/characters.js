@@ -27,6 +27,7 @@ import { BowString, bowGrip, cutBowString } from '../equipment/bowstring.js';
 import { createHoverMarker, updateHoverMarker } from '../engine/hover-target.js';
 import { POP_TIME, popScale } from '../effects/feel.js';
 import { Gusts, flapWings } from '../effects/gusts.js';
+import { BoatWake } from '../effects/boat-wake.js';
 import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from '../creature-rigs/special/titan-rig.js';
 import { Instances, flashMaterial, warmCreatureProgram } from '../creature-rigs/creature-batch.js';
 import { FigureSkin } from './figure-skin.js';
@@ -4320,7 +4321,7 @@ export class Vehicles {
       return { mesh: frames[0], frames, spec };
     });
     this.scene.add(group);
-    const entry = { key, group, parts, x: v.x, z: v.z, speed: old?.speed ?? 0, power: old?.power ?? 0, stroke: 0, row: 0, pitch: 0, tread: old?.tread ?? 0 };
+    const entry = { key, group, parts, x: v.x, z: v.z, speed: old?.speed ?? 0, power: old?.power ?? 0, stroke: 0, row: 0, pitch: 0, tread: old?.tread ?? 0, wake: old?.wake };
     this.shown.set(v.id, entry);
     this.meshes.set(v.id, group);
     return entry;
@@ -4346,7 +4347,17 @@ export class Vehicles {
       // how far it came since the last frame along the way it points (a vehicle set down somewhere
       // else has not driven there)
       const dir = v.dir ?? 0, dx = v.x - e.x, dz = v.z - e.z;
-      const ahead = Math.hypot(dx, dz) < 8 ? dx * Math.cos(dir) - dz * Math.sin(dir) : 0;
+      const distance = Math.hypot(dx, dz);
+      const ahead = distance < 8 ? dx * Math.cos(dir) - dz * Math.sin(dir) : 0;
+      if ((v.kind === 'boat' || v.kind === 'rowboat') && v.stage === undefined &&
+          dt > 0 && distance > 0.2 * dt && distance < 8) {
+        if (!e.wake) {
+          e.wake = new BoatWake();
+          this.scene.add(e.wake.mesh);
+        }
+        e.wake.emit(clock, v, spec, dx / distance, dz / distance, distance / dt, this.game.gen);
+      }
+      e.wake?.update(clock);
       e.x = v.x;
       e.z = v.z;
       if (dt > 0) e.speed += (Math.abs(ahead) / dt - e.speed) * Math.min(1, dt * 6);
@@ -4395,6 +4406,7 @@ export class Vehicles {
     }
     for (const [id, e] of this.shown) {
       if (!seen.has(id)) {
+        e.wake?.dispose();
         this.scene.remove(e.group);
         this.shown.delete(id);
         this.meshes.delete(id);
