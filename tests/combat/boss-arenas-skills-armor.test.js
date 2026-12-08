@@ -310,8 +310,7 @@ describe('creature-tier special drop armor sets', () => {
     const toasts = [];
     g.on((type, d) => { if (type === 'toast') toasts.push(d.text); });
 
-    // Each creature species drops only 1 specific part of its exclusive armor set:
-    // defeating 6 distinct Mythical guardians (covering all 6 slots) grants all 6 distinct Sealbound pieces!
+    // Six guardians with different usual drops grant all six Sealbound pieces.
     const collected = new Set();
     for (const kind of ['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur']) {
       // Keep bag space open across all 6 mythical boss kills (each also drops material loot + weapons)
@@ -335,6 +334,28 @@ describe('creature-tier special drop armor sets', () => {
     // Low roll drops Common armor; high roll above dropChance drops nothing
     expect(rollTierArmorDrop('common', [], () => 0.01)).toHaveLength(1);
     expect(rollTierArmorDrop('common', [], () => 0.99)).toEqual([]);
+  });
+
+  it('favors the fewest copies in the pack and worn slots over a creature’s usual drop', () => {
+    const g = newGame();
+    const tier = 'legendary';
+    const [helm, shoulders, chest, arms, legs, feet] = tierSetPieces(tier);
+    for (const id of [helm, shoulders, chest, arms]) {
+      wear(g, id);
+      g.inv.add(id);
+    }
+    wear(g, feet);
+    g.journal.items.add(legs);
+
+    const award = (balanceRoll) => {
+      const rolls = [0.01, balanceRoll];
+      return g.awardTierArmorDrop(tier, { kind: 'cockatrice' }, () => rolls.shift());
+    };
+    expect(award(0.8)).toEqual([helm]);
+    expect(award(0.79)).toEqual([legs]);
+    wear(g, legs);
+    g.inv.add(legs);
+    expect(award(0.79)).toEqual([feet]);
   });
 
   it('shows discovered creature-tier drop sets in the Craft -> Armor menu for 1-click auto-equip while remaining non-craftable', async () => {
