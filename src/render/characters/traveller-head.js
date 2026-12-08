@@ -12,7 +12,7 @@ const EMPTY = new THREE.BufferGeometry();
 
 // Each eye is four cells wide and four tall, written from its top row down and from the outer corner
 // in. W white, I iris, P pupil, H highlight, L lash, '.' skin.
-const EYES = {
+export const EYES = {
   bright: ['LLLL', 'WHIW', 'WIPW', 'WIIW'],
   soft: ['.LL.', 'WHIW', 'WIPW', '.WW.'],
   wide: ['LLLL', 'WHIW', 'WPIW', 'WWWW'],

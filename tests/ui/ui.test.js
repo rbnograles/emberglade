@@ -495,13 +495,13 @@ describe('first-person held item', () => {
     player.update(0.016, false, 0);
     expect(player.held.rotation.y).toBeCloseTo(0);
 
-    // Third-person bow: in the left hand (armL; the frame is mirrored), its string cut out to bend.
+    // Third-person bow: in the right hand (armR; the frame is mirrored), its string cut out to bend.
     // Carried, its lower tip stays above the knees; drawn, the body turns side-on, the bow faces the
     // way the figure faces and the string comes back with the arrow on it.
     player.setHeld('longbow', 'bow');
     let hand = player.held;
-    while (hand && hand !== player.armL) hand = hand.parent;
-    expect(hand).toBe(player.armL);
+    while (hand && hand !== player.armR) hand = hand.parent;
+    expect(hand).toBe(player.armR);
     expect(player.bowString.group.visible).toBe(true);
     const lowest = () => {
       player.group.updateMatrixWorld(true);
@@ -517,7 +517,7 @@ describe('first-person held item', () => {
     expect(player.heldNock.visible).toBe(true);
     player.update(0.016, false, 0);
     player.group.updateMatrixWorld(true);
-    expect(player.frame.rotation.y).toBeCloseTo(-BOW_STANCE.aim.turn);
+    expect(player.frame.rotation.y).toBeCloseTo(BOW_STANCE.aim.turn);
     const shoots = new THREE.Vector3(1, 0, 0).transformDirection(player.held.matrixWorld);
     expect(shoots.z).toBeGreaterThan(0.99); // the figure faces +z
     expect(player.bowString.nockX).toBeLessThan(straight - 0.1);

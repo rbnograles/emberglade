@@ -1,4 +1,6 @@
 import { dressTraveller } from './traveller.js';
+import { dressPainted } from './painted-traveller.js';
+import { poseStance, poseWaist } from './stance.js';
 import { VEHICLES } from '../../game/simulation/vehicle-rules.js';
 import { mountLook } from './mounts.js';
 import * as THREE from 'three';
@@ -17,6 +19,7 @@ import { OUTFITS } from '../../game/equipment/outfits.js';
 import { SETS } from '../../game/equipment/sets.js';
 import { RANK_SETS } from '../../game/equipment/armour.js';
 import { wornArmourParts } from '../equipment/armour-models.js';
+import { paintedArmourPart } from '../equipment/painted-armour.js';
 import { TITLE_RARITY } from '../../game/progression/titles.js';
 import { ITEMS } from '../../game/equipment/items.js';
 import { singleArrow, ARROW_LOOKS, isCrossbow } from '../equipment/bowmodels.js';
@@ -130,14 +133,14 @@ export function staffAuraSpec(id) {
   };
 }
 
-// How a bow is carried and drawn in third person, as a right-handed archer: gripped at its middle in
-// the left hand (armL; the frame is mirrored, so armR is the right hand) and drawn with the right.
+// How a bow is carried and drawn in third person, as a left-handed archer: gripped at its middle in
+// the right hand (armR; the frame is mirrored, so armR is the right hand) and drawn with the left.
 // carry: the upper arm a little forward (arm) and out from the body (out), the forearm bent up level
 // at the hip (elbow), the bow out clear of the body with its top leaning forward (pitch).
 // aim: the body turned side-on toward the draw hand (turn), the bow arm straight out at shoulder
 // height toward the target, swung a little out past the aim line (reach) so the big head does not hide
 // the bow from behind; the bow still points at the target, its top tilted in (cant); the draw arm raised with its elbow up
-// level with the shoulder (drawArm, as armR's x, y, z turn) and the hand bent back to the cheek
+// level with the shoulder (drawArm, as armL's x, y, z turn) and the hand bent back to the cheek
 // (drawElbow). size: tip to tip, about head to knee. Angles in radians.
 const BOW_PARENT = new THREE.Quaternion(), BOW_FACE = new THREE.Quaternion(), BOW_TURN = new THREE.Quaternion(), BOW_TILT = new THREE.Quaternion();
 const BOW_AXIS_X = new THREE.Vector3(1, 0, 0), BOW_AXIS_Y = new THREE.Vector3(0, 1, 0), BOW_AXIS_Z = new THREE.Vector3(0, 0, 1);
@@ -145,7 +148,7 @@ export const BOW_STANCE = {
   size: 1.05,
   arrow: 0.7, // the nocked arrow, as a share of the bow
   carry: { arm: -0.35, out: 0.42, elbow: 1.2, pitch: 0.45 },
-  aim: { turn: 0.7, reach: 0.35, cant: 0.22, drawArm: [-1.45, 0, -0.9], drawElbow: 1.9 },
+  aim: { turn: 0.7, reach: 0.35, cant: 0.22, drawArm: [-1.45, 0, 0.9], drawElbow: 1.9 },
 };
 
 /**
@@ -182,8 +185,8 @@ export function thirdPersonGripProfile(id, isTool) {
       style: 'bow',
       targetSize: BOW_STANCE.size,
       gripFraction: 0.5,
-      pos: [-0.04, -0.44, 0.02],
-      rot: [-0.34, -Math.PI / 2, 0.48], // in the hand, when swimming, flying or riding (see poseBow)
+      pos: [0.04, -0.44, 0.02],
+      rot: [0.34, -Math.PI / 2, 0.48], // in the hand, when swimming, flying or riding (see poseBow)
       order: 'YXZ',
       readyArmX: BOW_STANCE.carry.arm,
       readyArmZ: BOW_STANCE.carry.out,
@@ -419,14 +422,28 @@ function glowSpots(g) {
 function wornPartGeometry(id, model, fit) {
   const key = `${id}|${fit.on}`;
   if (!wornGeometry.has(key)) {
-    const g = toGeometry(model).clone();
-    const [ax, ay, az] = fit.at, [sx, sy, sz] = fit.size;
-    g.translate(-ax * 0.1, -ay * 0.1, -az * 0.1); // the models are built at 0.1 a voxel
-    if (fit.flip) g.rotateZ(Math.PI);
-    g.scale(sx / 0.1, sy / 0.1, sz / 0.1);
-    g.translate(...fit.pos);
-    g.computeBoundingSphere();
+    const g = fitWorn(toGeometry(model).clone(), fit);
     wornGeometry.set(key, { g, edges: new THREE.EdgesGeometry(g, 30) });
+  }
+  return wornGeometry.get(key);
+}
+// A part built at 0.1 a voxel, moved and sized to where it is worn.
+function fitWorn(g, fit) {
+  const [ax, ay, az] = fit.at, [sx, sy, sz] = fit.size;
+  g.translate(-ax * 0.1, -ay * 0.1, -az * 0.1);
+  if (fit.flip) g.rotateZ(Math.PI);
+  g.scale(sx / 0.1, sy / 0.1, sz / 0.1);
+  g.translate(...fit.pos);
+  g.computeBoundingSphere();
+  return g;
+}
+// The same part as a few painted boxes (painted-armour.js), for the painted figures: no outline of
+// lines, its plate edges are in the paint.
+function wornPaintGeometry(id, part, fit) {
+  const key = `${id}|${fit.on}|paint`;
+  if (!wornGeometry.has(key)) {
+    const baked = paintedArmourPart(id, part);
+    wornGeometry.set(key, baked && { g: fitWorn(baked.g.clone(), fit), texture: baked.texture, primary: baked.primary });
   }
   return wornGeometry.get(key);
 }
@@ -491,6 +508,8 @@ export function outfitVisual(id, cut = 'trail') {
   return { id: starter, outfit: false, details: STARTER_VISUALS[starter], primary: null, secondary: null, accent: null };
 }
 
+// A trial: with ?painted the hero is a few painted boxes (painted-traveller.js), not voxels.
+export const HERO_FIGURE = { painted: typeof location !== 'undefined' && new URLSearchParams(location.search).has('painted') };
 const ARMAMENT_BLACK = new THREE.Color(0x140306); // Armament Will's hardening: black, warmed with crimson
 const part = (w, h, d, color, x, y, z) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
@@ -826,8 +845,9 @@ export class PlayerModel {
       leg.add(boot);
       this.lookParts.boots.push(boot);
     }
-    // Crowds retain the lightweight rig.
-    if (detailed) this.dress = dressTraveller(this, body, part, some);
+    // Crowds retain the lightweight rig. In the painted trial they get a painted skin too.
+    this.crowd = !detailed;
+    if (detailed || HERO_FIGURE.painted) this.dress = (HERO_FIGURE.painted ? dressPainted : dressTraveller)(this, body, part, some);
     // Reusable cloth layers combine into all starter cuts and craftable designs. They sit outside
     // the base clothes and inside protective armor, so cosmetics never replace survival gear.
     // Every colour comes as a shadow, a mid and a light tone (primary, primaryDark, primaryLight and so on),
@@ -1148,13 +1168,6 @@ export class PlayerModel {
     this.armR.add(wrist);
     wrist.add(this.grip);
     this.grip.add(this.held);
-    // A bow rides in the other hand, armL (see BOW_STANCE), on the same wrist arrangement.
-    const wristL = new THREE.Group();
-    wristL.position.y = -0.43;
-    this.gripL = new THREE.Group();
-    this.gripL.position.y = 0.43;
-    this.armL.add(wristL);
-    wristL.add(this.gripL);
     // Third-person nocked arrow riding the bow while drawn, cached by arrow id.
     this.heldNock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.heldNock.castShadow = true;
@@ -1335,7 +1348,7 @@ export class PlayerModel {
       for (const mesh of meshes) paint(mesh, shown[key]);
     }
     for (const mesh of this.outfitMeshes) paint(mesh, palette[mesh.userData.outfitChannel]);
-    this.dress?.(shown, visual.id === 'trail', paint);
+    this.dress?.(shown, visual.id === 'trail', paint, raw);
     // colours worked out from the chosen ones
     paint(this.beardPieces.stubble, mix(look.skin, look.hair, 0.4));
     for (const mesh of this.markPieces.freckles) paint(mesh, mix(look.skin, 0x5a2f1a, 0.4));
@@ -2149,9 +2162,9 @@ export class PlayerModel {
     for (let o = this.held.parent; o && o !== this.frame; o = o.parent) parent.premultiply(o.quaternion);
     BOW_FACE.setFromAxisAngle(BOW_AXIS_Y, -Math.PI / 2); // the bow's back, +x, toward +z
     if (aiming) {
-      BOW_TURN.setFromAxisAngle(BOW_AXIS_Z, -BOW_STANCE.aim.cant).premultiply(BOW_TILT.setFromAxisAngle(BOW_AXIS_Y, frameYaw));
+      BOW_TURN.setFromAxisAngle(BOW_AXIS_Z, BOW_STANCE.aim.cant).premultiply(BOW_TILT.setFromAxisAngle(BOW_AXIS_Y, frameYaw));
     } else {
-      BOW_TURN.setFromAxisAngle(BOW_AXIS_X, BOW_STANCE.carry.pitch + (this.armL.rotation.x - this.heldReadyArmX) * 0.6);
+      BOW_TURN.setFromAxisAngle(BOW_AXIS_X, BOW_STANCE.carry.pitch + (this.armR.rotation.x - this.heldReadyArmX) * 0.6);
     }
     this.held.quaternion.copy(parent.invert()).multiply(BOW_TURN).multiply(BOW_FACE);
   }
@@ -2294,6 +2307,7 @@ export class PlayerModel {
     if (this.wornMeshes?.length) this.tinted = this.tinted.filter((o) => !this.wornMeshes.includes(o));
     this.wornMeshes = [];
     this.wornHelm = this.wornBody = this.wornBack = false;
+    this.crownMesh = null;
     // a sleeve or leg of plate is the limb, so the bare limb inside it goes (or its corners show)
     for (const l of [this.armL, this.armR, this.legL, this.legR]) l.children[0].visible = true;
     ['head', 'body', 'feet', 'back', 'arms', 'legs', 'shoulders'].forEach((slot, i) => {
@@ -2304,14 +2318,17 @@ export class PlayerModel {
       for (const fit of WORN_FIT[worn.end]) {
         const model = worn.parts[fit.model];
         if (!model) continue;
-        const { g, edges } = wornPartGeometry(id, model, fit);
-        const meshPrimary = primaryGeometryColour(g);
+        const paint = HERO_FIGURE.painted ? wornPaintGeometry(id, fit.model, fit) : null;
+        const { g, edges } = paint ?? wornPartGeometry(id, model, fit);
+        const meshPrimary = paint ? new THREE.Color(paint.primary) : primaryGeometryColour(g);
         firstWornPrimary ??= meshPrimary;
         if (slot === 'body') bodyWornPrimary ??= meshPrimary;
         // pushed back a hair in depth, so the outline lying on its faces always draws over them
-        const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+        const mesh = new THREE.Mesh(g, paint
+          ? new THREE.MeshLambertMaterial({ map: paint.texture, alphaTest: 0.5, side: THREE.DoubleSide })
+          : new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
         mesh.castShadow = true;
-        mesh.add(new THREE.LineSegments(edges, WORN_EDGE));
+        if (!paint) mesh.add(new THREE.LineSegments(edges, WORN_EDGE));
         const lit = worn.glow?.[fit.model];
         if (lit) {
           const glow = wornPartGeometry(`${id}*`, lit, fit);
@@ -2331,6 +2348,12 @@ export class PlayerModel {
         this.tinted?.push(mesh);
         if (slot === 'body') this.wornBody = true;
         if (slot === 'back') this.wornBack = true;
+        if (paint && slot === 'head') {
+          // the painted head is as tall as the helm's shell: a helm stands a hair taller, and a crown
+          // is widened to go round the hair (painted-traveller.js fitTravelGear)
+          if (worn.crown) this.crownMesh = mesh;
+          else mesh.scale.y = 1.035;
+        }
         if (slot === 'head' && !worn.crown) this.wornHelm = true; // a crown leaves the hair showing
         if (slot === 'arms' || (slot === 'legs' && fit.on !== 'body')) this[fit.on].children[0].visible = false;
       }
@@ -2650,8 +2673,6 @@ export class PlayerModel {
       return;
     }
     const profile = thirdPersonGripProfile(id, isTool);
-    const hand = profile.style === 'bow' ? this.gripL : this.grip;
-    if (this.held.parent !== hand) hand.add(this.held);
     this.heldStyle = profile.style;
     this.heldOrder = profile.order ?? 'XYZ';
     this.heldReadyArmX = profile.readyArmX;
@@ -2887,11 +2908,11 @@ export class PlayerModel {
     this.legL.rotation.set(s, 0, 0);
     this.legR.rotation.set(-s, 0, 0);
     if (armed && this.heldStyle === 'bow') {
-      // the bow carried in the left hand, the right swinging free; a rig with no elbows (crowds)
+      // the bow carried in the right hand, the left swinging free; a rig with no elbows (crowds)
       // lifts the whole arm instead, to keep the lower tip off the ground
       const lift = this.dress ? 0 : BOW_STANCE.carry.elbow * 0.5;
-      this.armL.rotation.set(this.heldReadyArmX - lift - s * 0.34 + breath, 0, -this.heldReadyArmZ);
-      this.armR.rotation.set(moving ? s * 0.85 : -0.16 - breath, 0, 0.07);
+      this.armR.rotation.set(this.heldReadyArmX - lift + s * 0.34 + breath, 0, this.heldReadyArmZ);
+      this.armL.rotation.set(moving ? -s * 0.85 : -0.16 - breath, 0, -0.07);
     } else if (armed) {
       this.armL.rotation.set(moving ? -s * 0.85 : -0.16 - breath, 0, -0.07);
       this.armR.rotation.set(this.heldReadyArmX + s * 0.34 + breath, 0, this.heldReadyArmZ);
@@ -3021,9 +3042,9 @@ export class PlayerModel {
         // side-on to the target: the bow arm straight out at it, the draw elbow up level with the
         // shoulder and the hand back at the cheek (poseBow turns the bow itself)
         const { turn, reach, drawArm } = BOW_STANCE.aim;
-        frameYaw = -turn;
-        this.armL.rotation.set(-Math.PI / 2 + tremble, 0, -turn - reach);
-        this.armR.rotation.set(drawArm[0] + tremble, drawArm[1], drawArm[2]);
+        frameYaw = turn;
+        this.armR.rotation.set(-Math.PI / 2 + tremble, 0, turn + reach);
+        this.armL.rotation.set(drawArm[0] + tremble, drawArm[1], drawArm[2]);
       } else {
         this.armR.rotation.set(-1.5 - k * 0.12 + tremble, 0.08, 0.1); // bow arm out with hand canted
         this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
@@ -3089,12 +3110,15 @@ export class PlayerModel {
 
     // Special poses own their hinges. Ordinary movement bends the recovering leg
     // as it passes under the hips and extends the forearm through a sword swing.
+    let stance = null; // a rig with a waist (stance.js) stands and runs on bent joints
     if (this.dress && !heroPose && !(this.meteorCast && !paddling)) {
       const grounded = !swimming && !this.soaring && !this.gliding && !this.seated && !this.eating && !this.bladeArt;
       const slash = swinging && !aiming && ['sword', 'greatsword', 'dagger'].includes(this.heldStyle);
       const bowCarry = grounded && this.heldStyle === 'bow' && !aiming ? BOW_STANCE.carry.elbow : 0;
       const bowDraw = grounded && this.heldStyle === 'bow' && aiming ? BOW_STANCE.aim.drawElbow : 0;
-      if (grounded && (moving || slash || bowCarry || bowDraw)) {
+      const posed = !!this.hips && grounded && !descending && !this.rite && !this.spin && !this.sovereign;
+      if (posed) stance = { moving, speed, s, armed, aiming, swinging, style: this.heldStyle, yielding: !!swordSwing };
+      if (grounded && (moving || slash || bowCarry || bowDraw || posed)) {
         const stride = moving ? Math.min(1, speed / 7) : 0;
         const recovery = Math.cos(this.phase);
         const kneeL = stride * Math.max(0, -recovery);
@@ -3104,14 +3128,25 @@ export class PlayerModel {
         const pump = !aiming && !swinging ? stride : 0;
         const windup = slash ? Math.max(0, Math.min(swingProgress / .22, (.65 - swingProgress) / .43)) : 0;
         this.armR.rotation.x += windup * .42;
+        // a bow is carried on a bent right arm and drawn by the left; nothing else bends an archer's elbows
+        const bow = this.heldStyle === 'bow';
         this.bendJoints({
           kneeL, kneeR,
-          elbowL: bowCarry || pump * (.45 + .22 * s) + windup * .35,
-          elbowR: bowDraw || (armed ? windup * .85 : pump * (.45 - .22 * s)),
+          elbowL: bow ? bowDraw : pump * (.45 + .22 * s) + windup * .35,
+          elbowR: bow ? bowCarry : armed ? windup * .85 : pump * (.45 - .22 * s),
         });
       } else if (swordSwing) {
         this.bendJoints({});
       } else this.joinJoints();
+    }
+    const waist = this.hips ? poseStance(this, dt, stance) : null;
+    if (waist) {
+      liftY -= waist.drop;
+      // a blow turns the body at the waist, so the feet stay where they are
+      if (stance && swinging && !aiming && this.heldStyle !== 'bow') {
+        waist.yaw += frameYaw;
+        frameYaw = 0;
+      }
     }
 
     // Sovereign form: floating on spread wings, the legs hang loose, one knee a little forward, and the
@@ -3130,6 +3165,7 @@ export class PlayerModel {
 
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
+    if (waist) poseWaist(this, waist.yaw, waist.pitch, aiming && this.heldStyle === 'bow' ? frameYaw : 0);
     if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast || this.rite) && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
@@ -3242,6 +3278,12 @@ const SHADOW_REACH = 34;
 // one draw instead of fifteen or more. Hiding a city's 34 figures took its frame from 15 to 9 ms.
 const FAR_FIGURE = 26;
 const farFigureMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+// a stand-in with painted parts is drawn with their texture (one material a texture, shared by all figures)
+const farPaintMats = new WeakMap();
+const farPaintMat = (map) => {
+  if (!farPaintMats.has(map)) farPaintMats.set(map, new THREE.MeshLambertMaterial({ vertexColors: true, map, alphaTest: 0.5, side: THREE.DoubleSide }));
+  return farPaintMats.get(map);
+};
 const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4(), _c = new THREE.Color();
 
 // One geometry of every solid part of a figure, in the figure's own space, each in its colour.
@@ -3264,22 +3306,40 @@ function mergeFigure(group) {
       col[i * 3 + 1] = _c.g * (vc ? vc.getY(i) : 1);
       col[i * 3 + 2] = _c.b * (vc ? vc.getZ(i) : 1);
     }
-    parts.push({ pos: g.attributes.position.array, norm: g.attributes.normal.array, col });
+    const tex = mat.map?.isDataTexture && g.attributes.uv ? mat.map : null;
+    parts.push({ pos: g.attributes.position.array, norm: g.attributes.normal.array, col, tex, uv: tex ? g.attributes.uv.array : null });
     if (g !== o.geometry) g.dispose();
   });
+  // painted parts go by their texture; plain parts ride with the first texture that has a white pixel
+  const host = parts.find((p) => p.tex?.userData.white)?.tex ?? null;
+  const home = (p) => p.tex ?? host;
+  const order = [...new Set(parts.map(home))];
+  parts.sort((a, b) => order.indexOf(home(a)) - order.indexOf(home(b)));
   const total = parts.reduce((t, p) => t + p.pos.length, 0);
   const pos = new Float32Array(total), norm = new Float32Array(total), col = new Float32Array(total);
-  let at = 0;
-  for (const p of parts) {
-    pos.set(p.pos, at);
-    norm.set(p.norm, at);
-    col.set(p.col, at);
-    at += p.pos.length;
-  }
+  const uv = host || order.some(Boolean) ? new Float32Array(total / 3 * 2) : null;
   const g = new THREE.BufferGeometry();
+  let at = 0;
+  for (const tex of order) {
+    const from = at;
+    for (const p of parts) {
+      if (home(p) !== tex) continue;
+      pos.set(p.pos, at);
+      norm.set(p.norm, at);
+      col.set(p.col, at);
+      if (p.uv) uv.set(p.uv, at / 3 * 2);
+      else if (tex) for (let i = at / 3; i < (at + p.pos.length) / 3; i++) uv.set(tex.userData.white, i * 2);
+      at += p.pos.length;
+    }
+    g.addGroup(from / 3, (at - from) / 3, order.indexOf(tex));
+  }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  // what to draw it with: one material for each of its textures
+  g.userData.materials = order.some(Boolean) ? order.map((tex) => (tex ? farPaintMat(tex) : farFigureMat)) : farFigureMat;
+  if (!Array.isArray(g.userData.materials)) g.clearGroups();
   g.computeBoundingSphere();
   return g;
 }
@@ -3309,7 +3369,7 @@ function farFigure(model, far, look) {
     for (const c of model.farHidden) c.visible = true;
     model.farHidden = null;
   }
-  model.farMesh.material = far ? farFigureMat : shadowOnlyMat;
+  model.farMesh.material = far ? model.farMesh.geometry.userData.materials ?? farFigureMat : shadowOnlyMat;
   model.farMesh.visible = true;
 }
 // Turn a figure's shadows off, remembering which parts cast one, or back on as they were.
@@ -3338,7 +3398,11 @@ export function npcArmourWarmups() {
       if (!id) continue;
       steps.push(() => {
         const worn = wornArmourParts(id);
-        for (const fit of worn ? WORN_FIT[worn.end] : []) if (worn.parts[fit.model]) wornPartGeometry(id, worn.parts[fit.model], fit);
+        for (const fit of worn ? WORN_FIT[worn.end] : []) {
+          if (!worn.parts[fit.model]) continue;
+          if (HERO_FIGURE.painted) wornPaintGeometry(id, fit.model, fit);
+          else wornPartGeometry(id, worn.parts[fit.model], fit);
+        }
       });
     }
   }
