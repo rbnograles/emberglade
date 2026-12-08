@@ -752,6 +752,9 @@ export function normalizeCloudRow(row, currentUserId = null) {
     isLive: false,
     source: 'cloud',
     defeated: false,
+    // an account that has not saved a world yet is still listed; a guest has no account name
+    hasWorld: row?.has_world !== false,
+    isGuest: row?.is_guest === true,
   };
 
   const validBadges = Array.isArray(row?.badges) ? row.badges.filter((id) => !!MILESTONE_BY_ID[id]) : [];

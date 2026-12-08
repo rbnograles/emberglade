@@ -296,6 +296,10 @@ async function upsertPlayerProgress(slot, fullStats, legacyStats, updated_at) {
   return !!res;
 }
 
+// The plain `players` read comes back in pages: one request returns 1000 rows at most.
+const LEGACY_PAGE = 1000;
+const LEGACY_ROWS_MAX = 3000;
+
 /**
  * Fetches global World Leaderboard accomplishment entries from Supabase.
  *
@@ -308,11 +312,12 @@ async function upsertPlayerProgress(slot, fullStats, legacyStats, updated_at) {
  * Benefits:
  * - Works out of the box with both `leaderboard.sql` (usernames + full stats) and legacy `schema.sql`.
  * - Returns explicit mode metadata (`'rpc' | 'legacy' | 'offline' | 'error'`) for clear UI badges.
+ * - Asks for every player by default (the RPC caps one read at 1000), so the board is not a top 50.
  *
  * @param {{ category?: string, limit?: number }} [options={}]
  * @returns {Promise<{ mode: 'rpc'|'legacy'|'offline'|'error', rows: Array<Object>, error: string|null }>}
  */
-export async function fetchLeaderboard({ category = 'overall', limit = 50 } = {}) {
+export async function fetchLeaderboard({ category = 'overall', limit = 1000 } = {}) {
   if (!cloud.enabled) return { mode: 'offline', rows: [], error: null };
   const client = await connect();
   if (!client) return { mode: 'error', rows: [], error: cloud.status || 'Could not reach cloud.' };
@@ -341,17 +346,26 @@ export async function fetchLeaderboard({ category = 'overall', limit = 50 } = {}
   }
 
   try {
-    const { data, error } = await client
-      .from('players')
-      .select('user_id, slot, seed, day, level, difficulty, goals_done, keepers_found, keepers_restored, finished, updated_at')
-      .order('level', { ascending: false })
-      .order('keepers_restored', { ascending: false })
-      .order('day', { ascending: false })
-      .limit(Math.max(1, Math.min(limit * 2, 150)));
-    if (error) return { mode: 'error', rows: [], error: error.message ?? 'Could not load leaderboard.' };
+    // Every world row, a page at a time: a player has up to three, and the board keeps the best one.
+    const want = Math.max(1, Math.min(limit * 3, LEGACY_ROWS_MAX));
+    const data = [];
+    while (data.length < want) {
+      const { data: page, error } = await client
+        .from('players')
+        .select('user_id, slot, seed, day, level, difficulty, goals_done, keepers_found, keepers_restored, finished, updated_at')
+        .order('level', { ascending: false })
+        .order('keepers_restored', { ascending: false })
+        .order('day', { ascending: false })
+        .order('user_id', { ascending: true })
+        .order('slot', { ascending: true })
+        .range(data.length, Math.min(data.length + LEGACY_PAGE, want) - 1);
+      if (error) return { mode: 'error', rows: [], error: error.message ?? 'Could not load leaderboard.' };
+      data.push(...(page ?? []));
+      if (!page || page.length < LEGACY_PAGE) break;
+    }
     return {
       mode: 'legacy',
-      rows: (data ?? []).map((r) => normalizeCloudRow(r, cloud.userId)),
+      rows: data.map((r) => normalizeCloudRow(r, cloud.userId)),
       error: null,
     };
   } catch (err) {

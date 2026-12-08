@@ -987,7 +987,7 @@ game.on((type, data) => {
     playerModel.startSwing();
     firstPersonItem.startSwing(pendingSwingKind ?? resolveSwingKind(false), game.swingTime);
     playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
-  } else if (type === 'open') panels.show(data.what === 'chest' ? data : null);
+  } else if (type === 'open') panels.show(data.what === 'chest' ? data : null, data.what === 'craft' ? 'craft' : null);
   if (type === 'eat') {
     playerModel.startEat(data.id);
     // crumbs in the food's own colour, one puff per bite

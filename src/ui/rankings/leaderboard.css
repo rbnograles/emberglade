@@ -721,3 +721,320 @@
     padding: 10px 12px;
   }
 }
+
+.lb-row-wrap.no-world {
+  opacity: 0.72;
+}
+
+/* =================== A phone on its side: a short, wide screen ===================
+   The card fills the screen. The left column holds the hero, the three views and Sync; the right
+   column holds the category strip and the one list that scrolls. */
+@media (max-height: 560px) and (min-width: 560px) {
+  .lb-card {
+    position: relative;
+    width: calc(100vw - 12px);
+    height: calc(100dvh - 12px);
+    max-height: none;
+    display: grid;
+    grid-template-columns: minmax(196px, 30%) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title cats'
+      'banner body'
+      'scopes body'
+      'actions body';
+    gap: 8px 12px;
+    padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+    border-width: 2px;
+    border-radius: 14px;
+  }
+
+  .lb-head,
+  .lb-controls {
+    display: contents;
+  }
+
+  /* ---- left column ---- */
+  .lb-title-group {
+    grid-area: title;
+    gap: 8px;
+    min-height: 36px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .lb-crest {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+  .lb-crest svg {
+    width: 16px;
+    height: 16px;
+  }
+  .lb-head h2 {
+    font-size: 16px;
+  }
+  .lb-source-pill {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+
+  /* the orb on the left; the name, then the two totals, on its right */
+  .lb-banner {
+    grid-area: banner;
+    margin: 0;
+    padding: 8px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 3px 9px;
+    border-radius: 11px;
+  }
+  .lb-banner-left {
+    display: contents;
+  }
+  .lb-rank-orb {
+    grid-row: 1 / span 2;
+    min-width: 46px;
+    height: 46px;
+    padding: 0 6px;
+    border-radius: 10px;
+  }
+  .lb-rank-orb b {
+    font-size: 16px;
+  }
+  .lb-hero-name-row {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .lb-hero-name-row strong {
+    font-size: 14px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lb-hero-name-row .lb-guild-pill {
+    flex: none;
+  }
+  .lb-hero-name-row .lb-tag {
+    display: none;
+  }
+  .lb-hero-sub {
+    display: none;
+  }
+  .lb-banner-right {
+    flex-wrap: nowrap;
+    gap: 14px;
+    min-width: 0;
+  }
+  .lb-stat-box {
+    padding: 0;
+    align-items: flex-start;
+    min-width: 0;
+    background: none;
+    border: 0;
+  }
+  .lb-stat-box small {
+    font-size: 0;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+  .lb-stat-box small::after {
+    content: attr(data-short);
+    font-size: 9px;
+    letter-spacing: 0.6px;
+  }
+  .lb-stat-box b {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .lb-scopes {
+    grid-area: scopes;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    align-self: start;
+    max-height: 100%;
+    gap: 4px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .lb-scope-btn {
+    flex: none;
+    min-height: 34px;
+    padding: 4px 10px;
+    justify-content: space-between;
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .lb-head-actions {
+    grid-area: actions;
+  }
+  .lb-sync {
+    flex: 1;
+    min-height: 36px;
+  }
+  .lb-close {
+    position: absolute;
+    top: 8px;
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 2;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 10px;
+    font-size: 0;
+  }
+  .lb-close::after {
+    content: '✕';
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  /* ---- right column ---- */
+  .lb-categories {
+    grid-area: cats;
+    align-self: center;
+    margin-right: 46px;
+    padding: 1px 18px 1px 0;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+  }
+  .lb-categories::-webkit-scrollbar,
+  .lb-scopes::-webkit-scrollbar {
+    display: none;
+  }
+  .lb-cat-btn {
+    min-height: 34px;
+    padding: 4px 13px;
+  }
+
+  .lb-body {
+    grid-area: body;
+    margin: 0;
+    padding-right: 2px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  /* My Accomplishments has no category strip: the list takes that row too */
+  .lb-card[data-scope='milestones'] .lb-body {
+    grid-row: 1 / -1;
+  }
+  .lb-milestone-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0 0 8px;
+    padding: 2px 48px 6px 0;
+    background: #2b221d;
+    flex-wrap: nowrap;
+  }
+  .lb-milestone-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lb-milestone-bar .lb-source-pill {
+    flex: none;
+  }
+  .lb-milestones {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 7px;
+  }
+  .lb-milestone {
+    padding: 9px 10px;
+  }
+
+  .lb-note {
+    margin-bottom: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+  .lb-list {
+    gap: 5px;
+  }
+  .lb-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+  .lb-pos {
+    width: 32px;
+    height: 32px;
+    font-size: 12.5px;
+    border-radius: 9px;
+  }
+  .lb-who-top {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .lb-who-top strong {
+    font-size: 14px;
+    min-width: 0;
+  }
+  .lb-who-top .lb-tag {
+    flex: none;
+  }
+  .lb-who-sub {
+    font-size: 11px;
+  }
+  .lb-guild-pill {
+    display: inline-block;
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+  .lb-metric {
+    display: block;
+    font-size: 11.5px;
+  }
+  /* in Overall the category value is the score itself: do not show it twice */
+  .lb-list[data-category='overall'] .lb-metric {
+    display: none;
+  }
+  .lb-score {
+    min-width: 62px;
+  }
+  .lb-score b {
+    font-size: 14px;
+  }
+  .lb-detail {
+    padding: 8px 10px 10px;
+    gap: 8px;
+  }
+  .lb-detail-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 5px;
+  }
+  .lb-detail-stat {
+    padding: 5px 8px;
+  }
+  .lb-empty {
+    padding: 18px 12px;
+    font-size: 13px;
+  }
+}
+
+/* the smallest phones: give the list more of the width */
+@media (max-height: 560px) and (min-width: 560px) and (max-width: 700px) {
+  .lb-card {
+    grid-template-columns: minmax(180px, 28%) minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .lb-crest {
+    display: none;
+  }
+  .lb-row .lb-guild-pill {
+    display: none;
+  }
+  .lb-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  }
+  .lb-list[data-category='overall'] .lb-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+  }
+}

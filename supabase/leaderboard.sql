@@ -7,9 +7,13 @@
 --   1. Extends public.players with rich accomplishment columns (Guild rank, Twelve seals,
 --      Unmade Titan binding, dungeons cleared, fortresses liberated, quests, bosses,
 --      Colosseum record, titles, exploration, building/crafting, badges, and total score).
---   2. Adds a read-only SECURITY DEFINER function public.get_world_leaderboard(p_limit, p_category)
+--   2. Copies each character's name and class out of its cloud save, so worlds saved before this
+--      file was run show a name at once (the game fills the other new columns on the next save).
+--   3. Adds a read-only SECURITY DEFINER function public.get_world_leaderboard(p_limit, p_category)
 --      that joins public.players with public.accounts to return public usernames only (never
---      password hashes or lock fields) and picks each player's highest-ranking world per category.
+--      password hashes, lock fields or emails) and picks each player's highest-ranking world per
+--      category. It lists every player: an account that has no cloud world yet is in the list too
+--      (has_world = false), and a guest who is not in an account is marked (is_guest = true).
 
 alter table public.players add column if not exists character_name text;
 alter table public.players add column if not exists character_class text;
@@ -35,11 +39,27 @@ alter table public.players add column if not exists badges jsonb not null defaul
 
 create index if not exists players_score_idx on public.players (score desc, level desc, updated_at desc);
 
+-- Names for worlds that were saved before this file was run. A row the game has already named is
+-- left as it is.
+update public.players p
+set
+  character_name = left(btrim(s.data -> 'character' ->> 'name'), 40),
+  character_class = coalesce(p.character_class, s.data -> 'character' ->> 'cls')
+from public.saves s
+where s.user_id = p.user_id
+  and s.slot = p.slot
+  and p.character_name is null
+  and nullif(btrim(s.data -> 'character' ->> 'name'), '') is not null;
+
 -- Public read-only world leaderboard query.
--- Deduplicates to each account's strongest world for the chosen category and safely attaches the
--- account's public username without opening direct select access to public.accounts.
+-- Lists every player once: each account's strongest world for the chosen category, with the account's
+-- public username attached without opening direct select access to public.accounts. An account with
+-- no cloud world yet comes last, at level 1.
+-- The columns it returns changed, so the old function is dropped first.
+drop function if exists public.get_world_leaderboard(integer, text);
+
 create or replace function public.get_world_leaderboard(
-  p_limit integer default 50,
+  p_limit integer default 500,
   p_category text default 'overall'
 )
 returns table (
@@ -75,48 +95,23 @@ returns table (
   items_crafted integer,
   score integer,
   badges jsonb,
-  updated_at timestamptz
+  updated_at timestamptz,
+  is_guest boolean,
+  has_world boolean
 )
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  with ranked as (
+  with people as (
+    select p.user_id as person from public.players p
+    union
+    select a.owner_id as person from public.accounts a
+  ),
+  scored as (
     select
-      p.user_id,
-      p.slot,
-      a.username,
-      p.character_name,
-      p.character_class,
-      p.display_title,
-      p.difficulty,
-      p.seed,
-      p.day,
-      p.level,
-      p.guild_rank,
-      p.goals_done,
-      p.keepers_found,
-      p.keepers_restored,
-      p.finished,
-      p.seals_taken,
-      p.titan_bound,
-      p.prologue_done,
-      p.dungeons_cleared,
-      p.fortresses_liberated,
-      p.quests_done,
-      p.monsters_slain,
-      p.bosses_slain,
-      p.mercenaries_beaten,
-      p.colosseum_wins,
-      p.colosseum_rank,
-      p.titles_unlocked,
-      p.regions_discovered,
-      p.items_built,
-      p.items_crafted,
-      p.score,
-      p.badges,
-      p.updated_at,
+      p.*,
       case coalesce(p_category, 'overall')
         when 'level' then p.level
         when 'bosses' then (case when p.titan_bound then 1000 else 0 end) + p.seals_taken * 50 + p.keepers_restored * 30 + p.bosses_slain
@@ -126,39 +121,69 @@ as $$
         when 'builder' then p.items_built + p.items_crafted + p.titles_unlocked * 15
         when 'explorer' then p.regions_discovered * 20 + p.keepers_found * 15 + p.day
         else p.score
-      end as metric_val,
-      row_number() over (
-        partition by p.user_id
-        order by
-          case coalesce(p_category, 'overall')
-            when 'level' then p.level
-            when 'bosses' then (case when p.titan_bound then 1000 else 0 end) + p.seals_taken * 50 + p.keepers_restored * 30 + p.bosses_slain
-            when 'dungeons' then p.dungeons_cleared * 2 + p.fortresses_liberated
-            when 'quests' then coalesce(array_position(array['F','E','D','C','B','A','S','SS','SSS','EX'], p.guild_rank), 1) * 100 - 100 + p.quests_done + p.goals_done
-            when 'combat' then p.monsters_slain + p.mercenaries_beaten * 25 + p.colosseum_wins * 20 + p.colosseum_rank * 40
-            when 'builder' then p.items_built + p.items_crafted + p.titles_unlocked * 15
-            when 'explorer' then p.regions_discovered * 20 + p.keepers_found * 15 + p.day
-            else p.score
-          end desc,
-          p.score desc,
-          p.level desc,
-          p.day desc,
-          p.updated_at desc
-      ) as user_rn
+      end as metric_val
     from public.players p
-    left join public.accounts a on a.owner_id = p.user_id
+  ),
+  best as (
+    select
+      s.*,
+      row_number() over (
+        partition by s.user_id
+        order by s.metric_val desc, s.score desc, s.level desc, s.day desc, s.updated_at desc
+      ) as user_rn
+    from scored s
   )
   select
-    user_id, slot, username, character_name, character_class, display_title, difficulty,
-    seed, day, level, guild_rank, goals_done, keepers_found, keepers_restored, finished,
-    seals_taken, titan_bound, prologue_done, dungeons_cleared, fortresses_liberated,
-    quests_done, monsters_slain, bosses_slain, mercenaries_beaten, colosseum_wins,
-    colosseum_rank, titles_unlocked, regions_discovered, items_built, items_crafted,
-    score, badges, updated_at
-  from ranked
-  where user_rn = 1
-  order by metric_val desc, score desc, level desc, day desc, updated_at desc
-  limit greatest(1, least(coalesce(p_limit, 50), 100));
+    pe.person,
+    coalesce(b.slot, 1)::smallint,
+    a.username,
+    b.character_name,
+    b.character_class,
+    b.display_title,
+    b.difficulty,
+    b.seed,
+    coalesce(b.day, 1),
+    coalesce(b.level, 1),
+    coalesce(b.guild_rank, 'F'),
+    coalesce(b.goals_done, 0),
+    coalesce(b.keepers_found, 0),
+    coalesce(b.keepers_restored, 0),
+    coalesce(b.finished, false),
+    coalesce(b.seals_taken, 0),
+    coalesce(b.titan_bound, false),
+    coalesce(b.prologue_done, false),
+    coalesce(b.dungeons_cleared, 0),
+    coalesce(b.fortresses_liberated, 0),
+    coalesce(b.quests_done, 0),
+    coalesce(b.monsters_slain, 0),
+    coalesce(b.bosses_slain, 0),
+    coalesce(b.mercenaries_beaten, 0),
+    coalesce(b.colosseum_wins, 0),
+    coalesce(b.colosseum_rank, 0),
+    coalesce(b.titles_unlocked, 0),
+    coalesce(b.regions_discovered, 0),
+    coalesce(b.items_built, 0),
+    coalesce(b.items_crafted, 0),
+    coalesce(b.score, 0),
+    coalesce(b.badges, '[]'::jsonb),
+    coalesce(b.updated_at, a.created_at),
+    (a.owner_id is null and coalesce(u.is_anonymous, false)),
+    (b.user_id is not null)
+  from people pe
+  left join best b on b.user_id = pe.person and b.user_rn = 1
+  left join public.accounts a on a.owner_id = pe.person
+  left join auth.users u on u.id = pe.person
+  order by
+    (b.user_id is not null) desc,
+    b.metric_val desc nulls last,
+    b.score desc nulls last,
+    b.level desc nulls last,
+    b.day desc nulls last,
+    coalesce(b.updated_at, a.created_at) desc nulls last
+  limit greatest(1, least(coalesce(p_limit, 500), 1000));
 $$;
 
 grant execute on function public.get_world_leaderboard(integer, text) to anon, authenticated;
+
+-- Tell the API about the new function now, so the game finds it without a wait.
+notify pgrst, 'reload schema';

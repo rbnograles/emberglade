@@ -259,4 +259,38 @@ describe('world leaderboard of accomplishments', () => {
     expect(sql).toContain('alter table public.players add column if not exists score');
     expect(sql).toContain('grant execute on function public.get_world_leaderboard');
   });
+
+  it('lists every player: an account with no world yet, and a guest, are rows too', () => {
+    const noWorld = normalizeCloudRow({ user_id: 'u-9', slot: 1, username: 'NewHero', has_world: false, is_guest: false }, 'u-1');
+    expect(noWorld.hasWorld).toBe(false);
+    expect(noWorld.isGuest).toBe(false);
+    expect(noWorld.characterName).toBe('NewHero');
+    expect(noWorld.level).toBe(1);
+
+    const guest = normalizeCloudRow({ user_id: 'u-8', slot: 2, character_name: 'Drifter', level: 12, is_guest: true, has_world: true }, 'u-1');
+    expect(guest.isGuest).toBe(true);
+    expect(guest.hasWorld).toBe(true);
+
+    // a row from the plain players table carries neither flag: it is a world, and not marked a guest
+    const legacy = normalizeCloudRow({ user_id: 'u-7', slot: 1, level: 5, day: 3 }, 'u-1');
+    expect(legacy.hasWorld).toBe(true);
+    expect(legacy.isGuest).toBe(false);
+
+    const ranked = rankLeaderboardEntries(mergeGlobalWithLocal({ cloudRows: [noWorld, guest, legacy], hasCloud: true }), 'overall');
+    expect(ranked.total).toBe(3);
+
+    const sql = readFileSync('supabase/leaderboard.sql', 'utf8');
+    expect(sql).toContain('drop function if exists public.get_world_leaderboard(integer, text);');
+    expect(sql).toContain('select a.owner_id as person from public.accounts a');
+    expect(sql).toContain('is_guest boolean');
+    expect(sql).toContain('has_world boolean');
+    // the function must never hand out an email or a password hash
+    expect(sql).not.toMatch(/u\.email|pass_hash/);
+
+    const cloudSrc = readFileSync('src/core/cloud.js', 'utf8');
+    expect(cloudSrc).toContain("limit = 1000");
+    expect(cloudSrc).not.toContain('Math.min(limit * 2, 150)');
+    const css = readFileSync('src/ui/rankings/leaderboard.css', 'utf8');
+    expect(css).toContain('@media (max-height: 560px) and (min-width: 560px)');
+  });
 });
