@@ -184,6 +184,20 @@ export class BigMap {
     this.regionCard = this.buildRegionCard();
     this.markerCard = this.buildMarkerCard();
     frame.append(this.card, this.legend, this.regionCard, this.markerCard);
+    this.campButton = document.createElement('button');
+    this.campButton.type = 'button';
+    this.campButton.textContent = 'Campfires';
+    this.campButton.setAttribute('aria-controls', 'map-campfires');
+    this.campButton.setAttribute('aria-expanded', 'false');
+    this.campButton.addEventListener('click', () => this.toggleCampfires());
+    this.root.querySelector('#map-close')?.before(this.campButton);
+    this.campCard = document.createElement('section');
+    this.campCard.id = 'map-campfires';
+    this.campCard.className = 'guide-card';
+    this.campCard.hidden = true;
+    this.campCard.setAttribute('aria-label', 'Campfire fast travel');
+    this.campCard.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    frame.append(this.campCard);
     this.bind();
   }
 
@@ -295,6 +309,7 @@ export class BigMap {
   }
 
   hide() {
+    this.toggleCampfires(false);
     this.pointers.clear();
     this.gesture = null;
     this.fling = null;
@@ -306,6 +321,31 @@ export class BigMap {
     this.canvas.style.cursor = '';
     this.canvas.classList.remove('dragging');
     this.root.classList.add('hidden');
+  }
+
+  toggleCampfires(open = this.campCard.hidden) {
+    this.campCard.hidden = !open;
+    this.campButton.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    const title = document.createElement('b');
+    title.textContent = 'Fast travel';
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    const camps = this.game.world.playerCampfires();
+    status.textContent = camps.length ? 'Select a campfire to travel.' : 'Place a campfire to unlock fast travel.';
+    this.campCard.replaceChildren(title, status);
+    for (const camp of camps) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const height = this.game.baseAt(camp.x, camp.z, camp.l).toFixed(2);
+      button.textContent = `Campfire · X ${camp.x} · Z ${camp.z} · Height ${height}`;
+      button.addEventListener('click', () => {
+        const problem = this.game.fastTravelToCamp(camp);
+        if (problem) status.textContent = problem;
+        else this.hide();
+      });
+      this.campCard.append(button);
+    }
   }
 
   /**

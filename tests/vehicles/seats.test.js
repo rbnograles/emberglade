@@ -44,6 +44,28 @@ const dig = (g, block) => {
   return false;
 };
 
+it('travels to player campfires from saved world edits and checks the landing height', () => {
+  const g = madeWorld();
+  const placed = { t: 'campfire', placed: true };
+  g.gen.object = (x, z) => x === 8 && z === 8 ? placed : null;
+  g.world = new WorldState(g.gen, { '6,5': placed }, {}, {}, { '9,9,3': { obj: placed, floor: 'wood_floor' } });
+  g.world.setFloor(9, 10, 'wood_floor', 3);
+  g.world.setFloor(10, 9, 'wood_floor', 3);
+  g.world.setAt(9, 10, 3, { t: 'stone_wall', placed: true });
+  const [first, upper] = g.world.playerCampfires();
+  expect([first, upper]).toEqual([{ x: 6, z: 5, l: 0 }, { x: 9, z: 9, l: 3 }]);
+  expect(g.fastTravelToCamp({ x: 8, z: 8, l: 0 })).toBeTruthy();
+  expect(g.fastTravelToCamp(first)).toBeNull();
+  expect(g.player).toMatchObject({ x: 6.5, y: 0, z: 6.5, vy: 0 });
+  expect(g.fastTravelToCamp(upper)).toBeNull();
+  expect(g.player).toMatchObject({ x: 10.5, y: 3, z: 9.5, vy: 0 });
+  g.world.removeAt(first.x, first.z, first.l);
+  expect(g.fastTravelToCamp(first)).toBeTruthy();
+  g.world.setFloor(10, 9, null, 3);
+  expect(g.fastTravelToCamp(upper)).toBeTruthy();
+  expect(g.player).toMatchObject({ x: 10.5, y: 3, z: 9.5 });
+});
+
 describe('levels and seats', () => {
   it('name a floor of rock by its height, and read it back', () => {
     expect(seatLevel(12.5)).toBe('@12.5');
