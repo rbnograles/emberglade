@@ -1,5 +1,5 @@
 import { roofItem, roofTurn } from '../../world/settlements/castle-roofs.js';
-import { WATER_GLANCE } from '../effects/surface-fx.js';
+import { WATER_GLANCE, WATER_WAVES } from '../effects/surface-fx.js';
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
@@ -69,6 +69,18 @@ export const FLY_RADIUS = 32; // chunks kept built round an aircraft in the air,
 // chunks away), shrunk the more nearly it lies straight ahead. One chunk ahead comes before the one
 // beside, two ahead level with one beside, and those behind last; nearer still comes first in each.
 export const ahead = (d2, dx, dz, hx, hz) => (d2 ? d2 * (1 - 0.75 * (dx * hx + dz * hz) / Math.sqrt(d2)) : 0);
+
+// Camera direction is a unit vector in the XZ plane. The rectangle reaches four times farther forward.
+export function viewRadius(dx, dz, view) {
+  const ring = Math.max(Math.abs(dx), Math.abs(dz));
+  if (!view || ring <= 1) return ring;
+  const forward = dx * view.x + dz * view.z;
+  const side = dx * view.z - dz * view.x;
+  return Math.max(forward / 1.6, -forward / 0.4, Math.abs(side) / 0.85);
+}
+
+export const viewBounds = (radius, view) => view ? Math.ceil(radius * Math.hypot(1.6, 0.85)) : radius;
+
 
 export function toGeometry({ pos, norm, col, idx, sway, rock, lip }) {
   const g = new THREE.BufferGeometry();
@@ -234,14 +246,10 @@ export class Chunks {
     this.waterMat.onBeforeCompile = (shader) => {
       placed(shader, `
         transformed.y += (sin(vPlace.x * 0.8 + uTime * 1.3) + sin(vPlace.z * 1.05 + uTime * 1.0)) * 0.03;`);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 at = floor(mod(vPlace.xz, 64.0) * 8.0) / 8.0;
-        float ripple = sin(at.x * 3.1 + uTime * 1.6 + sin(at.y * 2.3 + uTime * 0.8) * 1.3) * sin(at.y * 2.7 - uTime * 1.2 + sin(at.x * 1.9) * 1.1);
-        float glint = smoothstep(0.8, 1.0, ripple);
-        diffuseColor.rgb *= 1.0 + 0.07 * sin(at.x * 0.6 + at.y * 0.5 + uTime * 0.6); // slow light and dark bands
-        diffuseColor.rgb += glint * 0.2;
-        diffuseColor.rgb *= mix(1.0, 0.9, smoothstep(0.75, 1.0, -ripple)); // the troughs between
-        diffuseColor.a = min(1.0, diffuseColor.a + glint * 0.22);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          ${WATER_WAVES}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
         // the sheet of a waterfall: upright, white, streaked, running down
         vec3 faceNormal = normalize(cross(dFdx(vPlace), dFdy(vPlace))); // in the world, whatever the camera does
         float sheet = 1.0 - smoothstep(0.3, 0.6, abs(faceNormal.y));
@@ -249,7 +257,9 @@ export class Chunks {
         float streak = step(0.6, fract(run * 6.0 + sin(run * 17.0) * 0.5)) * (0.5 + 0.5 * sin(vPlace.y * 9.0 + uTime * 7.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), sheet * (0.3 + 0.35 * streak));
         diffuseColor.a = mix(diffuseColor.a, 0.92, sheet);
-        float glanceMask = 1.0 - sheet;${WATER_GLANCE}`);
+        float glanceMask = 1.0 - sheet;
+        diffuseColor.rgb *= mix(1.0, waterWaves(vPlace.xz, uTime, length(fwidth(vPlace.xz))), glanceMask);
+        ${WATER_GLANCE}`);
     };
     this.groundDirty = new Set();
     this.world.onChange((x, z, ground = false) => {
@@ -266,7 +276,7 @@ export class Chunks {
   // own are kept built (more from the air, where the view reaches much further). heading: which way,
   // and how fast, the player is travelling ({ x, z } a second), or null when not moving fast.
   // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
-  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity, heading = null) {
+  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity, heading = null, view = null) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // Under a roof or an upstairs floor (1 or 2 unit layers overhead), hide overhead layers so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
@@ -280,8 +290,10 @@ export class Chunks {
       if (l > 0) this.storeyGroups[l].visible = !(l >= hideFrom);
     }
     const missing = [];
-    for (let dz = -radius; dz <= radius; dz++) {
-      for (let dx = -radius; dx <= radius; dx++) {
+    const bound = viewBounds(radius, view);
+    for (let dz = -bound; dz <= bound; dz++) {
+      for (let dx = -bound; dx <= bound; dx++) {
+        if (viewRadius(dx, dz, view) > radius) continue;
         if (!this.map.has(ccx + dx + ',' + (ccz + dz))) missing.push([dx * dx + dz * dz, ccx + dx, ccz + dz]);
       }
     }
@@ -304,16 +316,17 @@ export class Chunks {
     this.reachAhead = this.reach;
     if (heading && (heading.x || heading.z)) {
       const len = Math.hypot(heading.x, heading.z), hx = heading.x / len, hz = heading.z / len;
-      let near = radius + 1.2;
+      const forwardReach = view ? 1.6 * radius : radius;
+      let near = forwardReach + 1.2;
       for (let i = built; i < missing.length; i++) {
         const [d2, mx, mz] = missing[i], dx = mx - ccx, dz = mz - ccz, d = Math.sqrt(d2);
         if (d > 0 && (dx * hx + dz * hz) / d >= 0.866 && d < near) near = d;
       }
-      this.reachAhead = Math.min(radius, Math.max(0, near - 1.2)) * CHUNK;
+      this.reachAhead = Math.min(forwardReach, Math.max(0, near - 1.2)) * CHUNK;
     }
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
+      if (viewRadius(c.cx - ccx, c.cz - ccz, view) > radius + 1) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();
@@ -358,15 +371,17 @@ export class Chunks {
   // The chunks not yet built round (px, pz), out to `radius` chunks (the flying radius and one by
   // default), in the order they will be wanted (ahead first when travelling): at most `limit`, as [cx, cz]. For the
   // workers that work out their natural land ahead of time (see natural-pool.js).
-  wanted(px, pz, heading, limit, radius = FLY_RADIUS + 1) {
-    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK), r = radius;
+  wanted(px, pz, heading, limit, radius = FLY_RADIUS + 1, view = null, asked = null) {
+    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK), r = viewBounds(radius, view);
     const len = heading ? Math.hypot(heading.x, heading.z) : 0;
     const hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
     const todo = [];
     for (let dz = -r; dz <= r; dz++) {
       for (let dx = -r; dx <= r; dx++) {
         const d2 = dx * dx + dz * dz;
-        if (d2 > r * r || this.map.has(ccx + dx + ',' + (ccz + dz))) continue;
+        if (view ? viewRadius(dx, dz, view) > radius : d2 > r * r) continue;
+        const key = (ccx + dx) + ',' + (ccz + dz);
+        if (this.map.has(key) || asked?.has(key)) continue;
         todo.push([ahead(d2, dx, dz, hx, hz), ccx + dx, ccz + dz]);
       }
     }
@@ -377,22 +392,10 @@ export class Chunks {
   // Work out the ground of the next chunks still to build, ahead first, until `ms` has passed, so that
   // building them later finds every tile already sampled (about half of a chunk's cost). Nothing is
   // drawn here: it only fills the generator's tile cache, in time a frame has left over.
-  warm(px, pz, heading, ms) {
+  warm(px, pz, heading, ms, view = null) {
     if (!(ms > 0)) return;
     const start = performance.now();
-    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK), r = FLY_RADIUS + 1;
-    const len = heading ? Math.hypot(heading.x, heading.z) : 0;
-    const hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
-    const todo = [];
-    for (let dz = -r; dz <= r; dz++) {
-      for (let dx = -r; dx <= r; dx++) {
-        const d2 = dx * dx + dz * dz;
-        if (d2 > r * r || this.map.has(ccx + dx + ',' + (ccz + dz))) continue;
-        todo.push([ahead(d2, dx, dz, hx, hz), ccx + dx, ccz + dz]);
-      }
-    }
-    todo.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of todo) {
+    for (const [cx, cz] of this.wanted(px, pz, heading, Infinity, FLY_RADIUS + 1, view)) {
       for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) {
         for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) this.gen.tile(x, z);
         if (performance.now() - start >= ms) return;

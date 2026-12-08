@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
-import { toGeometry, turnOf, doorTurn, ahead } from './chunks.js';
+import { toGeometry, turnOf, doorTurn, ahead, viewBounds, viewRadius } from './chunks.js';
 import { mergeModels } from '../engine/voxel.js';
 import { roofItem, roofTurn } from '../../world/settlements/castle-roofs.js';
 import { STOREY } from '../../world/generation/worldstate.js';
@@ -84,7 +84,7 @@ export class DistantChunks {
     this.models = models;
     this.landMat = chunks.terrainMat;
     this.objectMat = chunks.objectMat;
-    this.waterMat = glancingWater(new THREE.MeshLambertMaterial({ vertexColors: true })); // still and solid from afar, with the sky glancing off it
+    this.waterMat = glancingWater(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: chunks.waterMat.opacity }), chunks.time);
     // a page each: land ~1,100 vertices a chunk, water up to ~1,000, objects ~25,000 (up to ~330,000
     // in a city: a chunk bigger than a page is a mesh of its own)
     this.pages = {
@@ -108,11 +108,11 @@ export class DistantChunks {
   // radius / fullRadius: chunks out from the player's own. isFull(cx, cz): is a full chunk built there?
   // ms: time this frame may spend building. heading: { x, z } while travelling fast, or null.
   // within(cx, cz): when given, only the chunks it accepts are built and kept (the Sunken Colosseum's pit).
-  update(px, pz, { radius, fullRadius, ms, heading, isFull, within = null }) {
+  update(px, pz, { radius, fullRadius, ms, heading, isFull, within = null, view = null }) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // let go of those with a full chunk in their place, and those left behind
     for (const [key, c] of this.map) {
-      const ring = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz));
+      const ring = viewRadius(c.cx - ccx, c.cz - ccz, view);
       if (isFull(c.cx, c.cz) || ring > radius + 1 || radius <= fullRadius || (within && !within(c.cx, c.cz))) this.drop(key, c);
     }
     if (radius <= fullRadius) {
@@ -122,9 +122,11 @@ export class DistantChunks {
     }
     const missing = [];
     const len = heading ? Math.hypot(heading.x, heading.z) : 0, hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
-    for (let dz = -radius; dz <= radius; dz++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) <= fullRadius) continue;
+    const bound = viewBounds(radius, view);
+    for (let dz = -bound; dz <= bound; dz++) {
+      for (let dx = -bound; dx <= bound; dx++) {
+        const ring = viewRadius(dx, dz, view);
+        if (ring <= fullRadius || ring > radius) continue;
         const cx = ccx + dx, cz = ccz + dz, key = cx + ',' + cz;
         if (this.map.has(key) || isFull(cx, cz) || this.failed.has(key) || (within && !within(cx, cz))) continue;
         const d2 = dx * dx + dz * dz;

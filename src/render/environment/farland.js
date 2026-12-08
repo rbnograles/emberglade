@@ -3,7 +3,7 @@
 // in the colour of each place as the maps show it, with the squares where real chunks stand cut out.
 // It has no trees, objects, arches, edits or rivers: those matter only close up.
 import * as THREE from 'three';
-import { BIOMES, SHORE, WATER_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, WATER_BAND_COLORS } from '../../world/terrain/biomes.js';
+import { BIOMES, SHORE, WATER_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, BED_BAND_COLORS, WATER_BAND_COLORS } from '../../world/terrain/biomes.js';
 import { rgb } from '../engine/voxel.js';
 import { CHUNK } from './terrain.js';
 import { farMaterial } from '../effects/surface-fx.js';
@@ -13,17 +13,18 @@ export const FAR_RADIUS = 384; // tiles out from the player: past what the fog s
 // The outer far land: the same, much coarser, out to where the longest sight (1200 tiles from an
 // aircraft, see SIGHT in main.js) has faded fully into the haze. It is cut away wherever the inner
 // far land lies, and sits a little lower still so the two never fight where they overlap.
-export const OUTER_STEP = 32;
-export const OUTER_RADIUS = 1792;
+export const OUTER_STEP = 48;
+export const OUTER_RADIUS = 2592;
 const SNAP = 32; // the mesh is built round a point on this grid, and again when the player has moved off it
 const ROWS = 6; // rows of samples taken each frame; 17 frames keeps the 97 x 97 rebuild below one snap
 // ...and no more than this many milliseconds of them: where the world has not been worked out yet
 // (just after a jump or a fast travel) a sample costs far more, and six rows once took ~30 ms a frame
 const MS = 3;
-const OUTER = { step: OUTER_STEP, radius: OUTER_RADIUS, snap: 128, rows: 2, drop: 2, ms: 1.5 }; // 113 x 113 over ~57 frames
+const OUTER = { step: OUTER_STEP, radius: OUTER_RADIUS, snap: 128, rows: 2, drop: 2, ms: 1.5 }; // 109 x 109 over ~57 frames
 const DROP = 0.25; // it lies a little under the real ground where the two meet
 
 const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, rgb(b.ground[0])]));
+const BED_BANDS = BED_BAND_COLORS.map(rgb);
 const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
 const POND = rgb(WATER_COLORS[0]), SAND = rgb(SHORE.ground[0]), LAVA = rgb(LAVA_COLORS[0]), ICE = rgb(ICE_COLORS[0]);
 const ROCK_TOP = { stacks: rgb(0xb8b4a8), table: rgb(0xa9a08c), canyon: rgb(0xc08a5e) };
@@ -52,7 +53,7 @@ export function farSample(gen, x, z) {
   const open = !t.water && !t.lava && !t.settled && !t.shore;
   const [tree, treeCol] = open ? CROWN[t.biome] ?? NO_CROWN : NO_CROWN;
   const deep = t.water ? Math.max(0, Math.min(1, (t.h - t.bed) / 24)) : 0;
-  const bedC = t.water ? SEABED_SHALLOW.map((v, i) => v + (SEABED_DEEP[i] - v) * deep) : c;
+  const bedC = t.salt && t.water ? BED_BANDS[bandOf(t.h - t.bed)] : t.water ? SEABED_SHALLOW.map((v, i) => v + (SEABED_DEEP[i] - v) * deep) : c;
   return { y: t.h - DROP, c, tree, treeCol, wet: t.water ? 1 : 0, cold: COLD.has(t.biome) ? 1 : 0, bedY: (t.water ? t.bed : t.h) - DROP, bedC };
 }
 
@@ -88,8 +89,8 @@ export function farNormals(pos, n, step = FAR_STEP) {
 
 export class FarLand {
   // built(cx, cz): is the chunk at that place built (and so drawn by the chunks themselves)?
-  // opts: { step, radius, snap, rows, drop, ms } for a coarser ring (see OUTER and FarLand.outer).
-  constructor(scene, gen, built, { step = FAR_STEP, radius = FAR_RADIUS, snap = SNAP, rows = ROWS, drop = 0, ms = MS } = {}) {
+  // The inner and outer meshes use the same clock as the water in the chunks.
+  constructor(scene, gen, built, { step = FAR_STEP, radius = FAR_RADIUS, snap = SNAP, rows = ROWS, drop = 0, ms = MS, waterTime = { value: 0 }, waterOpacity = { value: 0.68 } } = {}) {
     this.gen = gen;
     this.built = built;
     this.step = step;
@@ -99,7 +100,12 @@ export class FarLand {
     this.ms = ms;
     this.drop = drop;
     this.n = Math.round((radius * 2) / step) + 1;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), farMaterial());
+    this.waterTime = waterTime;
+    this.waterOpacity = waterOpacity;
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), farMaterial(waterTime, waterOpacity));
+    this.bedMesh = new THREE.Mesh(this.mesh.geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.bedMesh.frustumCulled = false;
+    this.mesh.add(this.bedMesh);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     scene.add(this.mesh);
@@ -171,6 +177,7 @@ export class FarLand {
         if (!this.surfaceGeo) this.mesh.geometry.dispose();
         this.surfaceGeo = geometry(w.pos, w.col, w.info);
         this.bedGeo = geometry(w.bedPos, w.bedCol, w.bedInfo);
+        this.bedMesh.geometry = this.bedGeo;
         this.mesh.geometry = this.seabed ? this.bedGeo : this.surfaceGeo;
         this.cx = w.sx;
         this.cz = w.sz;
@@ -201,6 +208,7 @@ export class FarLand {
     on = !!on;
     if (on === !!this.seabed) return;
     this.seabed = on;
+    this.bedMesh.visible = !on;
     if (this.surfaceGeo) this.mesh.geometry = on ? this.bedGeo : this.surfaceGeo;
   }
 
@@ -211,6 +219,6 @@ export class FarLand {
     const half = OUTER_STEP / 2 + CHUNK, edge = () => inner.radius - inner.step;
     return new FarLand(scene, gen, (cx, cz) => inner.cx !== null
       && Math.abs(cx * CHUNK + CHUNK / 2 - inner.cx) + half <= edge()
-      && Math.abs(cz * CHUNK + CHUNK / 2 - inner.cz) + half <= edge(), OUTER);
+      && Math.abs(cz * CHUNK + CHUNK / 2 - inner.cz) + half <= edge(), { ...OUTER, waterTime: inner.waterTime, waterOpacity: inner.waterOpacity });
   }
 }

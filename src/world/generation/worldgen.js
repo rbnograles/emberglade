@@ -55,6 +55,7 @@ const SNOW_LINE = 18; // mountains this high are snow-capped (much lower inside 
 const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles, inside the volcanic region
 // one number per tile; good for about 33 million tiles in every direction (the key tile() caches under)
 export const tileKey = (x, z) => (x + 33554432) * 67108864 + (z + 33554432);
+export const GEN_VERSION = 14; // shared generated interiors and stairways
 const PREFILL_CAP = 65536; // natural tiles waiting to be used: a few hundred chunks' worth
 // The rock over open space as the world made it, before the player mined or laid anything.
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
