@@ -701,6 +701,7 @@ export class WorldStory {
   guideSpot() {
     const q = this.trackedQuest();
     if (!q) return { name: 'World Story Complete', note: 'All 180 World & Mercenary Story Chronicles are complete!' };
+    if (this.completed.has(q.id)) return { name: q.title, note: 'Reward ready to claim.' };
     const p = this.game.player;
     const d = Math.round(Math.hypot(q.x - p.x, q.z - p.z));
     return {
@@ -1206,7 +1207,8 @@ export class WorldStory {
     const out = [];
     const tracked = this.trackedQuest();
     const guideMark = this.game.guide?.mark;
-    if (tracked && (!guideMark || Math.hypot(guideMark.x - tracked.x, guideMark.z - tracked.z) > 2)) {
+    if (tracked && !this.completed.has(tracked.id)
+        && (!guideMark || Math.hypot(guideMark.x - tracked.x, guideMark.z - tracked.z) > 2)) {
       out.push({
         key: tracked.id,
         kind: 'tracked',
@@ -1276,7 +1278,7 @@ export class WorldStory {
     }
     for (const q of this.catalog.quests) {
       if (tracked && q.id === tracked.id) continue;
-      if (this.claimed.has(q.id) || q.kind === 'fortress') continue;
+      if (this.completed.has(q.id) || q.kind === 'fortress') continue;
       if (Math.abs(q.x - cx) > rx + 40 || Math.abs(q.z - cz) > rz + 40) continue;
       out.push({
         key: q.id,

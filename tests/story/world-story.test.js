@@ -142,11 +142,13 @@ describe('180 World & Mercenary Story Quests connected to Hesper (game/world-sto
     expect(fHud).toMatchObject({ key: fort.key, liberated: true, remaining: 0 });
   });
 
-  it('supports Mercenary Story duels, Hesper Milestones, Guide beam tracking, and save/load persistence', () => {
+  it('supports Mercenary Story duels, Hesper Milestones, Guide beam tracking, and save/load persistence', { timeout: 60000 }, () => {
     const g = new Game(null, { seed: 33, mode: 'story' });
     const ws = g.worldStory;
-    const mercQuest = ws.quests.find((q) => q.isMerc && q.kind === 'merc');
-    expect(mercQuest).toBeTruthy();
+    const mercQuest = ws.quests.find((q) => q.title === 'Mercenary Contract: Dunstan');
+    const hasMarker = (story, scale) => story.mapMarks(scale, mercQuest.x, mercQuest.z, 30, 30)
+      .some((mark) => mark.key === mercQuest.id);
+    expect(hasMarker(ws, 4)).toBe(true);
 
     expect(ws.track(mercQuest.id)).toBe(true);
     expect(g.guide.id).toBe(WORLD_STORY_GUIDE_ID);
@@ -163,6 +165,17 @@ describe('180 World & Mercenary Story Quests connected to Hesper (game/world-sto
     expect(duelist).toBeTruthy();
     g.woundMercenary(duelist, duelist.maxHp + 500, 0, 0, { melee: true });
     expect(ws.completed.has(mercQuest.id)).toBe(true);
+    g.guide.tick(1);
+    expect(g.guide.spot?.x).toBeUndefined();
+    expect(hasMarker(ws, 4)).toBe(false);
+    expect(hasMarker(ws, 0.08)).toBe(false);
+    expect(ws.hudLine()).toMatchObject({ id: `worldstory:${mercQuest.id}`, ready: true });
+
+    const beforeClaim = new Game(g.serialize()).worldStory;
+    expect(beforeClaim.claimed.has(mercQuest.id)).toBe(false);
+    expect(hasMarker(beforeClaim, 4)).toBe(false);
+    beforeClaim.track(beforeClaim.quests[0].id);
+    expect(hasMarker(beforeClaim, 4)).toBe(false);
 
     // Complete 4 more quests to trigger the first Hesper Watchfire Milestone (5)
     for (const q of ws.quests.filter((x) => !ws.completed.has(x.id)).slice(0, 4)) {

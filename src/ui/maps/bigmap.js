@@ -326,6 +326,12 @@ export class BigMap {
       if (this.open) this.dirty = true;
     }
     if (!this.open) return;
+    const guideSpot = this.game.guide?.spot ?? null;
+    if (this.survey?.followed && this.survey !== guideSpot) {
+      this.survey = guideSpot;
+      this.showCard(guideSpot?.note ? guideSpot : null);
+      this.dirty = true;
+    }
     const now = performance.now(), dt = Math.min(0.05, Math.max(0, now - this.last) / 1000);
     this.last = now;
     const f = this.flight;
