@@ -151,7 +151,7 @@ export const TITLES = Object.fromEntries(
  * Maximum number of titles a player can have equipped simultaneously.
  *
  * ## How
- * - Caps the size of the `equipped` set at 100.
+ * - Caps the size of the `equipped` set at 35.
  * - Enforced during individual equip operations, save deserialization, and bulk equip operations.
  *
  * ## Why
@@ -159,12 +159,12 @@ export const TITLES = Object.fromEntries(
  * - Matches the player's capacity constraint requirement for balanced late-game stats.
  *
  * ## Benefits
- * - Keeps gameplay balance intact while giving players plenty of room (100 slots) to stack bonuses.
+ * - Keeps gameplay balance intact: 35 slots make the player choose which titles to stack.
  * - Provides a clear, satisfying collection and loadout target.
  *
  * @constant {number}
  */
-export const MAX_EQUIPPED_TITLES = 100;
+export const MAX_EQUIPPED_TITLES = 35;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -226,6 +226,19 @@ export function authorityLabel(titleOrId) {
   return null;
 }
 
+/**
+ * Cuts a list of equipped title ids down to MAX_EQUIPPED_TITLES. A save or a cloud row from before
+ * the limit came down can hold more: the strongest stay, in the order the player gave them.
+ *
+ * @param {string[]} ids - Equipped title ids, in the player's order.
+ * @returns {string[]} At most MAX_EQUIPPED_TITLES ids.
+ */
+export function capEquipped(ids) {
+  if (ids.length <= MAX_EQUIPPED_TITLES) return ids;
+  const strongest = new Set([...ids].sort((a, b) => compareTitleStrength(TITLES[a], TITLES[b])).slice(0, MAX_EQUIPPED_TITLES));
+  return ids.filter((id) => strongest.has(id));
+}
+
 // ─── Titles manager ─────────────────────────────────────────────────────────────
 
 /**
@@ -253,8 +266,7 @@ export class Titles {
       (saved?.unlocked ?? []).filter((id) => TITLES[id])
     );
     /** @type {Set<string>} Title ids the player has chosen to equip. Capped at MAX_EQUIPPED_TITLES. */
-    const savedEquipped = (saved?.equipped ?? []).filter((id) => this.unlocked.has(id));
-    this.equipped = new Set(savedEquipped.slice(0, MAX_EQUIPPED_TITLES));
+    this.equipped = new Set(capEquipped((saved?.equipped ?? []).filter((id) => this.unlocked.has(id))));
     /** @type {string|null} Specific equipped title chosen by the player to display above head & HUD. If null, defaults to strongest. */
     this.selectedTitleId = saved?.selected && this.equipped.has(saved.selected) ? saved.selected : null;
   }
@@ -305,7 +317,7 @@ export class Titles {
 
   /**
    * Equip an unlocked title. A title must be unlocked first.
-   * Respects the MAX_EQUIPPED_TITLES limit (100).
+   * Respects the MAX_EQUIPPED_TITLES limit (35).
    *
    * ## How
    * - Verifies that the title is in `unlocked`.
@@ -316,7 +328,7 @@ export class Titles {
    * - Protects against exceeding the maximum title loadout capacity.
    *
    * ## Benefits
-   * - Prevents bugs or accidental overflows beyond the 100-title limit.
+   * - Prevents bugs or accidental overflows beyond the 35-title limit.
    *
    * @param {string} id - Title id to equip.
    * @returns {boolean} True if successfully equipped, false if locked or limit reached.
@@ -356,7 +368,7 @@ export class Titles {
   }
 
   /**
-   * Bulk-equips the strongest unlocked titles up to the specified limit (default: 100) and orders
+   * Bulk-equips the strongest unlocked titles up to the specified limit (default: 35) and orders
    * the equipped list strictly from strongest down to lowest.
    *
    * ## How
@@ -364,7 +376,7 @@ export class Titles {
    *   desc, name asc).
    * - Slices the top `targetCap = Math.min(limit, MAX_EQUIPPED_TITLES)` entries.
    * - Replaces `this.equipped` with a fresh `Set` in that exact strongest-to-lowest order so
-   *   weaker previously-equipped titles never stay pinned at the top or push the set past 100.
+   *   weaker previously-equipped titles never stay pinned at the top or push the set past 35.
    * - Resets `selectedTitleId` if a previously displayed custom title fell outside the top cap.
    * - Emits `'title'` whenever either the equipped membership OR the display order changed.
    *

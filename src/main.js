@@ -728,6 +728,12 @@ const windmills = new Windmills(scene, models);
 const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
 const panels = new Panels(game);
+// the phone's character card has a button to the full sheet
+panels.onSheet = (tab) => {
+  panels.hide();
+  sheet.show(tab);
+  sfx('ui');
+};
 
 // ---------- game events ----------
 let hitColor = 0xffffff;

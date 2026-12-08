@@ -1444,29 +1444,46 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #panel.phone { width: min(98vw, 1040px); max-width: none; height: min(calc(100dvh - 12px), 640px); max-height: none; flex-direction: row; gap: 6px; align-items: stretch; }
 /* the window covers the whole screen, so the cards are solid: the HUD must not show through them */
 #panel.phone .card { min-width: 0; max-height: none; padding: 8px 10px; overflow: hidden; background: linear-gradient(180deg, rgba(48, 38, 33, 0.985), rgba(33, 26, 22, 0.985)); }
-#panel.phone .card.character { flex: 0 0 35%; width: auto; }
+#panel.phone .card.hero { flex: 0 0 35%; width: auto; }
 #panel.phone .card.pack { flex: 1 1 0; width: auto; }
 #panel.phone .card header { flex: none; gap: 6px; min-height: 36px; margin-bottom: 6px; }
 #panel.phone h2 { font-size: 14px; letter-spacing: 1.5px; }
 
-/* ---- the character card ---- */
-#panel.phone .character header .count { margin-left: auto; min-width: 0; font-size: 12px; font-weight: 700; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#panel.phone .doll { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-/* four worn slots on each side: as large as the height of the screen lets them be */
-#panel.phone .doll-col { --ds: clamp(30px, calc((min(100dvh, 652px) - 172px) / 4), 54px); display: grid; grid-template-columns: var(--ds); gap: 4px; margin: 0; }
-#panel.phone .doll-col .slot { width: var(--ds); height: var(--ds); aspect-ratio: auto; margin: 0; border-radius: 8px; }
-#panel.phone .doll-col .slot img { width: 78%; height: 78%; }
-#panel.phone .doll-col .slot:empty::before { width: 50%; height: 50%; }
-#panel.phone .doll-col .slot:empty::after { bottom: 0; font-size: 8px; }
-#panel.phone .doll-col .outfit-slot::before { display: none; }
-#panel.phone .doll-stage { align-self: stretch; min-height: 0; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at 50% 88%, rgba(242, 201, 76, 0.16), rgba(0, 0, 0, 0.3) 72%); border: 2px solid rgba(255, 246, 227, 0.08); border-radius: 12px; }
-#panel.phone .doll-figure { display: block; width: 100%; height: 100%; object-fit: contain; }
-#panel.phone .doll-stats { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
-#panel.phone .doll-stats div { display: flex; flex-direction: column; align-items: center; padding: 3px 4px 4px; line-height: 1.1; background: rgba(0, 0, 0, 0.26); border: 1px solid rgba(255, 246, 227, 0.08); border-radius: 8px; }
-#panel.phone .doll-stats b { font-size: 14px; color: var(--accent); font-variant-numeric: tabular-nums; }
-#panel.phone .doll-stats small { font-size: 9px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.65; }
-#panel.phone .character .set-line { flex: none; flex-wrap: nowrap; gap: 4px; margin: 5px 0 0; overflow-x: auto; scrollbar-width: none; }
-#panel.phone .character .set-chip { flex: none; font-size: 11px; }
+/* ---- the character card: who, level, vitals, gear, fight numbers ---- */
+#panel.phone .card.hero { gap: 5px; }
+#panel.phone .char-head { min-height: 0; margin: 0; gap: 8px; }
+#panel.phone .char-id { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+#panel.phone .char-name { font-size: 16px; font-weight: 800; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel.phone .char-sub { font-size: 11px; font-weight: 700; letter-spacing: 0.3px; color: var(--accent); opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel.phone .char-more { flex: none; margin: 0; min-height: 30px; padding: 3px 10px; font-size: 12px; font-weight: 800; }
+#panel.phone .char-more.have { color: #241b16; background: var(--accent); border-color: var(--accent); }
+/* a bar with its number inside it: experience, health, mana */
+#panel.phone .char-bar { position: relative; flex: 1 1 0; min-width: 0; height: 17px; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px; overflow: hidden; font-size: 10px; line-height: 1; background: rgba(0, 0, 0, 0.42); border: 1px solid rgba(255, 246, 227, 0.14); border-radius: 6px; }
+#panel.phone .char-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 5px 0 0 5px; transition: width 0.25s; }
+#panel.phone .char-bar span, #panel.phone .char-bar b { position: relative; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+#panel.phone .char-bar span { letter-spacing: 0.6px; opacity: 0.9; }
+#panel.phone .char-bar b { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+#panel.phone .char-bar.xp i { background: linear-gradient(90deg, #b9861f, #f2c94c); }
+#panel.phone .char-bar.hp i { background: linear-gradient(90deg, #a8303b, #e8505b); }
+#panel.phone .char-bar.mp i { background: linear-gradient(90deg, #2f5fb5, #5f9cf0); }
+#panel.phone .char-level, #panel.phone .char-vitals { flex: none; display: flex; align-items: center; gap: 5px; }
+#panel.phone .char-lv { flex: none; padding: 2px 7px; font-size: 12px; font-weight: 900; line-height: 13px; color: #241b16; background: var(--accent); border-radius: 6px; font-variant-numeric: tabular-nums; }
+/* the rest scrolls if a very short screen cannot hold it */
+#panel.phone .char-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#panel.phone .char-body::-webkit-scrollbar { display: none; }
+/* the eight worn slots, four to a row: as large as the width and the height of the screen let them be */
+#panel.phone .char-gear { --gs: clamp(34px, calc((min(100dvh, 652px) - 236px) / 2), 60px); flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; width: 100%; max-width: calc(var(--gs) * 4 + 12px); margin: 0 auto; }
+#panel.phone .char-gear .slot { width: auto; height: auto; aspect-ratio: 1; margin: 0; border-radius: 8px; }
+#panel.phone .char-gear .slot img { width: 78%; height: 78%; }
+#panel.phone .char-gear .slot:empty::before { width: 50%; height: 50%; }
+#panel.phone .char-gear .slot:empty::after { bottom: 0; font-size: 8px; }
+#panel.phone .char-gear .outfit-slot::before { display: none; }
+#panel.phone .char-stats { flex: 1 1 auto; max-height: 124px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(30px, 1fr); gap: 4px; }
+#panel.phone .char-stats div { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px 3px; line-height: 1.1; background: rgba(0, 0, 0, 0.26); border: 1px solid rgba(255, 246, 227, 0.08); border-radius: 8px; }
+#panel.phone .char-stats b { max-width: 100%; font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel.phone .char-stats small { font-size: 8.5px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.65; white-space: nowrap; }
+#panel.phone .hero .set-line { flex: none; flex-wrap: nowrap; gap: 4px; margin: 0; overflow-x: auto; scrollbar-width: none; }
+#panel.phone .hero .set-chip { flex: none; font-size: 11px; }
 
 /* ---- the right card's header: two tabs, then what belongs to the open tab, then Close ---- */
 #panel.phone .seg { flex: none; display: flex; gap: 2px; padding: 3px; background: rgba(0, 0, 0, 0.3); border: 2px solid rgba(255, 246, 227, 0.1); border-radius: 12px; }
@@ -1527,9 +1544,13 @@ kbd { color: #2b2420; background: #e6d7b8; }
 
 /* a narrow phone: a thinner character card and rail, so the bag and the recipes keep their room */
 @media (max-width: 700px) {
-  #panel.phone .card.character { flex-basis: 33%; }
+  #panel.phone .card.hero { flex-basis: 33%; }
   #panel.phone .tabs { width: 80px; }
   #panel.phone .tabs .chip { padding: 4px 8px; font-size: 12px; }
   #panel.phone .seg .chip { padding: 4px 9px; font-size: 12px; }
   #panel.phone .pack-head .badge { font-size: 9.5px; padding: 2px 4px; }
+  #panel.phone .char-more { padding: 3px 8px; font-size: 11px; }
+  /* slots of about 30px: a smaller count in the corner, so the icon stays in view */
+  #panel.phone .grid .slot img { width: 84%; height: 84%; }
+  #panel.phone .grid .slot span:not(.rank):not(.water-count) { right: 2px; bottom: 0; font-size: 10px; line-height: 1.15; }
 }

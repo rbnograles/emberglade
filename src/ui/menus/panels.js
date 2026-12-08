@@ -16,8 +16,8 @@ import { setView } from '../equipment/set-view.js';
 import { setOf, PART_PIECES } from '../../game/equipment/sets.js';
 import { badgeURL } from '../equipment/set-badges.js';
 import { OBJECTS, keepsLeftovers } from '../../world/features/objects.js';
-import { PREVIEW_WIDTH, PREVIEW_HEIGHT, renderFigureToCanvas } from '../../render/characters/figure-preview.js';
-import { buildPlayerFigureDescriptor } from '../story/bounty.js';
+import { CLASSES } from '../../game/progression/classes.js';
+import { MAX_LEVEL, xpToNext } from '../../game/progression/progress.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -179,6 +179,15 @@ export function keepInView(strip, chip, clear = 24) {
 }
 
 /** True on a touch screen (a phone or a tablet), where the panel is one window with two tabs. */
+// A number short enough for a small tile: 1,240 · 12.3k · 240k · 1.2M.
+const short = (n) => {
+  const v = Number(n) || 0, a = Math.abs(v);
+  if (a >= 1e6) return `${(v / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`;
+  if (a >= 1e5) return `${Math.round(v / 1e3)}k`;
+  if (a >= 1e4) return `${(v / 1e3).toFixed(1)}k`;
+  return (a >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString('en-GB');
+};
+
 const phoneLayout = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 // Two cards side by side: the inventory on the left, crafting on the right.
@@ -223,9 +232,14 @@ export class Panels {
     else if (view) this.view = view;
     this.root.classList.remove('hidden');
     this.render();
+    // the bars on the phone's character card follow the fight while the panel is open
+    clearInterval(this.charTimer);
+    this.charTimer = setInterval(() => (this.open && this.phone ? this.refreshCharacter() : null), 400);
+    this.charTimer?.unref?.();
   }
 
   hide() {
+    clearInterval(this.charTimer);
     this.root.classList.add('hidden');
     this.chest = null;
     this.hover = null;
@@ -404,62 +418,108 @@ export class Panels {
   }
 
   /**
-   * The phone's left card: the hero as they stand in the world, the worn slots on both sides,
-   * and the armor numbers below.
+   * The phone's left card: who the hero is, how they stand, what they wear and what it comes to.
    *
-   * How: Draws the live `PlayerModel` with `renderFigureToCanvas` (one shared offscreen stage, cached
-   * while the gear stays the same) and puts four worn slots on each side of the figure.
-   * Why: On a phone a row of eight small slots above the bag is hard to read and to tap. Slots
-   * beside the figure are larger, and the figure shows a change of gear at once.
+   * How: A header (name, class and Guild rank), the level with its experience bar, health and mana,
+   * the eight worn slots in a 4 x 2 grid, six fight numbers and the armor sets. `refreshCharacter()`
+   * keeps the bars current while the panel is open.
+   * Why: A phone has no room for a figure of the hero, and the figure told the player nothing new.
+   * The numbers a player looks for (level, experience, health, attack, armor) do.
    *
-   * @returns {HTMLElement} The `.card.character` element.
+   * @returns {HTMLElement} The `.card.hero` element.
    */
   renderCharacter() {
-    const game = this.game;
-    const card = el('div', 'card character');
-    const head = el('header');
-    const who = [game.character?.name, game.progress?.level ? `Lv ${game.progress.level}` : ''].filter(Boolean).join(' · ');
-    head.append(el('h2', '', 'Character'), el('span', 'count', who));
+    const game = this.game, pr = game.progress;
+    const card = el('div', 'card hero');
+
+    const head = el('header', 'char-head');
+    const who = el('div', 'char-id');
+    const cls = CLASSES[game.character?.cls]?.name;
+    const rank = game.guild?.rank;
+    who.append(
+      el('strong', 'char-name', game.character?.name || 'Wanderer'),
+      el('span', 'char-sub', [cls, rank ? `Rank ${rank}` : ''].filter(Boolean).join(' · ')),
+    );
+    head.append(who);
+    if (this.onSheet) {
+      const points = pr.statPoints ?? 0;
+      const more = el('button', 'chip char-more' + (points > 0 ? ' have' : ''), points > 0 ? `+${points} pts` : 'Stats');
+      more.type = 'button';
+      more.setAttribute('aria-label', points > 0 ? `Open your character sheet: ${points} stat points to spend` : 'Open your character sheet');
+      more.addEventListener('click', () => this.onSheet('stats'));
+      head.append(more);
+    }
     card.append(head);
 
+    const bar = (kind, label) => {
+      const box = el('div', 'char-bar ' + kind);
+      const fill = el('i'), text = el('b');
+      box.append(fill);
+      if (label) box.append(el('span', '', label));
+      box.append(text);
+      return { box, fill, text };
+    };
+    const level = el('div', 'char-level');
+    const lv = el('b', 'char-lv');
+    const xp = bar('xp');
+    level.append(lv, xp.box);
+    const vitals = el('div', 'char-vitals');
+    const hp = bar('hp', 'HP'), mp = bar('mp', 'MP');
+    vitals.append(hp.box, mp.box);
+    card.append(level, vitals);
+    this.charLive = { lv, xp, hp, mp };
+    this.refreshCharacter();
+
+    const body = el('div', 'char-body');
     const sets = setView(game.setProgress);
     const worn = this.wornSlots(sets);
-    const slots = [...worn.armor, worn.outfit];
-    const half = Math.ceil(slots.length / 2);
-    const left = el('div', 'worn doll-col'), right = el('div', 'worn doll-col');
-    left.append(...slots.slice(0, half));
-    right.append(...slots.slice(half));
-    const stage = el('div', 'doll-stage');
-    const figure = el('canvas', 'doll-figure');
-    figure.width = PREVIEW_WIDTH;
-    figure.height = PREVIEW_HEIGHT;
-    let drawn = false;
-    try {
-      drawn = renderFigureToCanvas(figure, buildPlayerFigureDescriptor(game), true);
-    } catch {
-      // no WebGL: the slots still show what is worn
-    }
-    if (drawn) stage.append(figure);
-    const doll = el('div', 'doll');
-    doll.append(left, stage, right);
-    card.append(doll);
+    const gear = el('div', 'worn char-gear');
+    gear.append(...worn.armor, worn.outfit);
+    body.append(gear);
 
-    const stats = el('div', 'doll-stats');
+    const stats = el('div', 'char-stats');
     const stat = (label, value, tip) => {
       const box = el('div', '');
       if (tip) box.dataset.tip = tip;
       box.append(el('b', '', value), el('small', '', label));
       return box;
     };
+    const chance = (x) => `${(x * 100).toFixed(x * 100 >= 10 ? 0 : 1)}%`;
     stats.append(
-      stat('Armor', String(game.defense)),
+      stat('Attack', short(game.attackPower), 'The strength of one blow with the item in your hand'),
+      stat('Armor', short(game.defense), 'The armor of all the pieces you wear'),
       stat('Stops', `${Math.round(armourBlock(game.defense) * 100)}%`, 'The part of each hit that your armor stops'),
-      stat('Coins', String(game.inv.coins ?? 0), 'Glade coins: kept in your purse, they take no bag space'),
+      stat('Critical', chance(game.critChance), 'The chance that a blow is a critical hit'),
+      stat('Dodge', chance(game.dodgeChance), 'The chance that a blow misses you'),
+      stat('Coins', short(game.inv.coins ?? 0), 'Glade coins: kept in your purse, they take no bag space'),
     );
-    card.append(stats);
+    body.append(stats);
     const line = this.setLine(sets);
-    if (line) card.append(line);
+    if (line) body.append(line);
+    card.append(body);
     return card;
+  }
+
+  /**
+   * Brings the level, experience, health and mana on the phone's character card up to date.
+   *
+   * How: Changes the text and the width of the bars that `renderCharacter()` made. It builds nothing.
+   * Why: Health, mana and experience change while the panel is open, and a full render then would
+   * close an open tooltip and stop a drag.
+   */
+  refreshCharacter() {
+    const live = this.charLive;
+    if (!live) return;
+    const game = this.game, pr = game.progress, p = game.player;
+    const set = (b, part, text) => {
+      b.fill.style.width = `${Math.max(0, Math.min(1, part || 0)) * 100}%`;
+      b.text.textContent = text;
+    };
+    const top = pr.level >= MAX_LEVEL, need = xpToNext(pr.level);
+    live.lv.textContent = `Lv ${pr.level}`;
+    set(live.xp, top ? 1 : pr.xp / need, top ? 'Highest level' : `${short(pr.xp)} / ${short(need)} XP`);
+    set(live.hp, p.health / game.maxHealth, `${short(Math.ceil(p.health))} / ${short(game.maxHealth)}`);
+    set(live.mp, (p.mana ?? 0) / game.maxMana, `${short(Math.floor(p.mana ?? 0))} / ${short(game.maxMana)}`);
   }
 
   /**

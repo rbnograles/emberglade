@@ -26,7 +26,7 @@
  */
 
 import { NODE, SKILL_SLOTS } from '../progression/skilltree.js';
-import { TITLES, MAX_EQUIPPED_TITLES } from '../progression/titles.js';
+import { TITLES, capEquipped } from '../progression/titles.js';
 import { SAVE_VERSION, saveVersion } from './save-version.js';
 
 /** Millisecond tolerance within which local and cloud timestamps are treated as already in sync. */
@@ -409,9 +409,7 @@ export function applySyncedArrangements(game, cloudData) {
       if (TITLES[id]) mergedUnlocked.add(id);
     }
 
-    const nextEquippedList = (cloudData.titles.equipped ?? [])
-      .filter((id) => mergedUnlocked.has(id))
-      .slice(0, MAX_EQUIPPED_TITLES);
+    const nextEquippedList = capEquipped((cloudData.titles.equipped ?? []).filter((id) => mergedUnlocked.has(id)));
     const nextEquippedSet = new Set(nextEquippedList);
     const nextSelected = cloudData.titles.selected && nextEquippedSet.has(cloudData.titles.selected)
       ? cloudData.titles.selected
