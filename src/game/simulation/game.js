@@ -37,7 +37,7 @@ import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from '../settlem
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isBoss, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite, ONE_TIME_MONSTERS, DEWHAVEN_BOSS_KIND } from '../creatures/mythics.js';
 import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt, castleRebuiltAt } from '../../world/settlements/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../../world/generation/worldgen.js';
+import { GEN_VERSION, Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../../world/generation/worldgen.js';
 import { RCELL } from '../../world/geography/region-map.js';
 import { WORLD_SEED } from '../../world/geography/worldtypes.js';
 import { REGION_GEN } from '../persistence/world-migration.js';
@@ -87,7 +87,6 @@ import { SAVE_VERSION } from '../persistence/save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 14; // shared generated interiors and stairways
 // How far the hand reaches to lay, place, mine and take down: this many blocks from the eye to the
 // nearest point of the block, in any direction (the reach of a Minecraft player in Survival).
 export const REACH = 4.5;

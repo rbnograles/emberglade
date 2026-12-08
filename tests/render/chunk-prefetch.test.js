@@ -10,6 +10,20 @@ describe('chunks ahead of a moving player', () => {
   const { x, z } = game.player;
   const ccx = Math.floor(x / CHUNK), ccz = Math.floor(z / CHUNK);
 
+  it('turns the four-to-one pre-generation rectangle with the view and skips queued terrain', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    for (const sign of [-1, 1]) {
+      const view = { x: sign, z: 0 };
+      const asked = new Set([ccx + ',' + ccz]);
+      const list = chunks.wanted(x, z, view, Infinity, 5, view, asked);
+      const forward = list.map(([cx]) => (cx - ccx) * sign);
+      expect(Math.max(...forward)).toBe(8);
+      expect(Math.min(...forward)).toBe(-2);
+      expect(list).not.toContainEqual([ccx, ccz]);
+      expect(list.every(([, cz]) => Math.abs(cz - ccz) <= 4)).toBe(true);
+    }
+  });
+
   it('builds the chunks ahead before those behind when heading east', () => {
     const chunks = new Chunks(new THREE.Scene(), game, models);
     chunks.update(x, z, 1, 3); // only the player's own chunk

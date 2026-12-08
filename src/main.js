@@ -392,12 +392,13 @@ const AIR_VIEW = { zoom: 64, far: 95, perMetre: 0.7, maxHeight: 90 };
 // nearest ring is built in full (chunks, then the cheaper distant ring); past that the far land, and the
 // coarse outer far land, show the shape and colour of the land out to the haze. Building full chunks
 // that far (about 12,000 of them for 850 tiles) is what brought the frame rate down.
-const SIGHT = { walk: 800, run: 900, ride: 1000, air: 1200 };
+const SIGHT = { walk: 800, run: 900, ride: 1400, air: 1650 };
 let sight = SIGHT.walk; // eases toward the sight of how the player is moving now
 const ZOOM_MAX = 36;
 let airView = 0; // 0 on the ground, easing up to 1 while an aircraft is in the air
 // which way, and how fast, the player moved last frame (tiles a second), and that heading while it is
 // fast enough to steer which chunks are built first (see chunks.update and chunks.warm)
+const streamView = { x: 0, z: -1 };
 const heading = { x: 0, z: 0 }, lastPos = { x: p.x, z: p.z };
 let travelling = null;
 // Tilting and zooming go to whichever view is showing.
@@ -460,7 +461,7 @@ const chunks = new Chunks(scene, game, models);
 const naturalPool = new NaturalPool(game.gen, new URLSearchParams(location.search).has('noworkers') ? { workers: 0 } : {});
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
-const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
+const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz), { waterTime: chunks.time });
 const outerLand = FarLand.outer(scene, game.gen, farLand); // and coarser beyond that, out to the longest sight
 const sky = new Sky(scene);
 graphicsHooks.shadowSize = (size) => sky.setShadowSize(size);
@@ -3285,9 +3286,9 @@ function frame(now) {
   consoleAnnouncer.setBossFight(phoneBossFight);
   hud.setBossFight(phoneBossFight);
   // what is left of this frame's time goes to working out the ground of the chunks to come
-  if (travelling && !paused) {
+  if (travelling && !paused && !naturalPool.workers.length) {
     const spare = quality.target - (performance.now() - now) - 3;
-    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 20));
+    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 20), streamView);
   }
 }
 
@@ -3431,15 +3432,11 @@ function step(dt, realDt = dt) {
   // and the far land shows the sea floor running on into the distance instead of the surface
   farLand.setSeabed(submerged);
   outerLand.setSeabed(submerged);
-  if (distant.waterMat.transparent !== seaSight) {
-    distant.waterMat.transparent = seaSight;
-    distant.waterMat.opacity = seaSight ? 0.5 : 1;
-    distant.waterMat.depthWrite = !seaSight;
-    distant.waterMat.needsUpdate = true;
-  }
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;
   chunks.waterMat.opacity = waterOpacity + ((submerged ? 0.28 : seaSight ? 0.36 : 0.68) - waterOpacity) * Math.min(1, dt * 5);
+  distant.waterMat.opacity = chunks.waterMat.opacity;
+  farLand.waterOpacity.value = chunks.waterMat.opacity;
   bubbleTimer -= dt;
   if (submerged && bubbleTimer <= 0) {
     bubbleTimer = 0.55;
@@ -3582,9 +3579,12 @@ function step(dt, realDt = dt) {
   // up in the air on anything (an aircraft, the player's own wings, a glide) the world is built wider
   const airborne = aloft || game.soaring || game.gliding || airView > 0.05;
   const fullRadius = airborne ? lv.flyRadius : lv.radius;
+  const streamYaw = view.active ? fpYaw : camYaw;
+  streamView.x = -Math.sin(streamYaw);
+  streamView.z = -Math.cos(streamYaw);
   naturalPool.drain();
-  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, travelling, 8, fullRadius + 2));
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, travelling);
+  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, streamView, 8, fullRadius + 3, streamView, naturalPool.asked));
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, streamView, streamView);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   // the distant ring, on foot only (in the air the full chunks already reach as far), after the full
@@ -3605,7 +3605,7 @@ function step(dt, realDt = dt) {
   } else {
     distant.update(p.x, p.z, {
       // in the air it reaches four chunks further, past the wider full ring
-      radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: travelling,
+      radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: streamView, view: streamView,
       isFull,
     });
   }
@@ -4188,7 +4188,10 @@ function step(dt, realDt = dt) {
   // the far land is there before the fog opens: until both rings are first built the haze stays close
   // (in the colosseum's built pit the far land is put away, and the haze only has to clear the far side)
   const farReady = pitBuilt ? 300 : outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
-  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, OUTER_RADIUS - 48);
+  // Keep the altitude bonus from exposing the edge of the mesh while the horizon builds.
+  const fogLimit = pitBuilt || outerLand.cx !== null ? OUTER_RADIUS - 48
+    : farLand.cx !== null ? farLand.radius - 48 : farReady;
+  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, fogLimit);
   chunks.setGlow(sky.dome.material.uniforms.stars.value); // windows light up as the stars come out
   // Hero Descent aims from above the clouds: they are cleared away so the circle and the creatures in it show
   for (const { mesh } of sky.cloudGroups) mesh.visible = !game.actives?.descent;

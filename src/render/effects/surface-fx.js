@@ -37,15 +37,38 @@ export const WATER_GLANCE = `
   }
   #endif`;
 
-// Give a plain Lambert water material the sky's glance (the distant ring's still water).
-export function glancingWater(mat) {
+// The same world-space waves cross every mesh seam. Fade small ripples before they flicker.
+export const WATER_WAVES = /* glsl */ `
+  float waterWaves(vec2 at, float time, float footprint) {
+    float swell = sin(dot(at, vec2(0.21, 0.31)) - time * 0.95);
+    float crossSwell = sin(dot(at, vec2(-0.39, 0.16)) - time * 0.72 + swell * 0.8);
+    float ripples = sin(at.x * 2.4 + at.y * 1.6 + time * 1.6 + crossSwell)
+                  * sin(at.y * 2.7 - at.x * 0.7 - time * 1.2);
+    float fine = 1.0 - smoothstep(0.15, 0.65, footprint);
+    float broad = 1.0 - smoothstep(1.5, 5.0, footprint);
+    return 1.0 + (0.075 * swell + 0.055 * crossSwell) * broad + 0.11 * ripples * fine;
+  }`;
+
+export function glancingWater(mat, waterTime) {
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPlace;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 waterPosition = vec4(transformed, 1.0);
+        #ifdef USE_BATCHING
+          waterPosition = batchingMatrix * waterPosition;
+        #endif
+        vPlace = (modelMatrix * waterPosition).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPlace;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat glanceMask = 1.0;' + WATER_GLANCE);
+      .replace('#include <common>', `#include <common>
+        varying vec3 vPlace;
+        uniform float uTime;
+        ${WATER_WAVES}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= waterWaves(vPlace.xz, uTime, length(fwidth(vPlace.xz)));
+        float glanceMask = 1.0;
+        ${WATER_GLANCE}`);
   };
   return mat;
 }
@@ -56,9 +79,11 @@ const SNOW_FROM = 33, SNOW_FULL = 41;
 
 // The far land's material. Its geometry carries `farInfo` (tree cover 0..1, water 0/1, cold 0/1) and
 // `treeCol` (the colour of the crowns there), see farland.js.
-export function farMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function farMaterial(waterTime, waterOpacity) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.waterOpacity = waterOpacity;
+    shader.uniforms.uTime = waterTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 farInfo;
@@ -75,6 +100,9 @@ export function farMaterial() {
         varying vec3 vFarInfo;
         varying vec3 vTreeCol;
         varying vec3 vPlace;
+        uniform float uTime;
+        uniform float waterOpacity;
+        ${WATER_WAVES}
         float farGrain(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -99,8 +127,10 @@ export function farMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, vTreeCol * mix(0.9, 1.0, fine), clamp(cover, 0.0, 1.0));
           // a fine grain so the open ground is not one flat sheet
           diffuseColor.rgb *= 0.94 + 0.1 * farGrain(floor(vPlace.xz / 3.0) + 3.0) * fine + 0.05 * (1.0 - fine);
-          // the sea: deeper bands are in the colours already; the sky glances off it at a low angle
+          float footprint = length(fwidth(vPlace.xz));
+          if (wet > 0.0) diffuseColor.rgb *= mix(1.0, waterWaves(vPlace.xz, uTime, footprint), wet);
           float glanceMask = wet;
+          diffuseColor.a = mix(1.0, waterOpacity, wet);
           ${WATER_GLANCE}
         }`);
   };
