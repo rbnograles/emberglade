@@ -25,37 +25,42 @@ const TRIES = 300; // per ease level
  * @param {number} [y] - World height, or omit to test the ground footprint.
  * @returns {boolean} Whether the point is inside the ward.
  */
-export function campWardContains(camp, x, z, y = camp?.h) {
-  if (!camp || y < camp.h - 0.1) return false;
+export function campWardContains(camp, x, z, y = camp?.wardBase ?? camp?.h) {
+  if (!camp || y < (camp.wardBase ?? camp.h) - 0.1) return false;
   const r = camp.wardRadius ?? camp.radius;
-  return Math.hypot((x - camp.x - 0.5) / r, (z - camp.z - 0.5) / r, (y - camp.h) / CAMP_WARD_HEIGHT) <= 1;
+  return Math.hypot((x - camp.x - 0.5) / r, (z - camp.z - 0.5) / r, (y - (camp.wardBase ?? camp.h)) / (camp.wardHeight ?? CAMP_WARD_HEIGHT)) <= 1;
 }
 
 // Find the nearest point of the flight segment in the dome's normalized coordinates.
 export function campWardCrosses(camp, x, y, z, nx, ny, nz, padding = 0) {
   if (!camp) return false;
   const radius = camp.wardRadius ?? camp.radius;
-  const base = camp.h - 0.1 - padding;
+  const floor = camp.wardBase ?? camp.h;
+  const height = camp.wardHeight ?? CAMP_WARD_HEIGHT;
+  const base = floor - 0.1 - padding;
   if (Math.max(y, ny) < base) return false;
   const start = y < base ? (base - y) / (ny - y) : 0;
   const end = ny < base ? (base - y) / (ny - y) : 1;
   const px = (x - camp.x - 0.5) / radius;
-  const py = (y - camp.h) / CAMP_WARD_HEIGHT;
+  const py = (y - floor) / height;
   const pz = (z - camp.z - 0.5) / radius;
   const dx = (nx - x) / radius;
-  const dy = (ny - y) / CAMP_WARD_HEIGHT;
+  const dy = (ny - y) / height;
   const dz = (nz - z) / radius;
   const lengthSq = dx * dx + dy * dy + dz * dz;
   const closest = lengthSq ? -(px * dx + py * dy + pz * dz) / lengthSq : 0;
   const t = Math.max(start, Math.min(end, closest));
-  const limit = 1 + padding / Math.min(radius, CAMP_WARD_HEIGHT);
+  const limit = 1 + padding / Math.min(radius, height);
   return Math.hypot(px + dx * t, py + dy * t, pz + dz * t) <= limit;
 }
 
 // Use the widest section of the dome that overlaps the creature's height.
 export function campWardBodyLimit(camp, y, body) {
-  if (!camp || y + body.h < camp.h || y > camp.h + CAMP_WARD_HEIGHT) return 0;
-  const height = Math.max(0, y - camp.h) / CAMP_WARD_HEIGHT;
+  if (!camp) return 0;
+  const floor = camp.wardBase ?? camp.h;
+  const domeHeight = camp.wardHeight ?? CAMP_WARD_HEIGHT;
+  if (y + body.h < floor || y > floor + domeHeight) return 0;
+  const height = Math.max(0, y - floor) / domeHeight;
   return (camp.wardRadius ?? camp.radius) * Math.sqrt(1 - height * height) + body.r;
 }
 

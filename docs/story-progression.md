@@ -142,7 +142,7 @@ Act I replaces the old 3-day-only prologue with **12 continuous quest stages**. 
 | **Stage 2** | Fire, Roof, and Bed | Craft stone axe and pickaxe; build a shelter (4 walls, 1 door, 1 floor); sleep in a bed | Guided Goals 6–15 (copper smelting, workbench, farming, flask); **Chronicle (`J`) opens at Lv 3** |
 | **Stage 3** | The Outer Wards | Restore Northwatch Totem and Eastbrook Totem in Dewhaven (2/5 and 3/5 with Hesper's house totem); repel **Dewhaven Raid I**; report to Hesper | Early combat, campfire safety, and ward exploration inside Dewhaven |
 | **Stage 4** | The Gathering Dusk | Restore Westvale Totem in Dewhaven (4/5); repel **Dewhaven Raid II**; report to Hesper | **Skill Tree (`K`) opens at Lv 5**; upgraded copper tools and weapons |
-| **Stage 5** | The Fifth Totem | Raid Dunstan’s Blackthorn Palisade. Claim the banner and place the final totem at Duskhollow. Return to Hesper. | Doubles the reach of Hesper’s night ward. At level 65, Hesper offers a separate hunt for Duskmaw on Dewhaven. |
+| **Stage 5** | The Fifth Totem | Raid Dunstan’s Blackthorn Palisade. Claim the banner and place the final totem at Duskhollow. Return to Hesper. | Extends Hesper’s night ward past all four outer pedestals. At level 65, Hesper offers a separate hunt for Duskmaw on Dewhaven. |
 | **Stage 6** | The City of Beginning | Travel to the City of Beginning; speak to Elder Rowan, the Guildmaster, or a citizen; return to Hesper | **Guild Rank F** & Village Jobs; **Mercenaries bar opens at Lv 7** |
 
 > [!NOTE]
