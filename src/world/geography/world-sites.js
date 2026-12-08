@@ -126,7 +126,8 @@ export function applySiteGround(gen, t, x, z, landmarks) {
   }
   const dg = gen.dungeonAt(x, z);
   if (dg) {
-    Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
+    if (dg.sunken) Object.assign(t, { bed: dg.h, settled: true });
+    else Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     return { st: null, camp: null, cal: null, anySite: true };
   }
   const ft = gen.fortressAt(x, z);

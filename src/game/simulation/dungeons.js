@@ -323,6 +323,9 @@ export class Dungeons {
     const g = this.game;
     const d = this.byKey(key);
     if (!d) return { ok: false, reason: 'Unknown dungeon' };
+    if (!this.inside && d.sunken && g.player.y > d.h + 1.5) {
+      return { ok: false, reason: 'Dive to the entrance.' };
+    }
     this.discover(d);
 
     const reqLevel = d.minLevel ?? (d.calamity ? CALAMITY_MIN_LEVEL : 1);
@@ -524,9 +527,9 @@ export class Dungeons {
     const rz = d ? d.z + 2.5 : returnZ;
     g.player.x = rx;
     g.player.z = rz;
-    g.player.y = g.ground(rx, rz);
+    g.player.y = d?.sunken ? d.h : g.ground(rx, rz);
     g.player.vy = 0;
-    g.toast(`Returned to the surface entrance of ${d?.name ?? 'the dungeon'}.`);
+    g.toast(`Returned to the entrance of ${d?.name ?? 'the dungeon'}.`);
     return true;
   }
 

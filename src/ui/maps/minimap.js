@@ -17,6 +17,7 @@ export class Minimap {
     this.canvas.width = this.canvas.height = SIZE;
     this.ctx = this.canvas.getContext('2d');
     this.label = document.getElementById('home-label');
+    this.coordinates = document.getElementById('player-coordinates');
   }
 
   // World position under a point of the canvas, given in CSS pixels from its top-left corner.
@@ -78,6 +79,9 @@ export class Minimap {
   // camYaw: where the camera looks from. facing: the way the character is turned.
   draw(camYaw, facing) {
     const g = this.game, p = g.player, c = this.ctx;
+    const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
+    const coordinates = `X ${tileX} · Z ${tileZ}`;
+    if (this.coordinates.textContent !== coordinates) this.coordinates.textContent = coordinates;
     // look for the nearest settlements now and then, not on every draw
     if (!this.nearest || Math.hypot(p.x - this.lookedAt.x, p.z - this.lookedAt.z) > 24) {
       this.lookedAt = { x: p.x, z: p.z };
@@ -90,7 +94,7 @@ export class Minimap {
     const cell = SIZE / CELLS;
     const inside = g.dungeons?.inside ?? null;
     const step = inside ? 2 : STEP;
-    const ox = Math.floor(p.x) - (CELLS / 2) * step, oz = Math.floor(p.z) - (CELLS / 2) * step;
+    const ox = tileX - (CELLS / 2) * step, oz = tileZ - (CELLS / 2) * step;
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
         const t = g.gen.tile(ox + i * step, oz + j * step);

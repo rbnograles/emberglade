@@ -83,6 +83,8 @@ export const SEABED = {
 for (const biome of ['meadow', 'autumn', 'blossom', 'pine', 'sand', 'mountain', 'canyon']) BIOMES[biome].spawn.push(['treasure_chest', 0.00012]);
 SEABED.mid.push(['sunken_chest', 0.00025]);
 SEABED.deep.push(['sunken_chest', 0.0004]);
+SEABED.mid.push(['tube_sponge', 0.026]);
+SEABED.deep.push(['tube_sponge', 0.018]);
 export const WATER_COLORS = [0x82cbec, 0x74c0e6];
 export const LAVA_COLORS = [0xff7a1a, 0xffb02e];
 export const ICE_COLORS = [0xbfe6f5, 0xa9d8ee];

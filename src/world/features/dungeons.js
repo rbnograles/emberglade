@@ -1,5 +1,5 @@
 import { hash2 } from '../../core/noise.js';
-import { tierSpots } from '../geography/region-map.js';
+import { tierSpots, WORLD_HALF_X, WORLD_HALF_Z } from '../geography/region-map.js';
 import { placeNameFor } from '../geography/placenames.js';
 import { DungeonEntranceGenerator, DUNGEON_RADIUS } from './dungeon-entrance.js';
 
@@ -337,8 +337,8 @@ export function isDungeonRealm(x, z) {
  * @param {boolean} [calamity=false] - Whether to accent walls with dark brick for Calamity Dungeons.
  * @returns {Map<string, Object>} Plan cell map keyed by `"dx,dz"`.
  */
-export function buildDungeonStructure(key, tier, calamity = false) {
-  return DungeonEntranceGenerator.generate(key, tier, calamity).cells;
+export function buildDungeonStructure(key, tier, calamity = false, sunken = false) {
+  return DungeonEntranceGenerator.generate(key, tier, calamity, sunken).cells;
 }
 
 /**
@@ -359,6 +359,18 @@ function flatGround(natural, x, z, r = DUNGEON_RADIUS + 1, tol = 2) {
     if (t.water || t.lava || t.slabs || Math.abs(t.h - here.h) > tol) return null;
   }
   return Math.max(0, Math.round(here.h * 2) / 2);
+}
+
+function reefBed(natural, x, z) {
+  const bed = natural(x, z).bed;
+  if (!Number.isFinite(bed) || bed > -4 || bed < -12) return null;
+  for (let dz = -DUNGEON_RADIUS; dz <= DUNGEON_RADIUS; dz++) {
+    for (let dx = -DUNGEON_RADIUS; dx <= DUNGEON_RADIUS; dx++) {
+      const t = natural(x + dx, z + dz);
+      if (!t.water || !t.salt || t.ice || t.boiling || t.slabs || Math.abs(t.bed - bed) > 2) return null;
+    }
+  }
+  return bed;
 }
 
 /**
@@ -391,7 +403,8 @@ export function makeDungeonDescriptor(spec) {
     z: spec.z,
     h: spec.h,
     radius: DUNGEON_RADIUS,
-    cells: buildDungeonStructure(spec.key, spec.tier, calamity),
+    sunken: !!spec.sunken,
+    cells: buildDungeonStructure(spec.key, spec.tier, calamity, spec.sunken),
   };
 }
 
@@ -540,19 +553,21 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
  * @returns {Object|null} Dungeon descriptor or `null`.
  */
 export function planDungeon(seed, cellX, cellZ, natural, clear = () => true) {
-  if (hash2(cellX, cellZ, seed + 881) >= DCHANCE) return null;
+  const tryLand = hash2(cellX, cellZ, seed + 881) < DCHANCE;
   const x0 = cellX * DCELL + DMARGIN;
   const z0 = cellZ * DCELL + DMARGIN;
   const span = DCELL - DMARGIN * 2;
   const key = `${cellX},${cellZ}`;
 
-  for (let k = 0; k < 8; k++) {
+  // Keep all original land candidates ahead of the seabed fallback.
+  for (let k = tryLand ? 0 : 8; k <= 8; k++) {
     const x = x0 + Math.floor(hash2(cellX, cellZ, seed + 882 + k * 2) * span);
     const z = z0 + Math.floor(hash2(cellX, cellZ, seed + 883 + k * 2) * span);
     if (Math.hypot(x, z) < NEAR_ORIGIN) continue;
-    if (!clear(x, z)) continue;
-    const h = flatGround(natural, x, z);
-    if (h === null) continue;
+    const sunken = k === 8;
+    if (sunken && (Math.abs(x) + DUNGEON_RADIUS >= WORLD_HALF_X || Math.abs(z) + DUNGEON_RADIUS >= WORLD_HALF_Z)) continue;
+    const h = sunken ? reefBed(natural, x, z) : flatGround(natural, x, z);
+    if (h === null || !clear(x, z, sunken)) continue;
 
     const tier = pickDungeonTier(x, z, hash2(cellX, cellZ, seed + 901));
     const totalFloors = pickDungeonFloors(tier, hash2(cellX, cellZ, seed + 902));
@@ -564,7 +579,8 @@ export function planDungeon(seed, cellX, cellZ, natural, clear = () => true) {
 
     return makeDungeonDescriptor({
       key,
-      name: `${place} ${suffix}`,
+      sunken,
+      name: sunken ? `${place} Drowned Court` : `${place} ${suffix}`,
       tier,
       totalFloors,
       initialManaged,
