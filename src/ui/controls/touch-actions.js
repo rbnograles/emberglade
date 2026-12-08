@@ -141,7 +141,7 @@ export function movementLabels(s) {
   if (s.vehicle) {
     if (s.vehicle.fly) return { jump: s.vehicleAir ? 'Climb' : 'Take off', dive: s.vehicleAir ? 'Descend' : null, run: null };
     if (s.vehicle.dive) return { jump: 'Rise', dive: 'Dive', run: null };
-    return { jump: null, dive: null, run: null };
+    return { jump: null, dive: null, run: s.vehicle.sprint ? 'Sprint' : null };
   }
   if (s.soaring) return { jump: 'Climb', dive: 'Descend', run: s.canBoost ? 'Boost' : null };
   if (s.swimming) return { jump: s.submerged ? 'Swim up' : 'Leap', dive: s.submerged ? 'Swim down' : 'Dive', run: s.canSurf ? 'Surf' : null };

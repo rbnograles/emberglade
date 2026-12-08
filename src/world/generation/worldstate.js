@@ -244,6 +244,25 @@ export class WorldState {
     return o?.t === 'empty' ? null : o; // 'empty': a natural thing that was taken, and is not yet back
   }
 
+  playerCampfireAt(x, z, level) {
+    const key = `${x},${z}`;
+    const obj = level ? this.upper.get(`${key},${level}`)?.obj : this.over.get(key);
+    return obj?.t === 'campfire' && obj.placed === true && !obj.fixed;
+  }
+
+  playerCampfires() {
+    const camps = [];
+    const add = (key, obj) => {
+      if (obj?.t !== 'campfire') return;
+      const [xs, zs, ls = '0'] = key.split(',');
+      const x = Number(xs), z = Number(zs), l = SEAT.test(ls) ? ls : Number(ls);
+      if (Number.isInteger(x) && Number.isInteger(z) && this.playerCampfireAt(x, z, l)) camps.push({ x, z, l });
+    };
+    for (const [key, obj] of this.over) add(key, obj);
+    for (const [key, cell] of this.upper) add(key, cell.obj);
+    return camps;
+  }
+
   setAt(x, z, level, obj) {
     if (level) this.put(x, z, level, 'obj', obj);
     else this.set(x, z, obj);

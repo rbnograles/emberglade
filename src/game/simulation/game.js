@@ -896,10 +896,11 @@ export class Game {
       ? [[record.x, record.z]] : [[record.x, record.z + 1], [record.x + 1, record.z], [record.x - 1, record.z], [record.x, record.z - 1]];
     for (const [x, z] of candidates) {
       const tile = this.gen.tile(x, z);
-      if (tile.water || tile.lava || this.blocked(x + 0.5, z + 0.5, 0.28, false, level)) continue;
+      const y = levelBase(tile, level);
+      if (tile.lava || (tile.water && y <= tile.h)) continue;
       if (level > 0 && !this.world.getFloor(x, z, level)) continue;
       if (isSeat(level) && !surfaces(tile).some((f) => Math.abs(f - seatY(level)) < 0.05)) continue; // the floor is gone
-      if (isSeat(level) && ceilingAbove(tile, seatY(level) + 0.01) - seatY(level) < PLAYER_HEIGHT) continue; // no room to stand
+      if (this.blockedOverlap(x + 0.5, z + 0.5, PLAYER_RADIUS, y) || this.terrainOverlap(x + 0.5, z + 0.5, PLAYER_RADIUS, y)) continue;
       return { kind: record.kind, x, z, l: level, order: record.order ?? -1 };
     }
     return null;
@@ -924,6 +925,26 @@ export class Game {
     records.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
     for (const record of records) if (this.validCheckpoint(record)) return this.checkpointSpot(record);
     return this.checkpointSpot({ kind: 'start', ...p.spawn, order: -1 }) ?? { kind: 'start', x: p.spawn.x, z: p.spawn.z, l: 0, order: -1 };
+  }
+
+  fastTravelToCamp({ x, z, l }) {
+    if (this.dungeons.inside) return 'Leave the dungeon before you travel.';
+    if (this.vehicle) return 'Get off the vehicle before you travel.';
+    if (this.soaring || this.gliding || this.actives.descent) return 'Land before you travel.';
+    if (this.actives.dash || this.actives.blade || this.actives.meteor || this.actives.rite?.lock || this.katana.busy) {
+      return 'Wait for the current move to finish.';
+    }
+    if (!this.world.playerCampfireAt(x, z, l)) return 'This campfire is no longer available.';
+    const spot = this.checkpointSpot({ kind: 'camp', x, z, l });
+    if (!spot) return 'There is no clear place to stand next to this campfire.';
+    Object.assign(this.player, { x: spot.x + 0.5, z: spot.z + 0.5, y: this.baseAt(spot.x, spot.z, spot.l), vy: 0 });
+    this.knock = null;
+    this.climbing = null;
+    this.surfing = false;
+    this.revealForPlayer();
+    this.emit('camptravel');
+    this.toast('You arrived at your campfire.');
+    return null;
   }
 
   // Switch this world to one of the named difficulties.
@@ -1610,7 +1631,10 @@ export class Game {
 
   // ---- improving a finished vehicle ----
   // How fast a vehicle goes, with whatever running gear it has been given.
-  vehicleSpeed(v) { return VEHICLES[v.kind].speed * (UPGRADES[v.drive]?.drive ?? 1); }
+  vehicleSpeed(v, sprint = false) {
+    const spec = VEHICLES[v.kind];
+    return spec.speed * (UPGRADES[v.drive]?.drive ?? 1) * (sprint ? spec.sprint ?? 1 : 1);
+  }
 
   // The share of a blow the vehicle being ridden takes for its rider.
   get vehicleArmor() {
@@ -9388,8 +9412,7 @@ export class Game {
     p.x = destination.x + 0.5;
     p.z = destination.z + 0.5;
     const wakeLevel = destination.l ?? 0;
-    const upstairs = wakeLevel > 0 && this.world.getFloor(destination.x, destination.z, wakeLevel);
-    p.y = isSeat(wakeLevel) ? seatY(wakeLevel) : this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
+    p.y = this.baseAt(destination.x, destination.z, wakeLevel);
     p.vy = 0;
     for (const e of [...this.enemies]) this.removeEnemy(e);
     this.story.faint(); // before the dawn it wakes to, so that night does not count

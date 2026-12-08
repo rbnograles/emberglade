@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Game, VEHICLES } from '../../src/game/simulation/game.js';
 import { normalizeVehicle, vehicleFits } from '../../src/game/simulation/vehicle-rules.js';
 import { buildModels, buildItemModels } from '../../src/render/engine/models.js';
+import { Vehicles } from '../../src/render/characters/characters.js';
 import { ITEMS } from '../../src/game/equipment/items.js';
 import { RECIPES, ingredients } from '../../src/game/equipment/crafting.js';
 import { BUILDABLE } from '../../src/ui/story/chronicle-facts.js';
@@ -41,6 +42,35 @@ const models = () => (built ??= buildModels()); // every sculpture in the game, 
 
 describe('moving parts', () => {
   const rig = (key) => models().get(key).rig ?? [];
+
+  it('poses a saddled horse as it moves and rests its legs when it stops', () => {
+    const g = flatWorld();
+    const horse = park(g, 'war_horse', { coat: 'white', plate: 'horse_armor' });
+    const view = new Vehicles(new THREE.Scene(), g, models());
+    view.update(0);
+    horse.x += 0.5;
+    view.update(0.1);
+    const mount = view.shown.get(horse.id);
+    const legs = mount.parts.filter(({ spec }) => spec.kind === 'leg');
+    expect(legs).toHaveLength(4);
+    expect(legs[0].mesh.rotation.z).not.toBe(0);
+    expect(legs[0].mesh.rotation.z).toBeCloseTo(-legs[1].mesh.rotation.z);
+    expect(mount.group.position.y).toBeGreaterThan(horse.y);
+    for (let frame = 2; frame <= 60; frame++) view.update(frame / 10);
+    expect(legs[0].mesh.rotation.z).toBeCloseTo(0);
+  });
+
+  it('sprints in a boat or rowboat without changing other vehicle speeds', () => {
+    const g = flatWorld(() => SEA);
+    for (const kind of ['boat', 'rowboat']) {
+      const boat = park(g, kind);
+      expect(g.board(boat)).toBe(true);
+      g.move(g.vehicleSpeed(boat, true) * 0.05, 0);
+      expect(boat.x).toBeCloseTo(0.5 + g.vehicleSpeed(boat) * 1.6 * 0.05);
+      g.player.riding = null;
+    }
+    expect(g.vehicleSpeed({ kind: 'submarine' }, true)).toBe(VEHICLES.submarine.speed);
+  });
 
   it('gives propellers and rotors their own spinning part, and wheels their own rolling one', () => {
     expect(rig('plane')).toEqual([expect.objectContaining({ kind: 'spin', axis: 'x' })]);

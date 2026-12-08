@@ -14,7 +14,7 @@
 // sailboat) needs no fuel. A full tank is nine or ten minutes at full speed.
 export const VEHICLES = {
   trail_cart: { speed: 8, land: true, seat: 0.8, modelSize: 0.2, halfLength: 1.6, halfWidth: 0.9, maxHp: 45, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.022, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  boat: { hold: 6, speed: 6.2, dive: false, float: -0.27, seat: 0.43, modelSize: 0.217, halfLength: 2.5, halfWidth: 1.1, maxHp: 40, protect: 0.25, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  boat: { hold: 6, speed: 6.2, sprint: 1.6, dive: false, float: -0.27, seat: 0.43, modelSize: 0.217, halfLength: 2.5, halfWidth: 1.1, maxHp: 40, protect: 0.25, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
   // the ships of the sea trade: sail only, no fuel. A cutter is quick and holds twelve crates; a galleon is
   // slow and tough, holds twenty-four, and carries two cannons (ship: its gun is the lighter SHIP_CANNON, and
   // a shell that falls in the sea bursts under it, where the creatures are)
@@ -37,7 +37,7 @@ export const VEHICLES = {
   helicopter: { speed: 24, land: true, fly: true, seat: 1, enclosed: true, modelSize: 0.25, halfLength: 4.5, halfWidth: 1.25, maxHp: 70, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.0075, frame: 'heli_frame', parts: [['landing_skids', 1], ['engine', 1], ['rotor', 1], ['propeller', 1], ['flight_controls', 1], ['fuel_tank', 1], ['seat', 1]] },
   // the first vehicles: all wood, no metal and no fuel, made long before an iron bar. A rowboat is
   // rowed, a bicycle pedalled and a wooden car pushed along by its own pedals; each is slow and frail
-  rowboat: { speed: 4.5, dive: false, float: -0.25, seat: 0.4, modelSize: 0.2, halfLength: 1.5, halfWidth: 0.6, maxHp: 25, protect: 0.1, frame: 'rowboat_hull', parts: [['oar', 2]] },
+  rowboat: { speed: 4.5, sprint: 1.6, dive: false, float: -0.25, seat: 0.4, modelSize: 0.2, halfLength: 1.5, halfWidth: 0.6, maxHp: 25, protect: 0.1, frame: 'rowboat_hull', parts: [['oar', 2]] },
   bicycle: { speed: 7, land: true, seat: 1, modelSize: 0.17, halfLength: 0.85, halfWidth: 0.4, maxHp: 20, protect: 0.1, frame: 'bicycle_frame', parts: [['wooden_wheel', 2]] },
   wood_car: { speed: 6, land: true, seat: 0.8, modelSize: 0.2, halfLength: 1.5, halfWidth: 0.8, maxHp: 35, protect: 0.2, frame: 'wood_car_frame', parts: [['wooden_wheel', 4]] },
 };

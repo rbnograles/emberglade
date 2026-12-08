@@ -4287,7 +4287,7 @@ export class Vehicles {
     if (!found) {
       const model = this.models.get(key) ?? this.models.get(kind);
       found = {
-        body: toGeometry(model),
+        body: toGeometry(model.rigBody ?? model),
         // each part about its own pivot; a tread is a geometry for every frame of it
         parts: (model.rig ?? []).map((p) => {
           const about = (m) => toGeometry(m).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]);
@@ -4356,7 +4356,8 @@ export class Vehicles {
       e.power += (want - e.power) * Math.min(1, dt * (want > e.power ? 1.5 : 0.6));
       const going = Math.min(1, e.speed / 1.5);
       e.row += (going - e.row) * Math.min(1, dt * 3);
-      e.stroke = (e.stroke + Math.abs(ahead) * 1.4) % TURN;
+      e.stroke = (e.stroke + Math.abs(ahead) * (spec.mount ? 2 : 1.4)) % TURN;
+      const stride = Math.sin(e.stroke) * e.row;
       for (const { mesh, frames, spec: p } of e.parts) {
         if (p.kind === 'tread') {
           // the links come round one cell for every step of ground covered, forward or back
@@ -4373,6 +4374,11 @@ export class Vehicles {
           // swept fore and aft from the rowlock, the blade lifting on the way back
           mesh.rotation[p.axis] = Math.sin(e.stroke) * 0.45 * e.row * p.side;
           mesh.rotation.z = Math.cos(e.stroke) * 0.12 * e.row;
+        } else if (spec.mount) {
+          if (p.kind === 'leg') mesh.rotation.z = v.air ? p.phase * 0.2 : stride * p.phase * 0.65;
+          else if (p.kind === 'head') mesh.rotation.z = Math.sin(clock * 2 + v.id) * 0.045 + stride * 0.1;
+          else if (p.kind === 'tail') mesh.rotation.y = Math.sin(clock * 4 + v.id) * (0.12 + e.row * 0.22);
+          else if (p.kind === 'arm') mesh.rotation.x = p.phase * (v.air ? Math.sin(clock * 9) * 0.65 : -0.35);
         }
       }
       // what floats rocks on the water; a jet ski at speed lifts its nose and skims, and a
@@ -4381,7 +4387,8 @@ export class Vehicles {
       const quick = Math.min(1, e.speed / spec.speed);
       const lean = v.kind === 'jetski' ? quick * 0.09 : v.kind === 'helicopter' && v.air ? -quick * 0.12 : 0;
       e.pitch += (lean - e.pitch) * Math.min(1, dt * 3);
-      const bob = afloat ? Math.sin(clock * 2 + v.id) * 0.04 * (1 - quick * 0.6) : 0;
+      const bob = spec.mount && !v.air ? Math.abs(stride) * spec.seat * 0.055
+        : afloat ? Math.sin(clock * 2 + v.id) * 0.04 * (1 - quick * 0.6) : 0;
       e.group.position.set(v.x, v.y + bob + (v.kind === 'jetski' ? quick * 0.05 : 0), v.z);
       e.group.rotation.y = dir;
       e.group.rotation.z = (afloat ? Math.sin(clock * 1.6 + v.id) * 0.03 * (1 - quick * 0.6) : 0) + e.pitch;

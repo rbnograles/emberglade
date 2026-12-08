@@ -8,7 +8,7 @@ import { ANIMAL_RIGS, WHITE, part, buildRigs, addWholeModels } from './animals.j
  *
  * ## Overview
  * Wild mounts are rigged creatures that walk, nod and toss their heads like any animal.
- * Saddled mounts are still sculptures complete with blanket, saddle, stirrups and optional barding.
+ * Saddled mounts use the same joints, with a blanket, saddle, stirrups and optional barding.
  *
  * ## Horse design (a blocky Clydesdale)
  * Every horse-shaped mount (horse, unicorn, pegasus, both war horses) is sculpted by `horse()`,
@@ -139,11 +139,9 @@ const WILD = {
 Object.assign(ANIMAL_RIGS, buildRigs(WILD));
 
 /**
- * Assembles a saddled mount — the whole creature in one piece with riding tack.
+ * Builds a jointed mount with riding tack and a whole mesh for previews.
  *
- * Merges all rig parts (body, head, legs, tail) into one Vox, then layers on
- * a blanket, leather saddle with cantle and pommel, stirrup leathers, and steel stirrups
- * hanging just clear of the flanks. The `extra` callback can add more (packs, barding, etc.).
+ * The blanket, saddle and stirrups move with the body. The `extra` callback adds packs or barding.
  *
  * @param {Object} rig - The wild rig definition from WILD (body + parts with Vox instances)
  * @param {number} back - Height of the horse's back in voxels (where the saddle sits)
@@ -153,13 +151,29 @@ Object.assign(ANIMAL_RIGS, buildRigs(WILD));
  */
 function saddled(rig, back, blanket, extra = null) {
   const v = new Vox();
-  for (const piece of [rig.body, ...rig.parts.map((p) => p.v)]) for (const [key, voxel] of piece.m) v.m.set(key, voxel);
+  for (const [key, voxel] of rig.body.m) v.m.set(key, voxel);
   v.box(-3, back, -3, 2, back, 2, blanket).box(-3, back - 2, -3, 2, back - 1, -3, blanket).box(-3, back - 2, 2, 2, back - 1, 2, blanket);
   v.box(-2, back + 1, -2, 1, back + 1, 1, 0x8a5a34).box(-2, back + 2, -2, -2, back + 2, 1, 0x6b3f24).box(1, back + 2, -1, 1, back + 2, 0, 0x6b3f24); // seat, cantle, pommel
   v.box(0, back - 5, -4, 0, back - 1, -4, 0x5c3a20).box(0, back - 5, 3, 0, back - 1, 3, 0x5c3a20); // stirrup leathers
   v.set(0, back - 6, -4, STEEL).set(0, back - 6, 3, STEEL);
   extra?.(v);
-  return v.refine().build(rig.size / 2, { center: false, jitter: 0.03 }); // at the rig's own scale
+  const whole = new Vox();
+  for (const [key, voxel] of v.m) whole.m.set(key, voxel);
+  const parts = rig.parts.map((part) => {
+    const voxels = new Vox();
+    for (const [key, voxel] of part.v.m) {
+      if (v.m.has(key) && v.m.get(key) !== rig.body.m.get(key)) continue; // keep tack on the body
+      v.m.delete(key);
+      voxels.m.set(key, voxel);
+      whole.m.set(key, voxel);
+    }
+    return { ...part, v: voxels };
+  });
+  const model = whole.refine().build(rig.size / 2, { center: false, jitter: 0.03 });
+  const posed = buildRigs({ mount: { ...rig, body: v, parts, keepSurface: true } }).mount;
+  model.rigBody = posed.body;
+  model.rig = posed.parts;
+  return model;
 }
 
 /**

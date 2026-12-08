@@ -1205,6 +1205,10 @@ game.on((type, data) => {
     game.toast(RESTORATION);
     bigmap.show();
   }
+  if (type === 'camptravel') {
+    view.reset();
+    keep();
+  }
   if (type === 'faint') {
     view.reset();
     // fainting moves you, so it is spelled out in a notice that has to be dismissed
@@ -3315,12 +3319,13 @@ function step(dt, realDt = dt) {
   // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
   if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock || game.katana.lock) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
-  const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
-  const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
+  const sprintHeld = !panels.open && (keys.has(K.sprint) || controllers.state.sprint);
+  const sprinting = moving && sprintHeld && game.canSprint && !game.soaring;
+  const boostHeld = game.soaring && sprintHeld;
   const gentleHeld = !panels.open && game.soaring && (keys.has(K.descend) || keys.has('ArrowDown'));
   const swimming = game.swimming;
   // Poseidon's set: holding Sprint in the sea surfs at the speed of flight (see Game.setSurf)
-  const surfing = game.setSurf(!panels.open && moving && (keys.has(K.sprint) || controllers.state.sprint));
+  const surfing = game.setSurf(moving && sprintHeld);
   playerModel.surfing = surfing;
   playerModel.mermaid = swimming && !!game.setPassive.mermaid;
   const riding = game.vehicle;
@@ -3350,7 +3355,7 @@ function step(dt, realDt = dt) {
   playerModel.ironSkin = !!game.actives?.buffOf?.('iron_skin'); // a second outline, of iron, outside the glow
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
-    ? game.vehicleSpeed(riding)
+    ? game.vehicleSpeed(riding, sprintHeld)
     : game.soaring
       ? 9 * game.footSpeedScale * game.sonicSpeedScale
       : game.gliding
@@ -4221,6 +4226,10 @@ function step(dt, realDt = dt) {
   keeperView.update(clock);
   fish.update(dt, p.x, p.y, p.z);
   vehicles.update(clock);
+  if (playerModel.seated && game.vehicle) {
+    const mount = vehicles.meshes.get(game.vehicle.id);
+    if (mount) playerModel.group.position.y += mount.position.y - game.vehicle.y;
+  }
   shellView.update();
   bigmap.update(playerModel.facing);
   // weather: rain streaks over the view, and the water surface rises and falls a little
@@ -4283,7 +4292,7 @@ function step(dt, realDt = dt) {
       ? (game.sonicBoosting
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
         : `Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Drop Slam · Hold ${keyName(K.sprint)}: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
-      : '';
+      : !quiet && riding && VEHICLES[riding.kind].sprint ? `Hold ${keyName(K.sprint)} to sprint.` : '';
   hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(pieceSpot()?.level ?? game.buildLevel) : flightExtra || katanaHint(K), rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
   // the Skills button waits for Skills to unlock (Lv 5) AND an active on the bar
