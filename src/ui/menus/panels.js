@@ -16,6 +16,8 @@ import { setView } from '../equipment/set-view.js';
 import { setOf, PART_PIECES } from '../../game/equipment/sets.js';
 import { badgeURL } from '../equipment/set-badges.js';
 import { OBJECTS, keepsLeftovers } from '../../world/features/objects.js';
+import { PREVIEW_WIDTH, PREVIEW_HEIGHT, renderFigureToCanvas } from '../../render/characters/figure-preview.js';
+import { buildPlayerFigureDescriptor } from '../story/bounty.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -160,6 +162,25 @@ const ORE_ITEMS = new Set([
   'starmetal_ore', 'starmetal_bar', 'crystal', 'rimeglass', 'emberglass',
 ]);
 
+/**
+ * Scrolls a strip of chips the least distance that brings one chip fully into view.
+ *
+ * @param {HTMLElement} strip - The scrolling strip (a row or a column of chips).
+ * @param {HTMLElement|null} chip - The chip to show.
+ * @param {number} [clear=24] - Room to keep after the chip, so the strip's faded end does not cover it.
+ */
+export function keepInView(strip, chip, clear = 24) {
+  if (!chip) return;
+  const left = chip.offsetLeft - strip.offsetLeft, top = chip.offsetTop - strip.offsetTop;
+  if (left < strip.scrollLeft) strip.scrollLeft = left;
+  else if (left + chip.offsetWidth + clear > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + chip.offsetWidth + clear - strip.clientWidth;
+  if (top < strip.scrollTop) strip.scrollTop = top;
+  else if (top + chip.offsetHeight + clear > strip.scrollTop + strip.clientHeight) strip.scrollTop = top + chip.offsetHeight + clear - strip.clientHeight;
+}
+
+/** True on a touch screen (a phone or a tablet), where the panel is one window with two tabs. */
+const phoneLayout = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 // Two cards side by side: the inventory on the left, crafting on the right.
 // Items are moved by picking a stack up onto the cursor and putting it down.
 export class Panels {
@@ -170,6 +191,7 @@ export class Panels {
     this.chest = null; // Inventory view over the open chest's items
     this.hover = null; // inventory slot index under the mouse
     this.tab = 'all';
+    this.view = 'pack'; // a phone shows one of these beside the character: 'pack' or 'craft'
     this.weaponClass = 'all';
     this.armorTier = 'all'; // the Armor tab's tier band (ARMOR_TIER_BANDS), or 'all'
     this.onlyReady = false; // "only show what I can make"
@@ -185,12 +207,20 @@ export class Panels {
 
   get open() { return !this.root.classList.contains('hidden'); }
 
-  show(chestPos = null) {
+  /**
+   * Opens the panel.
+   *
+   * @param {{x: number, z: number, l?: number}|null} [chestPos=null] - The chest, cabinet or dropped pack to open with the pack.
+   * @param {'pack'|'craft'|null} [view=null] - On a phone, the side to show. `null` keeps the last one. A chest always shows the pack.
+   */
+  show(chestPos = null, view = null) {
     const obj = chestPos && this.game.world.getAt(chestPos.x, chestPos.z, chestPos.l ?? 0);
     const leftovers = keepsLeftovers(obj); // a hoard that did not all fit
     this.chest = obj?.t === 'chest' || obj?.t === 'cabinet' || obj?.t === 'lostbag' || leftovers ? new Inventory(0, obj.items) : null;
     this.chestPos = this.chest ? chestPos : null;
     this.chestTitle = leftovers ? OBJECTS[obj.t].name : this.chest?.slots.length > 18 ? 'Your dropped pack' : 'Chest';
+    if (this.chest) this.view = 'pack';
+    else if (view) this.view = view;
     this.root.classList.remove('hidden');
     this.render();
   }
@@ -281,6 +311,213 @@ export class Panels {
   }
 
   /**
+   * The header and the slot grid of the open chest, cabinet or dropped pack.
+   *
+   * @returns {HTMLElement[]} The header (title and Take all) and the grid.
+   */
+  chestSection() {
+    const game = this.game;
+    const head = el('header');
+    head.append(el('h2', '', this.chestTitle));
+    const all = el('button', 'chip take-all', 'Take all');
+    all.disabled = !this.chest.slots.some(Boolean);
+    all.addEventListener('click', () => {
+      // an emptied dropped pack is gone from the world and an emptied hoard is spent, so its view closes too
+      if (game.takeAll(this.chest, this.chestPos) && !game.world.getAt(this.chestPos.x, this.chestPos.z, this.chestPos.l ?? 0)?.items) {
+        this.chest = null;
+        this.render();
+      }
+    });
+    head.append(all);
+    return [head, this.grid(this.chest, range(this.chest.slots.length), game.inv, '', { scrollable: true })];
+  }
+
+  /**
+   * The worn slots as elements: the armor pieces and the bag, then the outfit.
+   *
+   * @param {Array<Object>} sets - `setView(game.setProgress)`, to mark the pieces of a set.
+   * @returns {{ armor: HTMLElement[], outfit: HTMLElement }}
+   */
+  wornSlots(sets) {
+    const game = this.game;
+    const view = wornView({ armor: game.armor.slots, outfit: game.outfit });
+    const armor = view.armor.map(({ label, slot: piece, index }) => {
+      const slot = el('div', 'slot');
+      slot.dataset.label = label;
+      renderSlot(slot, piece);
+      // a piece of a set being built is marked in the set's colour
+      const made = piece && setOf(piece.id) && sets.find((s) => s.id === setOf(piece.id).id && s.count >= PART_PIECES);
+      if (made) {
+        slot.classList.add('set-piece');
+        slot.style.setProperty('--set', made.colour);
+      }
+      slot.addEventListener('mousedown', () => game.clickArmor(index));
+      return slot;
+    });
+    // the physical outfit sits apart from protective armor: its perk is separate from armor and enhancements
+    const outfitSlot = el('div', 'slot outfit-slot');
+    outfitSlot.dataset.label = view.outfit.label;
+    renderSlot(outfitSlot, view.outfit.slot);
+    if (!view.outfit.slot) outfitSlot.dataset.tip = view.outfit.empty;
+    outfitSlot.setAttribute('role', 'button');
+    outfitSlot.setAttribute('aria-label', view.outfit.slot ? `Outfit: ${ITEMS[view.outfit.slot.id].name}` : 'Outfit slot, empty');
+    outfitSlot.addEventListener('mousedown', () => game.clickOutfit());
+    return { armor, outfit: outfitSlot };
+  }
+
+  /** The discard slot: a stack on the cursor, or dragged here by touch, is thrown away. */
+  trashSlot() {
+    const game = this.game;
+    const trash = el('div', 'slot trash', '✕');
+    trash.dataset.label = 'discard';
+    trash.dataset.tip ='Pick up a stack and click here to throw it away';
+    trash.addEventListener('mousedown', () => {
+      const item = game.cursor;
+      if (!item) return;
+      playDiscardDissolve(trash, item);
+      game.trashCursor();
+    });
+    return trash;
+  }
+
+  /**
+   * The armor sets being worn: how many pieces, and what that gives.
+   *
+   * @param {Array<Object>} sets - `setView(game.setProgress)`.
+   * @returns {HTMLElement|null} The line of set chips, or `null` with no set worn.
+   */
+  setLine(sets) {
+    if (!sets.length) return null;
+    const line = el('div', 'set-line');
+    for (const s of sets) {
+      const chip = el('span', 'set-chip' + (s.complete ? ' full' : '') + (s.tier ? '' : ' idle'));
+      chip.style.setProperty('--set', s.colour);
+      const img = el('img');
+      img.src = badgeURL(s.id);
+      img.alt = '';
+      chip.append(img, el('b', '', s.name), el('i', '', s.status));
+      chip.tip = { name: s.name + ' set', count: 1, kind: 'Armor set · ' + s.status + ' worn', stats: [], color: s.colour, note: s.text, set: { id: s.id, name: 'Bonuses', colour: s.colour, lines: s.lines.map((l) => (l.active ? '✓ ' : '') + l.text) } };
+      chip.classList.add('has-tip');
+      line.append(chip);
+    }
+    return line;
+  }
+
+  /**
+   * The phone's left card: the hero as they stand in the world, the worn slots on both sides,
+   * and the armor numbers below.
+   *
+   * How: Draws the live `PlayerModel` with `renderFigureToCanvas` (one shared offscreen stage, cached
+   * while the gear stays the same) and puts four worn slots on each side of the figure.
+   * Why: On a phone a row of eight small slots above the bag is hard to read and to tap. Slots
+   * beside the figure are larger, and the figure shows a change of gear at once.
+   *
+   * @returns {HTMLElement} The `.card.character` element.
+   */
+  renderCharacter() {
+    const game = this.game;
+    const card = el('div', 'card character');
+    const head = el('header');
+    const who = [game.character?.name, game.progress?.level ? `Lv ${game.progress.level}` : ''].filter(Boolean).join(' · ');
+    head.append(el('h2', '', 'Character'), el('span', 'count', who));
+    card.append(head);
+
+    const sets = setView(game.setProgress);
+    const worn = this.wornSlots(sets);
+    const slots = [...worn.armor, worn.outfit];
+    const half = Math.ceil(slots.length / 2);
+    const left = el('div', 'worn doll-col'), right = el('div', 'worn doll-col');
+    left.append(...slots.slice(0, half));
+    right.append(...slots.slice(half));
+    const stage = el('div', 'doll-stage');
+    const figure = el('canvas', 'doll-figure');
+    figure.width = PREVIEW_WIDTH;
+    figure.height = PREVIEW_HEIGHT;
+    let drawn = false;
+    try {
+      drawn = renderFigureToCanvas(figure, buildPlayerFigureDescriptor(game), true);
+    } catch {
+      // no WebGL: the slots still show what is worn
+    }
+    if (drawn) stage.append(figure);
+    const doll = el('div', 'doll');
+    doll.append(left, stage, right);
+    card.append(doll);
+
+    const stats = el('div', 'doll-stats');
+    const stat = (label, value, tip) => {
+      const box = el('div', '');
+      if (tip) box.dataset.tip = tip;
+      box.append(el('b', '', value), el('small', '', label));
+      return box;
+    };
+    stats.append(
+      stat('Armor', String(game.defense)),
+      stat('Stops', `${Math.round(armourBlock(game.defense) * 100)}%`, 'The part of each hit that your armor stops'),
+      stat('Coins', String(game.inv.coins ?? 0), 'Glade coins: kept in your purse, they take no bag space'),
+    );
+    card.append(stats);
+    const line = this.setLine(sets);
+    if (line) card.append(line);
+    return card;
+  }
+
+  /**
+   * The phone's right card: the backpack or the crafting list, chosen with two tabs in its header.
+   *
+   * How: The Backpack side holds the open chest (if any), the bag and the pinned hotbar with the
+   * discard slot at its end, ten slots to a row. The Crafting side holds `craftingBody()`: a rail of
+   * groups and a list of recipes, each made with one tap on Craft.
+   * Why: A phone has no room for the bag and the recipes at the same time. One card with two tabs
+   * gives each of them the full width.
+   *
+   * @returns {[HTMLElement, HTMLElement|null]} The `.card.pack` element and its recipe list (`null` on the Backpack side).
+   */
+  renderPack() {
+    const game = this.game, inv = game.inv;
+    const craft = this.view === 'craft';
+    const card = el('div', 'card pack ' + (craft ? 'crafting' : 'inventory'));
+    const stations = game.stationsNear();
+
+    const head = el('header', 'pack-head');
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'tablist');
+    for (const [id, label] of [['pack', this.chest ? this.chestTitle : 'Backpack'], ['craft', 'Crafting']]) {
+      const b = el('button', 'chip' + (id === this.view ? ' active' : ''), label);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(id === this.view));
+      b.addEventListener('click', () => {
+        if (this.view === id) return;
+        this.view = id;
+        this.render();
+      });
+      seg.append(b);
+    }
+    head.append(seg);
+    if (craft) head.append(this.stationBadges(stations));
+    else {
+      const sort = el('button', 'chip', 'Sort');
+      sort.addEventListener('click', () => game.sortInventory());
+      head.append(el('span', 'count', `${inv.slots.filter(Boolean).length}/${game.endlessBag ? '∞' : game.capacity}`), sort);
+    }
+    head.append(this.closeButton());
+    card.append(head);
+
+    if (craft) {
+      const [main, list] = this.craftingBody(stations);
+      card.append(main);
+      return [card, list];
+    }
+    const scrollArea = el('div', 'inv-scroll');
+    if (this.chest) scrollArea.append(...this.chestSection(), el('h3', 'group-title', 'Backpack'));
+    scrollArea.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest, 'storage', { scrollable: true }));
+    const bar = this.grid(inv, range(HOTBAR), this.chest, 'hotbar-row');
+    bar.append(this.trashSlot());
+    card.append(scrollArea, bar);
+    return [card, null];
+  }
+
+  /**
    * Renders the left Inventory card with a scrollable bag/gear region and a persistently pinned
    * 9-slot hotbar footer.
    *
@@ -301,21 +538,7 @@ export class Panels {
     const game = this.game, inv = game.inv;
     const card = el('div', 'card inventory');
     const scrollArea = el('div', 'inv-scroll');
-    if (this.chest) {
-      const head = el('header');
-      head.append(el('h2', '', this.chestTitle));
-      const all = el('button', 'chip take-all', 'Take all');
-      all.disabled = !this.chest.slots.some(Boolean);
-      all.addEventListener('click', () => {
-        // an emptied dropped pack is gone from the world and an emptied hoard is spent, so its view closes too
-        if (game.takeAll(this.chest, this.chestPos) && !game.world.getAt(this.chestPos.x, this.chestPos.z, this.chestPos.l ?? 0)?.items) {
-          this.chest = null;
-          this.render();
-        }
-      });
-      head.append(all);
-      scrollArea.append(head, this.grid(this.chest, range(this.chest.slots.length), inv, '', { scrollable: true }));
-    }
+    if (this.chest) scrollArea.append(...this.chestSection());
 
     const head = el('header');
     const purse = el('span', 'purse');
@@ -330,58 +553,15 @@ export class Panels {
     scrollArea.append(head);
 
     const worn = el('div', 'worn');
-    const wornSlots = wornView({ armor: game.armor.slots, outfit: game.outfit });
     const sets = setView(game.setProgress);
-    wornSlots.armor.forEach(({ label, slot: piece, index }) => {
-      const slot = el('div', 'slot');
-      slot.dataset.label = label;
-      renderSlot(slot, piece);
-      // a piece of a set being built is marked in the set's colour
-      const made = piece && setOf(piece.id) && sets.find((s) => s.id === setOf(piece.id).id && s.count >= PART_PIECES);
-      if (made) {
-        slot.classList.add('set-piece');
-        slot.style.setProperty('--set', made.colour);
-      }
-      slot.addEventListener('mousedown', () => game.clickArmor(index));
-      worn.append(slot);
-    });
-    // the physical outfit sits apart from protective armor: its perk is separate from armor and enhancements
-    const outfitSlot = el('div', 'slot outfit-slot');
-    outfitSlot.dataset.label = wornSlots.outfit.label;
-    renderSlot(outfitSlot, wornSlots.outfit.slot);
-    if (!wornSlots.outfit.slot) outfitSlot.dataset.tip = wornSlots.outfit.empty;
-    outfitSlot.setAttribute('role', 'button');
-    outfitSlot.setAttribute('aria-label', wornSlots.outfit.slot ? `Outfit: ${ITEMS[wornSlots.outfit.slot.id].name}` : 'Outfit slot, empty');
-    outfitSlot.addEventListener('mousedown', () => game.clickOutfit());
-    worn.append(outfitSlot);
+    const wornSlots = this.wornSlots(sets);
+    worn.append(...wornSlots.armor, wornSlots.outfit);
     worn.append(el('b', 'armor-total', `Armor ${game.defense} · stops ${Math.round(armourBlock(game.defense) * 100)}%`));
-    const trash = el('div', 'slot trash', '✕');
-    trash.dataset.label = 'discard';
-    trash.dataset.tip ='Pick up a stack and click here to throw it away';
-    trash.addEventListener('mousedown', () => {
-      const item = game.cursor;
-      if (!item) return;
-      playDiscardDissolve(trash, item);
-      game.trashCursor();
-    });
-    worn.append(trash);
+    worn.append(this.trashSlot());
     scrollArea.append(worn);
     // the armor sets being worn: how many pieces, and what that gives
-    if (sets.length) {
-      const line = el('div', 'set-line');
-      for (const s of sets) {
-        const chip = el('span', 'set-chip' + (s.complete ? ' full' : '') + (s.tier ? '' : ' idle'));
-        chip.style.setProperty('--set', s.colour);
-        const img = el('img');
-        img.src = badgeURL(s.id);
-        img.alt = '';
-        chip.append(img, el('b', '', s.name), el('i', '', s.status));
-        chip.tip = { name: s.name + ' set', count: 1, kind: 'Armor set · ' + s.status + ' worn', stats: [], color: s.colour, note: s.text, set: { id: s.id, name: 'Bonuses', colour: s.colour, lines: s.lines.map((l) => (l.active ? '✓ ' : '') + l.text) } };
-        chip.classList.add('has-tip');
-        line.append(chip);
-      }
-      scrollArea.append(line);
-    }
+    const line = this.setLine(sets);
+    if (line) scrollArea.append(line);
 
     // Only the slots you can carry are shown: a worn bag adds rows.
     // Bag storage sits inside `.inv-scroll` while the 9-slot hotbar stays pinned at the bottom.
@@ -460,6 +640,12 @@ export class Panels {
     craft.disabled = !can;
     craft.addEventListener('click', (e) => game.quickCraft(r, e.shiftKey ? 10 : 1));
     row.append(body, craft);
+    if (this.phone && can) {
+      const many = el('button', 'craft-btn many', '×10');
+      many.setAttribute('aria-label', `Craft up to 10 ${ITEMS[r.out].name}`);
+      many.addEventListener('click', () => game.quickCraft(r, 10));
+      row.append(many);
+    }
     return row;
   }
 
@@ -892,24 +1078,53 @@ export class Panels {
     if (!shown) list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet.' : 'Nothing in this group.'));
   }
 
-  renderCrafting() {
-    const game = this.game;
-    const stations = game.stationsNear();
-    const card = el('div', 'card crafting');
-
-    const head = el('header');
-    head.append(el('h2', '', 'Crafting'));
+  /** The two badges that say which crafting stations are near. */
+  stationBadges(stations) {
     const badges = el('div', 'badges');
     for (const station of ['workbench', 'campfire']) {
       const on = stations.has(station);
       badges.append(el('span', 'badge' + (on ? ' on' : ''), on ? `✓ At ${station}` : `No ${station}`));
     }
+    return badges;
+  }
+
+  /** The button that closes the panel. */
+  closeButton() {
     const close = el('button', 'close', '✕');
     close.dataset.tip ='Close (Tab or Esc)';
+    close.setAttribute('aria-label', 'Close');
     close.addEventListener('click', () => this.hide());
-    head.append(badges, close);
-    card.append(head);
+    return close;
+  }
 
+  /**
+   * The desktop crafting card: its header, then `craftingBody()`.
+   *
+   * @returns {[HTMLElement, HTMLElement]} The `.card.crafting` element and its recipe list.
+   */
+  renderCrafting() {
+    const stations = this.game.stationsNear();
+    const card = el('div', 'card crafting');
+    const head = el('header');
+    head.append(el('h2', '', 'Crafting'), this.stationBadges(stations), this.closeButton());
+    card.append(head);
+    const [main, list] = this.craftingBody(stations);
+    card.append(main);
+    return [card, list];
+  }
+
+  /**
+   * The crafting groups and the recipes of the chosen group.
+   *
+   * How: Builds `.craft-main`: the `.tabs` rail of groups, then `.craft-pane` with the "only what I
+   * can make" box, the group's filter chips and the scrolling `.list` of recipes.
+   * Why: The desktop card and the phone's Crafting tab show the same content in different frames.
+   *
+   * @param {Set<string>} stations - Crafting stations near the player.
+   * @returns {[HTMLElement, HTMLElement]} The `.craft-main` element and its recipe list.
+   */
+  craftingBody(stations) {
+    const game = this.game;
     const tabs = el('div', 'tabs');
     for (const [id, label] of TABS) {
       const b = el('button', 'chip' + (id === this.tab ? ' active' : ''), label);
@@ -919,7 +1134,10 @@ export class Panels {
       });
       tabs.append(b);
     }
-    card.append(tabs);
+    // The groups sit in a rail and the recipes in a pane, so a phone shows both at once (style.css).
+    const main = el('div', 'craft-main');
+    const pane = el('div', 'craft-pane');
+    main.append(tabs, pane);
 
     const only = el('label', 'only');
     const box = el('input');
@@ -929,13 +1147,18 @@ export class Panels {
       this.onlyReady = box.checked;
       this.render();
     });
-    only.append(box, 'Only show what I can make');
-    card.append(only);
+    // a phone shows the short label, beside the filter chips (style.css)
+    const onlyText = el('span', 'only-text', 'Only show what I can make');
+    onlyText.dataset.short = 'Can make';
+    only.append(box, onlyText);
+    const top = el('div', 'pane-top');
+    top.append(only);
+    pane.append(top);
 
     if (this.tab === 'enhance') {
       // enhancements go on whatever tool, weapon, armor, or clothing outfit is in hand
       const held = game.held, def = held ? ITEMS[held.id] : null;
-      card.append(el('p', 'note', def && (def.uses || def.outfit || (def.armor && def.armor !== 'back'))
+      pane.append(el('p', 'note keep held', def && (def.uses || def.outfit || (def.armor && def.armor !== 'back'))
         ? `In hand: ${def.name}${held.e ? ' (' + ENHANCEMENTS[held.e].name + ')' : ''}. A new enhancement replaces the old one.`
         : 'Hold a tool, weapon, piece of armour, or clothing outfit in your hotbar, then choose a rune or enhancement to inscribe.'));
       const list = el('div', 'list');
@@ -1037,39 +1260,39 @@ export class Panels {
         row.append(gem, body, apply);
         list.append(row);
       }
-      card.append(list);
-      return [card, list];
+      this.pinFilters(pane, list);
+      return [main, list];
     }
     if (this.tab === 'vehicles') {
       const list = el('div', 'list');
       this.vehicleGroups(list, stations);
-      card.append(list);
-      card.append(el('p', 'note keep', 'With the frame and every part in your pack, Assemble builds the vehicle. Or set the frame down and fit each part with Use (F).'));
-      return [card, list];
+      this.pinFilters(pane, list);
+      pane.append(el('p', 'note keep', 'With the frame and every part in your pack, Assemble builds the vehicle. Or set the frame down and fit each part with Use (F).'));
+      return [main, list];
     }
     if (this.tab === 'armor') {
       const list = el('div', 'list');
       this.armorGroups(list, stations);
-      card.append(list);
-      card.append(el('p', 'note', 'Open a set to craft its six pieces, or press Equip to wear pieces from your pack.'));
-      return [card, list];
+      this.pinFilters(pane, list);
+      pane.append(el('p', 'note', 'Open a set to craft its six pieces, or press Equip to wear pieces from your pack.'));
+      return [main, list];
     }
     if (this.tab === 'weapons') {
       const list = el('div', 'list');
       this.weaponGroups(list, stations);
-      card.append(list);
-      card.append(el('p', 'note', 'Every weapon is registered here with its hunt, mercenary, NPC, or quest source. Story & quest weapons appear once their quest is obtained.'));
-      return [card, list];
+      this.pinFilters(pane, list);
+      pane.append(el('p', 'note', 'Every weapon is registered here with its hunt, mercenary, NPC, or quest source. Story & quest weapons appear once their quest is obtained.'));
+      return [main, list];
     }
     if (this.tab === 'food' || this.tab === 'ore') {
       const list = el('div', 'list');
       this.resourceTab(list, this.tab, stations);
-      card.append(list);
+      this.pinFilters(pane, list);
       const note = this.tab === 'food'
         ? (game.dev ? 'DEV MODE: Every food is listed. Craft cooked meals at a campfire, or Take raw foraged, grown, and caught food. Hold Shift for ×10.' : 'Cooked meals need a campfire. Foraged, grown, and caught food is eaten straight from your pack.')
         : (game.dev ? 'DEV MODE: Every ore, bar, and gem is listed. Smelt bars at a campfire, or Take raw ore. Hold Shift for ×10.' : 'Mine ore from rocks, then smelt bars at a campfire.');
-      card.append(el('p', 'note', note));
-      return [card, list];
+      pane.append(el('p', 'note', note));
+      return [main, list];
     }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
     const shown = RECIPES.filter((r) => game.knowsRecipe(r) && (this.tab === 'all' || categoryOf(r) === this.tab) && (!this.onlyReady || ready.get(r)));
@@ -1090,6 +1313,7 @@ export class Panels {
             btn.textContent = 'Locked';
             btn.disabled = true;
           }
+          row.querySelector('.many')?.remove();
           list.append(row);
         }
       }
@@ -1114,9 +1338,25 @@ export class Panels {
       }
     }
     if (!list.children.length) list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
-    card.append(list);
-    card.append(el('p', 'note', game.dev ? 'DEV MODE: All items are unlocked and free to craft or take. Hold Shift for ×10.' : 'Pick a recipe and press Craft. Hold Shift to make 10.'));
-    return [card, list];
+    this.pinFilters(pane, list);
+    pane.append(el('p', 'note', game.dev ? 'DEV MODE: All items are unlocked and free to craft or take. Hold Shift for ×10.' : 'Pick a recipe and press Craft. Hold Shift to make 10.'));
+    return [main, list];
+  }
+
+  /**
+   * Adds the recipe list to the crafting pane, with the list's filter chips pinned above it.
+   *
+   * How: Moves a `.weapon-class-tabs` bar (weapon classes, armor tier bands) out of the scrolling
+   * `.list` and into the pane's `.pane-top` row, after the "only what I can make" box.
+   * Why: On a phone the list is short. A filter bar that scrolls away with the recipes is hard to reach.
+   *
+   * @param {HTMLElement} pane - The `.craft-pane` element.
+   * @param {HTMLElement} list - The scrollable `.list` of recipes.
+   */
+  pinFilters(pane, list) {
+    const bar = list.querySelector(':scope > .weapon-class-tabs');
+    if (bar) pane.querySelector('.pane-top').append(bar);
+    pane.append(list);
   }
 
   /**
@@ -1132,12 +1372,30 @@ export class Panels {
   render() {
     this.renderCursor();
     if (!this.open) return;
-    const scroll = this.root.querySelector('.list')?.scrollTop ?? 0;
+    // a new group or filter starts at the top of its list; the same one keeps its place
+    const listKey = `${this.view}|${this.tab}|${this.weaponClass}|${this.armorTier}`;
+    const scroll = listKey === this.listKey ? this.root.querySelector('.list')?.scrollTop ?? 0 : 0;
+    this.listKey = listKey;
+    const strips = ['.tabs', '.weapon-class-tabs'].map((sel) => {
+      const strip = this.root.querySelector('.crafting ' + sel);
+      return [sel, strip?.scrollLeft ?? 0, strip?.scrollTop ?? 0];
+    });
     const invScroll = this.root.querySelector('.inv-scroll')?.scrollTop ?? 0;
     const stored = this.root.querySelector('.storage')?.scrollTop ?? 0;
-    const [crafting, list] = this.renderCrafting();
-    this.root.replaceChildren(this.renderInventory(), crafting);
-    list.scrollTop = scroll;
+    // a phone gets one window: the character on the left, the backpack or crafting on the right
+    this.phone = phoneLayout();
+    this.root.classList.toggle('phone', this.phone);
+    const [crafting, list] = this.phone ? this.renderPack() : this.renderCrafting();
+    this.root.replaceChildren(this.phone ? this.renderCharacter() : this.renderInventory(), crafting);
+    if (list) list.scrollTop = scroll;
+    // the tab rail and the filter chips scroll on a phone: keep their place, with the chosen chip in view
+    for (const [sel, left, top] of strips) {
+      const strip = crafting.querySelector(sel);
+      if (!strip) continue;
+      strip.scrollLeft = left;
+      strip.scrollTop = top;
+      keepInView(strip, strip.querySelector('.active'));
+    }
     const nextInvScroll = this.root.querySelector('.inv-scroll');
     if (nextInvScroll) nextInvScroll.scrollTop = invScroll;
     const nextStored = this.root.querySelector('.storage');

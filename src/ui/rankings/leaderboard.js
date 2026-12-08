@@ -48,6 +48,9 @@ const el = (tag, cls, text) => {
   return e;
 };
 
+// Ask for every player in one read: the board lists all of them, not a top 50.
+const ALL_PLAYERS = 1000;
+
 const TROPHY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>';
 
 /**
@@ -196,7 +199,7 @@ export class Leaderboard {
     this.loading = true;
     this.cloudError = null;
     this.render();
-    const res = await this.fetchFn({ category: this.category, limit: 50 });
+    const res = await this.fetchFn({ category: this.category, limit: ALL_PLAYERS });
     if (seq !== this.requestSeq) return;
     this.loading = false;
     this.cloudMode = res?.mode ?? 'error';
@@ -291,6 +294,7 @@ export class Leaderboard {
     const earnedCount = milestones.filter((m) => m.earned).length;
 
     const card = el('div', 'lb-card');
+    card.dataset.scope = this.scope;
 
     // ---- Header ----
     const head = el('header', 'lb-head');
@@ -319,13 +323,14 @@ export class Leaderboard {
     titleGroup.append(crest, heading, pill);
 
     const actions = el('div', 'lb-head-actions');
-    const refreshBtn = el('button', 'lb-btn', this.syncing ? 'Syncing…' : this.cloudState.enabled ? 'Sync & Refresh' : 'Refresh');
+    const refreshBtn = el('button', 'lb-btn lb-sync', this.syncing ? 'Syncing…' : this.cloudState.enabled ? 'Sync & Refresh' : 'Refresh');
     refreshBtn.type = 'button';
     refreshBtn.disabled = this.loading || this.syncing;
     refreshBtn.addEventListener('click', () => this.syncAndRefresh());
 
-    const closeBtn = el('button', 'lb-btn', 'Close (Esc)');
+    const closeBtn = el('button', 'lb-btn lb-close', 'Close (Esc)');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', () => this.hide());
 
     actions.append(refreshBtn, closeBtn);
@@ -369,6 +374,9 @@ export class Leaderboard {
     scoreBox.append(el('small', '', 'Glory Score'), el('b', '', `${formatNumber(live.score)} pts`));
     const mileBox = el('div', 'lb-stat-box');
     mileBox.append(el('small', '', 'Accomplishments'), el('b', '', `${earnedCount} / ${ACCOMPLISHMENT_MILESTONES.length}`));
+    // a phone shows a shorter label (see leaderboard.css)
+    scoreBox.firstChild.dataset.short = 'Glory';
+    mileBox.firstChild.dataset.short = 'Trophies';
     bRight.append(scoreBox, mileBox);
 
     banner.append(bLeft, bRight);
@@ -429,7 +437,25 @@ export class Leaderboard {
     }
     card.append(body);
 
+    // Keep the place in the list when only a row opens or new rows arrive; a new view starts at the top.
+    const viewKey = `${this.scope}|${this.category}|${this.milestoneFilter}`;
+    const keep = viewKey === this.viewKey;
+    const bodyTop = keep ? this.root.querySelector('.lb-body')?.scrollTop ?? 0 : 0;
+    const catsLeft = this.root.querySelector('.lb-categories')?.scrollLeft ?? 0;
+    this.viewKey = viewKey;
+
     this.root.replaceChildren(card);
+    body.scrollTop = bodyTop;
+    const cats = card.querySelector('.lb-categories');
+    if (cats) {
+      cats.scrollLeft = catsLeft;
+      const on = cats.querySelector('.lb-cat-btn.active');
+      if (on) {
+        const left = on.offsetLeft - cats.offsetLeft;
+        if (left < cats.scrollLeft) cats.scrollLeft = left - 8;
+        else if (left + on.offsetWidth > cats.scrollLeft + cats.clientWidth) cats.scrollLeft = left + on.offsetWidth - cats.clientWidth + 8;
+      }
+    }
   }
 
   /**
@@ -446,7 +472,7 @@ export class Leaderboard {
       } else if (!this.cloudState.enabled) {
         container.append(el('p', 'lb-note', 'Showing your saved worlds on this device. Connect Supabase to rank against players across all worlds.'));
       } else if (this.cloudMode === 'legacy') {
-        container.append(el('p', 'lb-note', 'Showing live cloud progress. Run supabase/leaderboard.sql in Supabase to show account names and full accomplishment stats.'));
+        container.append(el('p', 'lb-note', 'Names are not set up yet. Run supabase/leaderboard.sql in Supabase to show account names and full stats.'));
       }
     } else {
       container.append(el('p', 'lb-note', 'Compare your hero against Oswin Lastlight and the top Mercenaries and Guild Enforcers of this world.'));
@@ -458,6 +484,7 @@ export class Leaderboard {
     }
 
     const list = el('div', 'lb-list');
+    list.dataset.category = ranked.category?.id ?? this.category;
     for (const row of ranked.rows) {
       const topCls = row.rank <= 3 ? ` top-${row.rank}` : '';
       const selfCls = row.isSelf ? ' self' : '';
@@ -480,12 +507,15 @@ export class Leaderboard {
       if (row.isSelf) whoTop.append(el('span', 'lb-tag you', row.isLive ? 'You · Live' : 'You'));
       if (row.titanBound) whoTop.append(el('span', 'lb-tag titan', 'Titan Bound'));
       if (row.defeated) whoTop.append(el('span', 'lb-tag beaten', 'Defeated'));
+      if (row.isGuest) whoTop.append(el('span', 'lb-tag', 'Guest'));
 
+      const noWorld = row.hasWorld === false && !row.isLive;
+      wrap.classList.toggle('no-world', noWorld);
       const subItems = [];
       if (row.username && row.username !== row.characterName) subItems.push(row.username);
       if (row.displayTitle) subItems.push(row.displayTitle);
-      subItems.push(`Lv ${formatNumber(row.level)}`);
-      subItems.push(`Day ${formatNumber(row.day)}`);
+      if (noWorld) subItems.push('No world yet');
+      else subItems.push(`Lv ${formatNumber(row.level)}`, `Day ${formatNumber(row.day)}`);
       if (row.source === 'local' && !row.isLive) subItems.push(`Slot ${row.slot}`);
       const ago = timeAgo(row.updatedAt);
       if (row.source === 'cloud' && !row.isLive && ago) subItems.push(ago);
