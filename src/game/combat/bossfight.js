@@ -20,7 +20,7 @@
  * and four parts of it the seals held back, awake again (`UNMADE_TITLES`). Those four unlock at its
  * gates, two at each (`gate` on the skill), so the last fight in the game escalates as it goes.
  */
-import { isGreat, SHOTS } from '../creatures/mythics.js';
+import { isBoss, SHOTS } from '../creatures/mythics.js';
 
 export const HIT_CEILING = { legendary: 0.08, mythical: 0.05, abomination: 0.04, absolute: 0.03 };
 export const GATES = [2 / 3, 1 / 3];
@@ -109,10 +109,10 @@ const BESPOKE_TITLES = Object.freeze({
  */
 export const UNMADE_TITLES = Object.freeze(['Unsealed Might', 'Rootless Stride', 'Stillness Broken', 'Weight of the Depths', 'Sweeping Gaze', 'Old Hunger', 'Commanding Voice', 'Twelve Seals Breaking']);
 
-const tierOf =(spec) => (spec && isGreat(spec.tier) ? spec.tier : null);
+const hitCeiling = (spec) => HIT_CEILING[spec.tier] ?? HIT_CEILING.legendary;
 
 // The most one blow can take from a creature of this kind, or Infinity for a lesser one.
-export const ceilingOf = (spec) => (tierOf(spec) ? HIT_CEILING[spec.tier] * spec.hp : Infinity);
+export const ceilingOf = (spec) => (isBoss(spec) ? hitCeiling(spec) * spec.hp : Infinity);
 
 // How many gates a creature at this health has already passed.
 export const gatesPassed = (hp, max) => GATES.filter((g) => hp <= g * max + 1e-9).length;
@@ -338,15 +338,15 @@ export function nextBossSkill(e, spec) {
 // What a blow of `amount` takes from great creature `e` (whose kind is `spec`), and whether it
 // reached a gate and should rally. Keeps e.gate, the gates passed. A lesser creature takes all of it.
 export function guardBlow(e, spec, amount) {
-  if (!tierOf(spec) || !(amount > 0)) return { taken: Math.max(0, amount), guarded: false, rally: false };
+  if (!isBoss(spec) || !(amount > 0)) return { taken: Math.max(0, amount), guarded: false, rally: false };
   const max = spec.hp;
   let taken = amount, guarded = false;
   if (e.rally > 0) {
     taken *= RALLY_TAKES;
     guarded = true;
   }
-  if (taken > HIT_CEILING[spec.tier] * max) {
-    taken = HIT_CEILING[spec.tier] * max;
+  if (taken > hitCeiling(spec) * max) {
+    taken = hitCeiling(spec) * max;
     guarded = true;
   }
   if (e.disaster) return { taken, guarded, rally: false };

@@ -174,8 +174,9 @@ export class CampSmoke {
     this.ward.visible = !!camp && g.isNight && Math.hypot(g.player.x - camp.x, g.player.z - camp.z) < 100;
     if (this.ward.visible) {
       this.ward.position.set(camp.x + 0.5, camp.h, camp.z + 0.5);
-      this.shell.scale.set(camp.radius, CAMP_WARD_HEIGHT, camp.radius);
-      this.ring.scale.set(camp.radius, 1, camp.radius);
+      const radius = camp.wardRadius ?? camp.radius;
+      this.shell.scale.set(radius, CAMP_WARD_HEIGHT, radius);
+      this.ring.scale.set(radius, 1, radius);
       this.shell.material.uniforms.time.value = this.clock;
       const pulse = 0.5 + 0.5 * Math.sin(this.clock * 2.6);
       const totem = camp.totem;

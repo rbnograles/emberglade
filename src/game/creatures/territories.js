@@ -1,5 +1,5 @@
 import { hash2 } from '../../core/noise.js';
-import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf, canAttackAir } from './mythics.js';
+import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isBoss, isTwelve, levelOf, canAttackAir } from './mythics.js';
 import { allowsTerritoryLevel, regionOf } from '../../world/geography/regions.js';
 import { bodyOf, hitBodyOf, seaSubmergeY } from '../simulation/game.js';
 import { WATER_Y } from '../../world/generation/worldgen.js';
@@ -69,13 +69,13 @@ export const TERRITORY_RADIUS = 25; // tiles: the ground the smallest of them ke
 export const ARENA_PER_SIZE = 9, ARENA_MAX = 90; // tiles of arena for each unit of a creature's size, and the most any has
 export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
 const PHONE_DISCOVERY_MARGIN = 32; // tiles beyond the arena edge to warn a player on approach
-export const RETURN_DAYS = { legendary: 5, mythical: 10, abomination: 15, absolute: 20 }; // a slain one comes back after this long
+export const RETURN_DAYS = { unique: 5, legendary: 5, mythical: 10, abomination: 15, absolute: 20 }; // a slain one comes back after this long
 const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
 const GREAT = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
 const ABOMINATION_CHANCE = 0.05; // a country's Abomination takes one of its territories this rarely
 // the creatures of a country that keep territories in it: its great creatures but the Twelve, who
 // keep sites of their own; and of those, its Abominations and the rest
-const keepers = (biome) => [...(MYTHICS_OF[biome] ?? []), ...(DENIZENS_OF[biome] ?? [])].filter((k) => isGreat(GREAT[k].tier) && !isTwelve(k));
+const keepers = (biome) => [...(MYTHICS_OF[biome] ?? []), ...(DENIZENS_OF[biome] ?? [])].filter((k) => !isTwelve(k) && isBoss(GREAT[k]));
 const ordinary = (biome) => keepers(biome).filter((k) => GREAT[k].tier !== 'abomination');
 const abominations = (biome) => keepers(biome).filter((k) => GREAT[k].tier === 'abomination');
 
@@ -86,7 +86,7 @@ export const pitDepth = (kind) => Math.ceil(hitBodyOf(kind).h) + PIT_HEADROOM;
 // The deepest pit of all, so a lookup knows how far round a territory to search. Worked out on first
 // use: game.js, which hitBodyOf comes from, imports this module.
 let pitReachMax = 0;
-const deepestReach = () => pitReachMax || (pitReachMax = pitReach(Math.max(...Object.keys(GREAT).filter((k) => isGreat(GREAT[k].tier)).map(pitDepth))));
+const deepestReach = () => pitReachMax || (pitReachMax = pitReach(Math.max(...Object.keys(GREAT).filter((k) => isBoss(GREAT[k])).map(pitDepth))));
 
 // A land territory's pit, worked out once: its floor sits pitDepth under the land at its middle, and
 // its stair leaves the first of PIT_WAYS ways (the first tried rolled from the seed) that comes up on

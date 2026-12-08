@@ -35,7 +35,7 @@ import { Law, TOWERS_AT } from '../settlements/law.js';
 import { Mercenaries, damageMultiplier } from '../settlements/mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from '../settlements/garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite, ONE_TIME_MONSTERS, DEWHAVEN_BOSS_KIND } from '../creatures/mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isBoss, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite, ONE_TIME_MONSTERS, DEWHAVEN_BOSS_KIND } from '../creatures/mythics.js';
 import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt, castleRebuiltAt } from '../../world/settlements/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../../world/generation/worldgen.js';
 import { RCELL } from '../../world/geography/region-map.js';
@@ -335,7 +335,7 @@ const hitSource = (how) => (how.thorns ? 'thorns' : how.skill ? 'skill' : how.ra
 // times tall, so legs, wings, head and tail all count, not only a post at its middle.
 export const hitBodyOf = (kind) => {
   const spec = ENEMY_KINDS[kind], size = spec?.size ?? 1, r = bodyOf(kind) + 0.15, h = 0.9 * size;
-  return spec && isGreat(spec.tier) ? { r: Math.max(r, 1.1 * size), h: Math.max(h, 2 * size) } : { r, h };
+  return spec && isBoss(spec) ? { r: Math.max(r, 1.1 * size), h: Math.max(h, 2 * size) } : { r, h };
 };
 
 /**
@@ -360,7 +360,7 @@ export const wardBodyOf = (kind) => resolveWardBody(kind, hitBodyOf(kind));
  * ocean surface (`WATER_Y`) at a depth where its entire 3D mesh remains visible above the seabed.
  *
  * How:
- * - For great sea creatures (`spec.sea && isGreat(spec.tier)`), sets `ceiling = WATER_Y - hitBodyOf(kind).h - 0.2`
+ * - For great sea creatures (`spec.sea && isBoss(spec)`), sets `ceiling = WATER_Y - hitBodyOf(kind).h - 0.2`
  *   so the boss glides just beneath the waves for maximum silhouette clarity, and clamps `floor` above
  *   `bed + 0.5` whenever the ocean basin is deep enough (`bed + 0.5 <= ceiling`).
  * - For regular sea creatures (`snapper`), uses the full rendered vertical height (`>= 1.45` tiles)
@@ -380,7 +380,7 @@ export const wardBodyOf = (kind) => resolveWardBody(kind, hitBodyOf(kind));
  */
 export function seaSubmergeY(kind, bed = -6, want = null) {
   const spec = ENEMY_KINDS[kind];
-  if (spec?.sea && isGreat(spec.tier)) {
+  if (spec?.sea && isBoss(spec)) {
     const h = hitBodyOf(kind).h;
     const ceiling = WATER_Y - h - 0.2;
     const floor = bed + 0.5 <= ceiling ? Math.max(bed + 0.5, ceiling - 2.0) : ceiling;
@@ -6226,7 +6226,7 @@ export class Game {
     if (t.water || t.lava) return null;
     const list = (DENIZENS_OF[t.biome] ?? []).filter((k) => {
       const lv = levelOf(k, DENIZENS[k].tier);
-      return !isGreat(DENIZENS[k].tier) && lv <= this.progress.level + ROAM_BELOW && lv <= regionCap(t.biome);
+      return !DENIZENS[k].territorial && lv <= this.progress.level + ROAM_BELOW && lv <= regionCap(t.biome);
     });
     if (!list.length) return null;
     const kind = list[(Math.random() * list.length) | 0];
@@ -6357,7 +6357,7 @@ export class Game {
     }
     const golems = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mountain).length;
     // the great creatures (at home, at a disaster or called out by a hunt) do not count against the night's spawns
-    const great = this.enemies.filter((e) => isGreat(ENEMY_KINDS[e.kind].tier) && !ENEMY_KINDS[e.kind].sea).length;
+    const great = this.enemies.filter((e) => isBoss(ENEMY_KINDS[e.kind]) && !ENEMY_KINDS[e.kind].sea).length;
     // the wanderers: one abroad at a time as well, not counting any that a hunt has called out
     const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest && !e.home).length;
     if (!inDungeon && this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
@@ -6453,7 +6453,7 @@ export class Game {
       const inArena = home ? Math.hypot(p.x - home.x, p.z - home.z) <= arenaR : false;
       const inside = !home || enraged || inArena;
       // land creatures hunt at night; sea creatures hunt swimmers (and great sea bosses hunt boats/ships/subs too) plus capable aerial intruders
-      const great = isGreat(spec.tier);
+      const great = isBoss(spec);
       const boss = great || !!e.dungeon?.isBoss;
       const guardingBoss = boss && !e.unleashed && !e.disaster;
       // The spawn is the safe spot chosen for the seal, territory or boss chamber.
@@ -7056,7 +7056,7 @@ export class Game {
 
   // A shot from a tower or an archer lands. A great creature shrugs off most of it.
   defenderHit(e, amount, ux, uz) {
-    this.harmEnemy(e, amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1));
+    this.harmEnemy(e, amount * (isBoss(ENEMY_KINDS[e.kind]) ? DEFENDER_SHARE : 1));
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     e.stun = Math.max(e.stun ?? 0, 0.3);
     e.kx = ux * 4;
@@ -7191,12 +7191,12 @@ export class Game {
     // struck by a creature (or its spit) inside a village or castle: its people come to help
     const attacker = this.enemies.includes(from) ? from : from?.by;
     if (attacker) this.villagers.rally(attacker);
-    if (attacker && isGreat(ENEMY_KINDS[attacker.kind]?.tier)) attacker.engaged = ENGAGED; // on the boss bar
+    if (attacker && isBoss(ENEMY_KINDS[attacker.kind])) attacker.engaged = ENGAGED; // on the boss bar
     if (this.invulnerable || this.actives.immune) return;
     if (from && this.katana?.guardHit(from)) return; // a katana's guard, held up in front: blocked or deflected
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
-    const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isGreat(spec.tier);
+    const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isBoss(spec);
     const dodgeChance = this.dodgeChance;
     if (spec) {
       if (Math.random() < dodgeChance) {
@@ -7520,7 +7520,7 @@ export class Game {
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
     const def = this.held ? ITEMS[this.held.id] : null;
     const edge = this.held?.e;
-    const great = isGreat(ENEMY_KINDS[e.kind]?.tier);
+    const great = isBoss(ENEMY_KINDS[e.kind]);
     const greatMul = (def?.great && great ? def.great : 1) * (edge === 'soulfire' && great ? 1.15 : 1);
     const power = this.attackPower * greatMul * (opts.power ?? 1);
     if (edge === 'gloom') this.healPlayer(0.25 * this.heart, 'gloom leech');
@@ -7550,7 +7550,7 @@ export class Game {
       });
     }
     for (const o of others) if (this.enemies.includes(o)) {
-      const oGreat = (def?.great && isGreat(ENEMY_KINDS[o.kind]?.tier) ? def.great : 1) * (edge === 'soulfire' && isGreat(ENEMY_KINDS[o.kind]?.tier) ? 1.15 : 1);
+      const oGreat = (def?.great && isBoss(ENEMY_KINDS[o.kind]) ? def.great : 1) * (edge === 'soulfire' && isBoss(ENEMY_KINDS[o.kind]) ? 1.15 : 1);
       this.woundEnemy(o, this.attackPower * oGreat * cleave, edge, 0, 0, Math.min(0.6, stun), 0, { melee: true });
     }
     this.damageNonPlayerStructures(e.x, e.z, cleave ? 2.4 : 1.4, Math.max(1.5, this.attackPower * 0.25), { breakRoofFloor: false });
@@ -7564,7 +7564,7 @@ export class Game {
     if (e.trialFoe && !this.trials?.canDamageFoe(e.trialFoeId)) return 0;
     if (e.seated || e.rise < 1) return 0; // the Titan on its throne (finale.js)
     this.engage();
-    const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
+    const spec = ENEMY_KINDS[e.kind], great = isBoss(spec);
     // Expose weakness: every blow is the one it fears most
     const strikes = this.mod('exposeAll') && spec.weak ? spec.weak : edge;
     let amount = power * (strikes && spec.weak === strikes ? 1.5 + this.mod('weakEdge') : strikes && spec.resist === strikes && !how.pierce ? 0.5 : 1);
@@ -7959,7 +7959,7 @@ export class Game {
     for (const e of this.enemies) {
       const spec = ENEMY_KINDS[e.kind];
       const isDungeonBoss = !!e.dungeon?.isBoss;
-      if ((!isGreat(spec.tier) && !isDungeonBoss) || e.disaster || (!(e.engaged > 0) && !isDungeonBoss) || e.hp <= 0) continue;
+      if ((!isBoss(spec) && !isDungeonBoss) || e.disaster || (!(e.engaged > 0) && !isDungeonBoss) || e.hp <= 0) continue;
       const d = Math.hypot(e.x - p.x, e.z - p.z);
       const maxRange = isDungeonBoss ? 32 : 60;
       if (d < near && d < maxRange) [best, near] = [e, d];
@@ -8414,7 +8414,7 @@ export class Game {
   arrowHit(b, a) {
     const flat = Math.hypot(a.vx, a.vz) || 1;
     // a weapon made for giants (the siege arbalest) hits a great creature this many times as hard
-    const giant = a.great && b.enemy && isGreat(ENEMY_KINDS[b.enemy.kind].tier) ? a.great : 1;
+    const giant = a.great && b.enemy && isBoss(ENEMY_KINDS[b.enemy.kind]) ? a.great : 1;
     if (b.enemy) this.woundEnemy(b.enemy, a.damage * giant, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3, { ranged: true });
     else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
     else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);

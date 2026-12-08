@@ -22,7 +22,8 @@ describe('great creatures keep territories', () => {
     expect(list.length).toBeGreaterThan(8);
     expect(b.territories.near(0, 0, 3000)).toEqual(list);
     for (const t of list) {
-      expect(isGreat(t.tier), t.kind).toBe(true);
+      if (t.tier === 'unique') expect(['cockatrice', 'manticore', 'stormmare']).toContain(t.kind);
+      else expect(isGreat(t.tier), t.kind).toBe(true);
       expect(a.gen.settlementsNear(t.x, t.z, 60)).toEqual([]);
       expect(Math.hypot(t.x, t.z)).toBeGreaterThanOrEqual(150);
       const tile = a.gen.tile(Math.floor(t.x), Math.floor(t.z));
@@ -220,7 +221,7 @@ describe('the denizens of the countries', () => {
   });
 
   it('roam their own country when they are Unique, and only for someone near their level', () => {
-    const g = newGame(), roamers = kinds.filter((k) => !isGreat(DENIZENS[k].tier));
+    const g = newGame(), roamers = kinds.filter((k) => !DENIZENS[k].territorial);
     // somewhere in a country where some of them roam
     let spot = null;
     for (let r = 0; r < 3000 && !spot; r += 20) {
@@ -254,11 +255,11 @@ describe('the denizens of the countries', () => {
     }
   });
 
-  it('keep territories in their own country when they are Legendary or Mythical', () => {
+  it('keep territories in their own country when they do not roam', () => {
     const g = newGame(), held = g.territories.near(0, 0, 6000).filter((t) => DENIZENS[t.kind]);
     expect(held.length).toBeGreaterThan(5);
     for (const t of held) {
-      expect(isGreat(t.tier), t.kind).toBe(true);
+      expect(DENIZENS[t.kind].territorial).toBe(true);
       if (t.sea) expect(DENIZENS[t.kind].sea).toBe(true);
       else expect(DENIZENS_OF[g.gen.tile(Math.floor(t.x), Math.floor(t.z)).biome]).toContain(t.kind);
     }

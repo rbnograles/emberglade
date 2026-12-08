@@ -3,7 +3,7 @@
 // The Game owns one of these as `actives`; the view reads `shots`, `zones` and the events it emits.
 import { NODE, atRank } from '../progression/skilltree.js';
 import { ENEMY_KINDS, DAY_SECONDS } from '../simulation/game.js';
-import { isGreat, levelOf, gradeOf, TIERS } from '../creatures/mythics.js';
+import { isBoss, levelOf, gradeOf, TIERS } from '../creatures/mythics.js';
 import { ceilingOf, BURN_CEILING } from './bossfight.js';
 import { rangedOf, nextArrowSlot, shotPower, velocityAlong, ARROW_LIFE } from './archery.js';
 import { ITEMS } from '../equipment/items.js';
@@ -909,7 +909,7 @@ export class Actives {
     const radius = v('radius') ?? a.radius, struck = [];
     for (const b of this.within(p.x, p.z, radius, true)) {
       const d = Math.hypot(b.x - p.x, b.z - p.z) || 1;
-      const great = b.enemy && isGreat(ENEMY_KINDS[b.enemy.kind].tier) ? a.great ?? 1 : 1;
+      const great = b.enemy && isBoss(ENEMY_KINDS[b.enemy.kind]) ? a.great ?? 1 : 1;
       struck.push({ x: b.x, y: b.y, z: b.z, h: b.h });
       this.hit(b, power * (v('power') ?? 0) * great, { kx: (b.x - p.x) / d, kz: (b.z - p.z) / d, shove: a.knock ?? 2, stun: v('stun'), slow: v('slow'), edge: a.look === 'frost' ? 'frost' : null });
     }
@@ -931,7 +931,7 @@ export class Actives {
       this.game.toast('Nothing in front to strike');
       return false;
     }
-    const great = best.enemy && isGreat(ENEMY_KINDS[best.enemy.kind].tier) ? a.great ?? 1 : 1;
+    const great = best.enemy && isBoss(ENEMY_KINDS[best.enemy.kind]) ? a.great ?? 1 : 1;
     this.hit(best, power * v('power') * great, { kx: dx, kz: dz, shove: 8, stun: 0.6 });
     // the blow lands on what was struck, not on the cursor: the view needs where it stood and how tall it is
     this.game.emit('skillstrike', { id, look: a.look ?? id, x: p.x, y: p.y, z: p.z, tx: best.x, ty: best.y, tz: best.z, h: best.h ?? 1.6, dx, dz, great: great > 1 });
@@ -1219,7 +1219,7 @@ export class Actives {
   overawe(zn) {
     const tally = {};
     for (const b of this.within(zn.x, zn.z, zn.r, true)) {
-      const share = this.levelOfBody(b) / zn.will, great = !!b.enemy && isGreat(ENEMY_KINDS[b.enemy.kind].tier);
+      const share = this.levelOfBody(b) / zn.will, great = !!b.enemy && isBoss(ENEMY_KINDS[b.enemy.kind]);
       // a great creature never simply falls: the most it does is freeze
       const how = share < AWE.fell && !great ? 'fell' : share < AWE.froze ? 'froze' : share < AWE.fled ? 'fled' : share < AWE.weakened ? 'weakened' : 'enraged';
       this.awe(b, how, zn);
@@ -1383,7 +1383,7 @@ export class Actives {
   hit(b, amount, { kx = 0, kz = 0, shove = 0, stun = 0, slow = 0, fear = 0, burn = 0, edge = null, great: greatMul = 1 } = {}) {
     const g = this.game;
     if (b.enemy) {
-      const e = b.enemy, great = isGreat(ENEMY_KINDS[e.kind].tier);
+      const e = b.enemy, great = isBoss(ENEMY_KINDS[e.kind]);
       if (great) amount *= greatMul ?? 1;
       if (amount > 0) g.woundEnemy(e, amount, edge, kx, kz, Math.max(e.stun ?? 0, (stun ?? 0) * (great ? 0.5 : 1), 0.15), shove * (great ? 0.3 : 1), { skill: true });
       else e.stun = Math.max(e.stun ?? 0, (stun ?? 0) * (great ? 0.5 : 1));

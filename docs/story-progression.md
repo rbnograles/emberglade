@@ -6,7 +6,7 @@
 
 Emberglade builds its story around one rule: **fire holds back the dusk**. Long before the hearths and keepers existed, smiths and wardens built the **Unmade Titan** to carry the world's fire. They stopped before they finished it, could not destroy it, and bound it with **twelve seals** guarded by **the Twelve**.
 
-Now the seals fail and evenings draw in early. **Hesper**, founder of the Seal-Watchers, trains the player through 12 quest-driven stages and **12 Legendary bosses** before opening the **12 Mythical Seals** at Level 200. Along the way, every side system feeds gear, travel tools, skills, and army command back into the main campaign.
+Now the seals fail and evenings draw in early. **Hesper**, founder of the Seal-Watchers, trains the player through 12 quest-driven stages and **12 regional bosses** before opening the **12 Mythical Seals** at Level 200. Along the way, every side system feeds gear, travel tools, skills, and army command back into the main campaign.
 
 ---
 
@@ -110,7 +110,7 @@ This table shows what the player does in **every system at the same time** durin
 
 1. **Quest-Driven Progression (No Forced Day Waits):** Finishing Stage `N` opens Stage `N + 1` at once. Fast players never stall waiting for calendar days to roll over.
 2. **Region Level Bands Stay Fixed (`Lv 1–940`):** All 12 countries keep their non-overlapping regular mob bands from Green Meadow (`Lv 1–35`) to Volcano (`Lv 881–940`). Early exploration stays fair and readable.
-3. **Legendary Tier Bridges Act I (`Lv 24–226`):** Act I uses 12 regional Legendary bosses across the first four countries as trial targets. Mythical fights stay locked until all 12 fall.
+3. **Regional Bosses in Act I (`Lv 24–226`):** Act I uses 12 regional bosses across the first four countries as trial targets. Mythical fights stay locked until all 12 fall.
 4. **Mythical Tier Starts at Level 200 (`Lv 200–940`):** All twelve Seal Guardians scale from **Griffin (Lv 200)** up to **Dragon Lord (Lv 940)**. Seal sites stay locked until Act I finishes.
 
 ---
@@ -142,17 +142,17 @@ Act I replaces the old 3-day-only prologue with **12 continuous quest stages**. 
 | **Stage 2** | Fire, Roof, and Bed | Craft stone axe and pickaxe; build a shelter (4 walls, 1 door, 1 floor); sleep in a bed | Guided Goals 6–15 (copper smelting, workbench, farming, flask); **Chronicle (`J`) opens at Lv 3** |
 | **Stage 3** | The Outer Wards | Restore Northwatch Totem and Eastbrook Totem in Dewhaven (2/5 and 3/5 with Hesper's house totem); repel **Dewhaven Raid I**; report to Hesper | Early combat, campfire safety, and ward exploration inside Dewhaven |
 | **Stage 4** | The Gathering Dusk | Restore Westvale Totem in Dewhaven (4/5); repel **Dewhaven Raid II**; report to Hesper | **Skill Tree (`K`) opens at Lv 5**; upgraded copper tools and weapons |
-| **Stage 5** | The Fifth Totem | Defeat **Duskmaw** (Lv 10, unique one-time Legendary — permanently removed from the game once defeated); restore Duskhollow Totem (5/5); report to Hesper | Completes Hesper's 5-totem ward over Dewhaven before leaving the starter region |
+| **Stage 5** | The Fifth Totem | Raid Dunstan’s Blackthorn Palisade. Claim the banner and place the final totem at Duskhollow. Return to Hesper. | Doubles the reach of Hesper’s night ward. At level 65, Hesper offers a separate hunt for Duskmaw on Dewhaven. |
 | **Stage 6** | The City of Beginning | Travel to the City of Beginning; speak to Elder Rowan, the Guildmaster, or a citizen; return to Hesper | **Guild Rank F** & Village Jobs; **Mercenaries bar opens at Lv 7** |
 
 > [!NOTE]
-> At the end of Stage 6, Hesper awards 30 glade coins and opens the Adventurers' Guild and World Chronicles. She then assigns **The Twelve Trials** against 12 Legendary beasts first.
+> At the end of Stage 6, Hesper awards 30 glade coins and opens the Adventurers' Guild and World Chronicles. She then assigns **The Twelve Trials** against 12 regional beasts first.
 
 ### Part B — The Twelve Trials (Stages 4 to 12 · Lv 10 to 200)
 
-Stages 4 through 11 pair each Legendary boss hunt with the exact Guild Rank, Keeper Hearth, Dungeon, Fortress, and Teacher Path of that country.
+Stages 4 through 11 pair each regional boss hunt with the exact Guild Rank, Keeper Hearth, Dungeon, Fortress, and Teacher Path of that country.
 
-| Stage | Country & Band | Required Legendary Boss(es) | Interlocking Parallel Milestones |
+| Stage | Country & Band | Required Bosses | Interlocking Parallel Milestones |
 | --- | --- | --- | --- |
 | **Stage 4: Hearth and Steel** | Green Meadow (`Lv 10–25`) | **1. Cockatrice** (Lv 24) | Promote to **Guild Rank E** (Lv 10); restore **Briarhart's Hearth** (`Clover Ring`); start **Path of the Forge** (Lv 20) & **Merc Saga I** (Lv 15) |
 | **Stage 5: Beasts of the Meadow** | Green Meadow (`Lv 25–35`) | **2. Manticore** (Lv 28), **3. Stormmare** (Lv 32) | Promote to **Guild Rank D** (Lv 25); delve Floor 3+ of **Ironhollow Bastion** (silver ore); finish `arc_meadow` early chapters |
@@ -213,7 +213,7 @@ Source files: [disasters.js](../src/game/creatures/disasters.js), [raids.js](../
 > [!WARNING]
 > Standard 3-day village raids never cause World Crumble. Only unstopped **15-day Low Ember breakouts** add to `raids.breaks`.
 
-- **Starts After Act I Stage 12:** Low Ember starts 5 days after the 12 Legendary Trials finish. Every **15 days** (`WARN_DAYS = 3`), the sleeping Titan's breath dims every hearthward.
+- **Starts After Act I Stage 12:** Low Ember starts 5 days after the 12 regional trials finish. Every **15 days** (`WARN_DAYS = 3`), the sleeping Titan's breath dims every hearthward.
 - **Cross-System Defense:** Players use **Rank S+ Flight** or vehicles to intercept the marching Great Creature. They rally garrisons and mercenaries with **`Hero` and `King` Command** (`command.js`). Victory pays bounties, clears castle heat, grants King's gold, and advances **Path of the Aegis**.
 - **World Crumble (`MAX_RAID_BREAKS = 20`):** Leaving 20 breakouts unstopped unleashes nearby bosses within 160 tiles and triggers **Game Over** in **3 days**.
 
@@ -228,7 +228,7 @@ Source files: [disasters.js](../src/game/creatures/disasters.js), [raids.js](../
 | [twelve.js](../src/game/story/twelve.js) | Gate guardian waking and seal taking behind `story.done` (Act I Stage 12 cleared); show a dormant-stone toast if approached early |
 | [unlocks.js](../src/game/progression/unlocks.js) | Open `world_story` after Stage 3 (or Lv 15); gate `seals` tab, `the_twelve`, and `breakout` behind Act I Stage 12 completion |
 | [world-story.js](../src/game/story/world-story.js) | Keep early regional arc Chapter 12 completable via its existing 12-regional-kills option while Seals wait for Act II |
-| [ui/story.js](../src/ui/story/story.js) & [bigmap.js](../src/ui/maps/bigmap.js) | Show `Act I · Stage X/12` badge, 12-Legendary trial tracker strip, and dormant seal marker states |
+| [ui/story.js](../src/ui/story/story.js) & [bigmap.js](../src/ui/maps/bigmap.js) | Show `Act I · Stage X/12` badge, regional trial tracker strip, and dormant seal marker states |
 | `tests/` | Update Prologue, Twelve, Mythics, and Unlocks Vitest suites; add coverage for immediate stage transitions, parallel milestone hooks, and Lv 200 Mythical scaling |
 
 ### Trial requirements and saved progress
@@ -237,7 +237,7 @@ Source files: [disasters.js](../src/game/creatures/disasters.js), [raids.js](../
 - Hesper points players to the parallel Paths, Chronicles, and Sagas. Players can pursue these tracks alongside the required objectives.
 - The Hydra and Harvest Wraith share one trial slot. The Green Dragon and Webmother share another.
 - Older saves keep their objectives and seal progress. If a player already took a seal, the save keeps Act II open. Stages that waited for dawn open when the save loads.
-- Peaceful worlds waive Legendary kills, Guild promotions, and combat training for Act I.
+- Peaceful worlds waive trial kills, Guild promotions, and combat training for Act I.
 
 ---
 

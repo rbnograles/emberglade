@@ -1,4 +1,4 @@
-import { isGreat, canFlyKind } from './mythics.js';
+import { isBoss, canFlyKind } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, heightOfKind } from '../simulation/game.js';
 import { OBJECTS } from '../../world/features/objects.js';
 import { BLOCK } from '../../world/terrain/columns.js';
@@ -46,7 +46,7 @@ const TIER_WEIGHT = { legendary: 0.75, mythical: 0.9, abomination: 0.95, absolut
 
 export const isGiant = (kind) => {
   const spec = ENEMY_KINDS[kind];
-  return !!spec && !spec.sea && isGreat(spec.tier);
+  return !!spec && !spec.sea && isBoss(spec);
 };
 
 /**

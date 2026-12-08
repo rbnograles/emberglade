@@ -93,6 +93,7 @@ const LEGENDARY_SLAY_SPECS = [
   ['greendragon',   'Venom-Canopy Feller',     'Green dragon',   { precision: 3, vitality: 2 }],
   ['firedragon',    'Caldera-Wing Queller',    'Fire dragon',    { strength: 3, fortitude: 2 }],
   ['mesacolossus',  'Red-Cliff Toppler',       'Mesa colossus',  { hardiness: 3, strength: 2 }],
+  ['duskmaw',       'Duskhollow Watcher',     'Duskmaw',        { precision: 3, spirit: 2 }],
   ['hydra',         'Three-Headed Bane',       'Hydra',          { vitality: 3, strength: 2 }],
 ];
 
@@ -102,7 +103,7 @@ const LEGENDARY_SLAY_TITLES = Object.fromEntries(
     `legendary_${kind}`,
     {
       name,
-      text: `Slay the legendary ${displayName}.`,
+      text: `Slay the ${displayName}.`,
       rarity: 'legendary',
       power: 180,
       stats,
@@ -3171,6 +3172,14 @@ export const TITLES_DATA = {
       "fortitude": 3,
       "precision": 2
     },
+    "source": "hunt"
+  },
+  "slay_duskmaw_1": {
+    "name": "Duskmaw Hunter",
+    "text": "Slay Duskmaw.",
+    "rarity": "common",
+    "power": 15,
+    "stats": { "precision": 1 },
     "source": "hunt"
   },
   "slay_hydra_1": {
@@ -8470,6 +8479,12 @@ export const TITLE_RULES = [
     "type": "creature",
     "kind": "glasswalker",
     "count": 50
+  },
+  {
+    "id": "slay_duskmaw_1",
+    "type": "creature",
+    "kind": "duskmaw",
+    "count": 1
   },
   {
     "id": "slay_hydra_1",

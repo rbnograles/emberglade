@@ -57,7 +57,7 @@ export const FORTRESS_TIERS = Object.freeze([
  */
 export const FORTRESS_SPECS = Object.freeze([
   // Ring 1 — Inner Midlands (550..2,200 tiles): Lv 12..65
-  { id: 'fortress:0', name: 'Blackthorn Palisade', tier: 1, biome: 'meadow', sector: 0, minFar: 600, captainIdx: 0 },
+  { id: 'fortress:0', name: 'Blackthorn Palisade', level: 10, tier: 1, biome: 'meadow', sector: 0, minFar: 600, captainIdx: 0 },
   { id: 'fortress:1', name: 'Redwater Tollhouse', tier: 1, biome: 'autumn', sector: 1, minFar: 750, captainIdx: 2 },
   { id: 'fortress:2', name: 'Petalwall Watchpost', tier: 1, biome: 'blossom', sector: 2, minFar: 900, captainIdx: 4 },
   { id: 'fortress:3', name: 'Pinecrest Timberhold', tier: 1, biome: 'pine', sector: 3, minFar: 1050, captainIdx: 6 },
