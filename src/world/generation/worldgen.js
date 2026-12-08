@@ -2,7 +2,7 @@ import { fbm, hash2 } from '../../core/noise.js';
 import { BIOMES, SHORE, SEABED } from '../terrain/biomes.js';
 import { CELL, planSettlement, settlementCovers } from '../settlements/structures.js';
 import { asBlossomVillage, isBlossomVillageSite } from '../settlements/blossom-village.js';
-import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from '../geography/landmarks.js';
+import { LCELL, PORT_LENGTH, NO_SPOT, planLandmark, landmarkCovers } from '../geography/landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout, dungeonFootprintClear } from '../features/dungeons.js';
 import { fortressCovers } from '../settlements/fortresses.js';
 import { hermitageCovers } from '../settlements/hermitage.js';
@@ -14,6 +14,7 @@ import { beginningCityCovers } from '../settlements/beginning-city.js';
 import { Roads } from '../geography/roads.js';
 import { WORLD_TYPES, worldType } from '../geography/worldtypes.js';
 import { Landforms } from '../terrain/landforms.js';
+import { unpackNatural } from '../terrain/natural-pack.js';
 import { CUBE, cubeLevel, ceilingAbove } from '../terrain/columns.js';
 import { isTreasure, chestTier } from '../features/chests.js';
 import { buildRegionMap, cellX, cellZ, RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from '../geography/region-map.js';
@@ -29,6 +30,8 @@ import {
 } from '../terrain/cave-features.js';
 export { WORLD_HALF_X, WORLD_HALF_Z, KEEPER_WAKE, LIGHT_RADIUS, RUIN_RADIUS };
 const REGION_MAPS = new Map(); // "seed:kind" -> region map, shared by every Worldgen of that world
+const OFFERED_MAPS = new Map(); // "seed:kind" -> a region map from a pack, not yet checked (offerRegionMap)
+const OFFERED_SPOTS = new Map(); // "seed:kind" -> { spots, regionMap } from a pack (offerLandmarkSpots)
 const NO_CLIMATE = Object.freeze({ frost: 0, heat: 0 });
 const EDGE_START = 0.86; // past this share of the way to the rim the land sinks toward the edge of the world
 const LANDS = new Map(); // seed -> the layout of its lands (see lands.js)
@@ -55,8 +58,22 @@ const SNOW_LINE = 18; // mountains this high are snow-capped (much lower inside 
 const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles, inside the volcanic region
 // one number per tile; good for about 33 million tiles in every direction (the key tile() caches under)
 export const tileKey = (x, z) => (x + 33554432) * 67108864 + (z + 33554432);
+// The landmark grid over the whole world, for the spots a pack holds: one Int32 a square, the spot's
+// number (see planLandmark), NO_SPOT for no landmark, or SPOT_UNKNOWN.
+export const SPOT_UNKNOWN = -2;
+export const LANDMARK_GRID = (() => {
+  const x0 = Math.floor(-WORLD_HALF_X / LCELL), z0 = Math.floor(-WORLD_HALF_Z / LCELL);
+  return { x0, z0, nx: Math.floor((WORLD_HALF_X - 1) / LCELL) - x0 + 1, nz: Math.floor((WORLD_HALF_Z - 1) / LCELL) - z0 + 1 };
+})();
+export function landmarkSpotIndex(cellX, cellZ) {
+  const i = cellX - LANDMARK_GRID.x0, j = cellZ - LANDMARK_GRID.z0;
+  return i < 0 || j < 0 || i >= LANDMARK_GRID.nx || j >= LANDMARK_GRID.nz ? -1 : j * LANDMARK_GRID.nx + i;
+}
+export { NO_SPOT };
 export const GEN_VERSION = 14; // shared generated interiors and stairways
 const PREFILL_CAP = 65536; // natural tiles waiting to be used: a few hundred chunks' worth
+const CHUNK_TILES = 16; // as render/terrain.js's CHUNK: the chunk workers' squares
+const PACKED_CAP = 1536; // packed chunks waiting to be used (~8 KB each): the whole view and more
 // The rock over open space as the world made it, before the player mined or laid anything.
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
 
@@ -69,6 +86,8 @@ export class Worldgen {
     this.cache = new Map();
     // natural land worked out ahead of time by the chunk workers (see render/natural-pool.js), used once
     this.prefilled = new Map();
+    // the same, whole chunks still packed (natural-pack.js), unpacked into `prefilled` when first asked for
+    this.packedChunks = new Map(); // tileKey(cx, cz) -> packed chunk
     this.settledOf = new WeakMap(); // cached tile -> its settledCell (see settledAt)
     // ground the player has changed: "x,z" -> { h, hollows, slabs, put }, the tile's column as it
     // now stands, with what was laid on it (on water, h is the bed). Tiles never touched are not in here.
@@ -115,6 +134,12 @@ export class Worldgen {
     if (!this._regionMap) {
       const key = this.seed + ':' + this.kind;
       let m = REGION_MAPS.get(key);
+      const offered = !m && OFFERED_MAPS.get(key);
+      if (offered) {
+        OFFERED_MAPS.delete(key);
+        if (this.regionMapFits(offered)) REGION_MAPS.set(key, (m = offered));
+        else console.warn('The packed region map does not fit this land, so it is worked out again');
+      }
       if (!m) {
         let cont = 0; // the land test and the mountain test ask about the same cell in turn: one continent() for both
         m = buildRegionMap(this.seed, (x, z) => (cont = this.continent(x, z)) > this.type.sea, (x, z) => this.wildRange(x, z, cont), this.lands.home);
@@ -124,6 +149,25 @@ export class Worldgen {
       this._regionMap = m;
     }
     return this._regionMap;
+  }
+
+  // A region map worked out ahead of time (a build's pack, see region-pack.js), to use in place of
+  // working it out again. It is checked against the land the first time it is needed (regionMapFits).
+  static offerRegionMap(seed, kind, map) {
+    OFFERED_MAPS.set((seed | 0) + ':' + worldType(kind), map);
+  }
+
+  // Does the region map agree with this world's land? A sample of its cells is tested as it was built:
+  // a pack from a build whose land differs fails here instead of naming the wrong regions.
+  regionMapFits(map) {
+    if (!map?.grid || map.grid.length !== RGRID_X * RGRID_Z || map.land?.length !== map.grid.length) return false;
+    if (!Array.isArray(map.regions) || !map.regions.length) return false;
+    for (let i = 0; i < 64; i++) {
+      const cell = Math.floor(hash2(i, 17, this.seed + 811) * map.grid.length);
+      const x = (cell % RGRID_X + 0.5) * RCELL - WORLD_HALF_X, z = (Math.floor(cell / RGRID_X) + 0.5) * RCELL - WORLD_HALF_Z;
+      if ((this.continent(x, z) > this.type.sea ? 1 : 0) !== map.land[cell]) return false;
+    }
+    return true;
   }
 
   // The region cell a tile falls in, nudged by noise so borders wander at tile scale.
@@ -284,6 +328,16 @@ export class Worldgen {
     }
   }
 
+  // A chunk's natural land, packed by a chunk worker (see prefillNatural). It is unpacked the first time
+  // one of its tiles is asked for.
+  prefillPacked(cx, cz, packed) {
+    this.packedChunks.set(tileKey(cx, cz), packed);
+    for (const k of this.packedChunks.keys()) {
+      if (this.packedChunks.size <= PACKED_CAP) break;
+      this.packedChunks.delete(k);
+    }
+  }
+
   tile(x, z) {
     const k = tileKey(x, z);
     let t = this.cache.get(k);
@@ -346,7 +400,9 @@ export class Worldgen {
     if (t.slabs) t.slabs = t.slabs.map(([lo, hi]) => [cubeLevel(lo), Math.max(cubeLevel(lo) + CUBE, cubeLevel(hi))]);
     // Built ground is made of blocks, not floors laid on it: the top block of a floored tile is the
     // floor's own material under a roof or a storey, and brown earth in the open, as a road is.
-    if (landmarks && !t.water && !t.lava && !t.slabs) {
+    // A lookup (territories, pits, basins) reads only what the land is and is never kept, so it skips
+    // the top block. Choosing it means the settlement's whole plan: a castle city took ~2 s to load.
+    if (landmarks && !this._inLookup && !t.water && !t.lava && !t.slabs) {
       if (t.settled) t.planned = this.settledCell(x, z);
       const paved = t.settled ? groundBlock(t.planned, st?.layout === 'blossom_lake')
         : t.road ? (this.roads.at(x, z)?.causeway ? 'cobblestone' : 'earth') : null;
@@ -635,9 +691,29 @@ export class Worldgen {
   landmarkFor(cellX, cellZ) {
     const key = cellX + ',' + cellZ;
     if (!this.landmarks.has(key)) {
-      this.landmarks.set(key, planLandmark(this.seed, cellX, cellZ, (x, z) => this.natural(x, z), (x, z) => !this.settlementsNear(x, z, 50).length));
+      this.landmarks.set(key, planLandmark(this.seed, cellX, cellZ, (x, z) => this.natural(x, z), (x, z) => !this.settlementsNear(x, z, 50).length, this.landmarkHint(cellX, cellZ)));
     }
     return this.landmarks.get(key);
+  }
+
+  // Where a build's pack says the landmark of a square stands (see planLandmark's hint), or undefined.
+  // Packs are made for the land of today's worlds: a world saved before cave chambers or rivers has
+  // other land, so it searches as before.
+  landmarkHint(cellX, cellZ) {
+    if (this.noChambers || this.keepDry) return undefined;
+    if (this.landmarkSpots === undefined) {
+      // only with the region map of the same pack, which has passed its check against the land
+      const offer = OFFERED_SPOTS.get(this.seed + ':' + this.kind);
+      this.landmarkSpots = offer && this.regionMap === offer.regionMap ? offer.spots : null;
+    }
+    const i = this.landmarkSpots ? landmarkSpotIndex(cellX, cellZ) : -1;
+    return i < 0 || this.landmarkSpots[i] === SPOT_UNKNOWN ? undefined : this.landmarkSpots[i];
+  }
+
+  // Landmark spots worked out ahead of time (a build's pack, see world-pack.js), for landmarkHint, and
+  // the region map offered from the same pack: the spots are used only if that map is.
+  static offerLandmarkSpots(seed, kind, spots, regionMap) {
+    OFFERED_SPOTS.set((seed | 0) + ':' + worldType(kind), { spots, regionMap });
   }
 
   // The landmark whose ground this tile is part of, or null.
@@ -986,6 +1062,13 @@ export class Worldgen {
 
   // The land as it would be with nobody living on it. A fresh object each time; tile() is the cached, final answer.
   natural(x, z) {
+    if (this.packedChunks.size) {
+      const ck = tileKey(Math.floor(x / CHUNK_TILES), Math.floor(z / CHUNK_TILES)), packed = this.packedChunks.get(ck);
+      if (packed) {
+        this.packedChunks.delete(ck);
+        this.prefillNatural(unpackNatural(packed));
+      }
+    }
     if (this.prefilled.size) {
       const k = tileKey(x, z), pre = this.prefilled.get(k);
       if (pre) {

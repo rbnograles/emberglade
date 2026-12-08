@@ -22,6 +22,8 @@ import { confirmRelocation } from './ui/menus/relocation.js';
 import { confirmNewWorld } from './ui/menus/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/persistence/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/simulation/game.js';
+import { loadWorldPack } from './world/geography/world-pack.js';
+import { WORLD_SEED } from './world/geography/worldtypes.js';
 import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, saveOwner, setSaveOwner, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/persistence/save.js';
 import { settings, saveSettings, keyName } from './core/settings.js';
 import { SwordMotion } from './render/characters/sword-motion.js';
@@ -62,7 +64,7 @@ import { loadVoxModels } from './render/engine/voxfile.js';
 import { renderItemIcons } from './render/equipment/itemicons.js';
 import { setFigureItemModels } from './render/characters/figure-preview.js';
 import { Chunks, CHUNK, toGeometry, FLY_RADIUS, doorTurn } from './render/environment/chunks.js';
-import { NaturalPool } from './render/environment/natural-pool.js';
+import { NaturalPool, ringsAround } from './render/environment/natural-pool.js';
 import { DistantChunks } from './render/environment/distant.js';
 import { BatchPages } from './render/engine/batch-pages.js';
 import { Sky } from './render/environment/sky.js';
@@ -139,7 +141,16 @@ if (needsNewWorld(save)) {
 // What the new-game screen chose, when the page has just reloaded into a world that does not exist yet.
 const stashed = fallowdalePreview ? null : takeNewGame();
 const setup = save ? null : stashed;
+// What the build worked out for this world ahead of time (region map, landmark spots), so the game does not again.
+// The dev server skips it unless ?pack is given: there the land may have changed since the pack was made.
+{
+  const made = save ?? setup;
+  const packMs = await loadWorldPack(made?.seed ?? WORLD_SEED, made?.worldType, { use: !import.meta.env.DEV || params.has('pack') });
+  if (packMs !== null) console.info(`World pack read in ${packMs} ms`);
+}
+const gameStart = performance.now();
 const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev server, vehicles never run out of fuel
+console.info(`World made in ${Math.round(performance.now() - gameStart)} ms`);
 // ?play skips the title screen; ?bounty launches a live Outlaw Bounty playthrough (never overwrites saved worlds).
 const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
 const bossOverview = bossShowcase && params.get('camera') !== 'fight';
@@ -459,6 +470,27 @@ setFigureItemModels(itemModels);
 const chunks = new Chunks(scene, game, models);
 // workers that work out the land of the chunks ahead off the main thread (?noworkers turns them off)
 const naturalPool = new NaturalPool(game.gen, new URLSearchParams(location.search).has('noworkers') ? { workers: 0 } : {});
+// What the workers do each frame: the land of the view first (the full chunks and the distant ring, ahead
+// first), asked for a few times a second; then, when nothing in view is wanted, the land round the
+// player out to PREGEN_RADIUS chunks, made and kept ahead of time. The workers keep all of it in
+// IndexedDB, so land seen once, or made ahead, is read back on a return instead of worked out again.
+const PREGEN_RADIUS = 24; // chunks: past the far land's reach (FAR_RADIUS, 384 tiles)
+let landAskedAt = -Infinity, keptAround = null;
+function streamLand(px, pz, radius) {
+  naturalPool.drain();
+  if (!naturalPool.workers.length) return;
+  const now = performance.now();
+  if (now - landAskedAt > 100 && naturalPool.busy < naturalPool.workers.length * 2) {
+    landAskedAt = now;
+    naturalPool.request(chunks.wanted(px, pz, streamView, 24, radius, streamView, naturalPool.asked));
+  }
+  const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
+  const moved = !keptAround || Math.max(Math.abs(ccx - keptAround[0]), Math.abs(ccz - keptAround[1])) >= 4;
+  if (moved && !naturalPool.queue.length && !naturalPool.keepQueue.length) {
+    keptAround = [ccx, ccz];
+    naturalPool.keep(ringsAround(ccx, ccz, PREGEN_RADIUS));
+  }
+}
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz), { waterTime: chunks.time });
@@ -3290,6 +3322,30 @@ function frame(now) {
     const spare = quality.target - (performance.now() - now) - 3;
     if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 20), streamView);
   }
+  if (paused) buildWhilePaused(now);
+}
+
+// While the title card or a menu is up nothing is played, so what is left of each frame builds the world
+// round the player: the land (by the workers), the full chunks, the distant ring and the far land. At a
+// page load the player waits on the title card, so the view is whole by the time they press Continue.
+const PAUSED_BUILD_MS = 12;
+function buildWhilePaused(frameStart) {
+  if (game.colosseum?.inPit()) return; // the pit has its own view (see step)
+  const end = Math.min(frameStart + quality.target - 4, performance.now() + PAUSED_BUILD_MS);
+  if (end - performance.now() < 2) return;
+  const lv = quality.level, isFull = (cx, cz) => chunks.map.has(cx + ',' + cz);
+  streamLand(p.x, p.z, Math.max(lv.radius + 3, lv.distantRadius + 1));
+  chunks.update(p.x, p.z, 4, lv.radius, Math.max(1, (end - performance.now()) / 2), streamView, streamView);
+  // the distant ring builds one chunk over a few calls: call it again while the frame has time
+  for (let i = 0; i < 16 && lv.distantRadius && end - performance.now() > 1; i++) {
+    const before = distant.version;
+    distant.update(p.x, p.z, { radius: lv.distantRadius, fullRadius: lv.radius, ms: end - performance.now(), heading: streamView, view: streamView, isFull });
+    if (distant.reach >= lv.distantRadius * CHUNK && distant.version === before) break;
+  }
+  farLand.update(p.x, p.z, chunks.version + distant.version);
+  outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
+  farLand.mesh.visible = farLand.cx !== null;
+  outerLand.mesh.visible = outerLand.cx !== null;
 }
 
 // The held item is drawn in a second pass over a cleared depth buffer, so nothing in the world,
@@ -3582,8 +3638,8 @@ function step(dt, realDt = dt) {
   const streamYaw = view.active ? fpYaw : camYaw;
   streamView.x = -Math.sin(streamYaw);
   streamView.z = -Math.cos(streamYaw);
-  naturalPool.drain();
-  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, streamView, 8, fullRadius + 3, streamView, naturalPool.asked));
+  const distantRadius = !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius;
+  streamLand(p.x, p.z, Math.max(fullRadius + 3, distantRadius + 1));
   chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, streamView, streamView);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
@@ -3605,7 +3661,7 @@ function step(dt, realDt = dt) {
   } else {
     distant.update(p.x, p.z, {
       // in the air it reaches four chunks further, past the wider full ring
-      radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: streamView, view: streamView,
+      radius: distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: streamView, view: streamView,
       isFull,
     });
   }
@@ -4396,7 +4452,7 @@ if (import.meta.env.DEV) {
     game.devPlane();
     showTag();
   });
-  window.__emberglade = { game, chunks, distant, farLand, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => {
+  window.__emberglade = { game, chunks, distant, farLand, naturalPool, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => {
     // a missing or non-number angle keeps the one in use (a NaN here once froze every frame after);
     // the tilt is held to the range the player can tilt to
     if (Number.isFinite(yaw)) yawGoal = yaw;
