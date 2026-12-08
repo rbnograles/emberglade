@@ -178,23 +178,24 @@ describe('Title Effect System', () => {
   });
 
   /**
-   * Tests enforcement of the 100-title equip capacity limit, as well as bulk
+   * Tests enforcement of the 35-title equip capacity limit, as well as bulk
    * operations: `equipAll` (prioritizing strongest titles) and `unequipAll`.
    *
    * ## How
    * - Unlocks 120 titles on a Titles instance.
-   * - Attempts to individually equip past 100 to verify rejection.
-   * - Uses `equipAll` to verify it caps at exactly 100 and prioritizes the highest power titles.
+   * - Attempts to individually equip past 35 to verify rejection.
+   * - Uses `equipAll` to verify it caps at exactly 35 and prioritizes the highest power titles.
    * - Uses `unequipAll` to verify full clearance.
    *
    * ## Why
-   * - Verifies that player loadouts cannot exceed 100 equipped titles, and that the
+   * - Verifies that player loadouts cannot exceed 35 equipped titles, and that the
    *   "Equip All" quality-of-life feature correctly optimizes selection.
    *
    * ## Benefits
    * - Ensures robust stat boundary protection and regression-free bulk equipment.
    */
-  it('enforces 100 title equip limit and supports equipAll and unequipAll', () => {
+  it('enforces 35 title equip limit and supports equipAll and unequipAll', () => {
+    expect(MAX_EQUIPPED_TITLES).toBe(35);
     let lastToast = null;
     const fakeGame = {
       toast: (msg) => { lastToast = msg; },
@@ -209,45 +210,53 @@ describe('Title Effect System', () => {
     }
     expect(tm.unlocked.size).toBe(120);
 
-    // Manually equip 100 titles
+    // Manually equip as many titles as the limit lets
     for (let i = 0; i < MAX_EQUIPPED_TITLES; i++) {
       const ok = tm.equip(catalogueKeys[i]);
       expect(ok).toBe(true);
     }
-    expect(tm.equipped.size).toBe(100);
+    expect(tm.equipped.size).toBe(MAX_EQUIPPED_TITLES);
 
-    // Attempting to equip the 101st title fails due to limit
-    const ok101 = tm.equip(catalogueKeys[100]);
-    expect(ok101).toBe(false);
-    expect(tm.equipped.size).toBe(100);
+    // Attempting to equip one more title fails due to limit
+    const okOver = tm.equip(catalogueKeys[MAX_EQUIPPED_TITLES]);
+    expect(okOver).toBe(false);
+    expect(tm.equipped.size).toBe(MAX_EQUIPPED_TITLES);
     expect(lastToast).toContain('Equip limit reached');
 
     // Unequip all
     const unequippedCount = tm.unequipAll();
-    expect(unequippedCount).toBe(100);
+    expect(unequippedCount).toBe(MAX_EQUIPPED_TITLES);
     expect(tm.equipped.size).toBe(0);
     expect(tm.titleStats().vitality).toBe(0);
 
     // Now test equipAll()
     const newlyEquipped = tm.equipAll(MAX_EQUIPPED_TITLES);
-    expect(newlyEquipped).toBe(100);
-    expect(tm.equipped.size).toBe(100);
+    expect(newlyEquipped).toBe(MAX_EQUIPPED_TITLES);
+    expect(tm.equipped.size).toBe(MAX_EQUIPPED_TITLES);
 
-    // All equipped titles must be within the top 100 of the 120 unlocked titles by power
+    // All equipped titles must be within the strongest of the 120 unlocked titles by power
     const sortedUnlocked = [...tm.unlocked]
       .map((id) => ({ id, ...TITLES[id] }))
       .sort((a, b) => b.power - a.power);
-    const top100Ids = new Set(sortedUnlocked.slice(0, 100).map((t) => t.id));
+    const floor = sortedUnlocked[MAX_EQUIPPED_TITLES - 1].power;
 
     for (const id of tm.equipped) {
-      expect(top100Ids.has(id)).toBe(true);
+      expect(TITLES[id].power).toBeGreaterThanOrEqual(floor);
     }
 
-    // Save serialization & deserialization respects the 100 limit
+    // Save serialization & deserialization respects the limit
     const json = tm.toJSON();
-    expect(json.equipped.length).toBe(100);
+    expect(json.equipped.length).toBe(MAX_EQUIPPED_TITLES);
     const reloaded = new Titles(fakeGame, { unlocked: json.unlocked, equipped: [...json.equipped, catalogueKeys[105]] });
-    expect(reloaded.equipped.size).toBe(100);
+    expect(reloaded.equipped.size).toBe(MAX_EQUIPPED_TITLES);
+
+    // A save from before the limit came down: the strongest stay, in the order the player gave them
+    const old = [...catalogueKeys].slice(0, 100);
+    const trimmed = new Titles(fakeGame, { unlocked: catalogueKeys, equipped: old });
+    expect(trimmed.equipped.size).toBe(MAX_EQUIPPED_TITLES);
+    const keptFloor = Math.min(...[...trimmed.equipped].map((id) => TITLES[id].power));
+    for (const id of old) if (!trimmed.equipped.has(id)) expect(TITLES[id].power).toBeLessThanOrEqual(keptFloor);
+    expect([...trimmed.equipped]).toEqual(old.filter((id) => trimmed.equipped.has(id)));
   });
 
   /**
@@ -460,7 +469,7 @@ describe('the player\'s own order of equipped titles', () => {
     expect([...reloaded.titles.equipped]).toEqual(expectedOrder);
   });
 
-  it('replaces previously equipped weak titles when Equip All caps at 100 out of 120+ unlocked', () => {
+  it('replaces previously equipped weak titles when Equip All caps at the limit out of 120+ unlocked', () => {
     const fakeGame = { toast: () => {}, emit: () => {} };
     const tm = new Titles(fakeGame, null);
     const stronger = Object.entries(TITLES)
@@ -485,7 +494,7 @@ describe('the player\'s own order of equipped titles', () => {
     for (let i = 1; i < list.length; i++) {
       expect(list[i - 1].power).toBeGreaterThanOrEqual(list[i].power);
     }
-    // Strictly weaker pre-equipped titles fell outside the top 100 and custom display selection cleared
+    // Strictly weaker pre-equipped titles fell outside the strongest and custom display selection cleared
     for (const id of weaker) expect(tm.equipped.has(id)).toBe(false);
     expect(tm.selectedTitleId).toBe(null);
   });

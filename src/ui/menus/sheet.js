@@ -22,6 +22,26 @@ const pct = (x) => Math.round(x * 100) + '%';
 const big = (n) => Math.round(n).toLocaleString('en-GB');
 const LOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
+// A passive skill has no artwork: a plain glyph says what kind of gain it is.
+const PASSIVE_GLYPHS = {
+  guard: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>',
+  edge: '<path d="M19 4l-9.5 9.5M19 4v4l-8 8-3-3 8-8zM5 19l2.5-2.5"/>',
+  stride: '<path d="M5 7l5 5-5 5M12 7l5 5-5 5"/>',
+  spark: '<path d="M12 3l2.2 5.6L20 9.3l-4.4 3.9L17 19l-5-3-5 3 1.4-5.8L4 9.3l5.8-.7z"/>',
+  leaf: '<path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14zM5 19l8-8"/>',
+};
+const PASSIVE_KINDS = {
+  guard: ['health', 'armor', 'guard', 'greatGuard', 'lowGuard', 'thorns', 'deathless', 'manaShield', 'fall', 'weather', 'unbroken'],
+  edge: ['melee', 'damage', 'cleave', 'execute', 'critDamage', 'crit', 'fury', 'swing', 'ranged', 'draw', 'great', 'weakEdge', 'knock', 'leech', 'keeper', 'arrowSave', 'endlessArrows'],
+  stride: ['speed', 'sprintCost', 'swim', 'breath', 'dodge', 'energy', 'energyRegen', 'freeSprint'],
+  spark: ['mana', 'manaRegen', 'skill', 'manaCost', 'cooldown', 'limitless'],
+};
+const passiveGlyph = (node) => {
+  const mod = Object.keys(node.mods ?? {})[0];
+  const kind = Object.keys(PASSIVE_KINDS).find((k) => PASSIVE_KINDS[k].includes(mod)) ?? 'leaf';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${PASSIVE_GLYPHS[kind]}</svg>`;
+};
+
 // A stat's heading: the permanent points, with what worn gear, outfits, sets, and titles add kept apart.
 export const statLine = (name, base, gear, outfit = 0, set = 0, title = 0) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '') + (outfit ? ` (+${outfit} outfit)` : '') + (set ? ` (+${set} set)` : '') + (title ? ` (+${title} title)` : '');
 
@@ -74,6 +94,10 @@ export class Sheet {
     this.titleSearch = settings.titleView?.search ?? '';
     this.titleLimit = 60;
     this.skillElementFilter = 'all'; // 'all' or an element id from SKILL_ELEMENTS
+    this.node = null; // the skill selected on the web, shown in the panel beside it
+    this.webViews = {}; // where each web was left: { x, y, k } by page
+    this.webGlide = false; // the next draw moves the web to the branch in hand
+    this.barOpen = false; // a short screen keeps the skill bar editor shut until it is asked for
     // clicks inside the sheet never reach the world behind it
     for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
     this.root.addEventListener('mousedown', (e) => {
@@ -109,7 +133,9 @@ export class Sheet {
     const top = pr.level >= MAX_LEVEL;
     fill.style.width = (top ? 100 : (pr.xp / xpToNext(pr.level)) * 100) + '%';
     xp.append(fill);
-    const close = el('button', 'chip', 'Close (K)');
+    const close = el('button', 'chip sheet-close');
+    close.setAttribute('aria-label', 'Close');
+    close.append(el('span', '', 'Close (K)'));
     close.addEventListener('click', () => this.hide());
     head.append(title, xp, el('span', 'xp-text', top ? 'Highest level' : `${big(pr.xp)} / ${big(xpToNext(pr.level))} experience`), close);
     card.append(head);
@@ -137,6 +163,7 @@ export class Sheet {
 
     const pageClass = this.tab === 'stats' ? 'stats-page' : this.tab === 'skills' ? 'skills-page' : 'titles-page';
     const body = el('div', 'sheet-body ' + pageClass);
+    body.dataset.scroll = 'body:' + this.tab;
     if (this.tab === 'stats') this.renderStats(body);
     else if (this.tab === 'skills') {
       if (skillsUnlocked) this.renderSkills(body);
@@ -144,9 +171,15 @@ export class Sheet {
     } else this.renderTitles(body);
     card.append(body);
     card.append(el('p', 'note', 'Experience comes from gathering, crafting, building, farming, hunting, sleeping, goals and keepers, and above all from bringing down great creatures. The highest level is ' + MAX_LEVEL + '.'));
-    const scroll = this.root.querySelector('.sheet-body')?.scrollTop ?? 0;
+    // every part that scrolls stays where it was through a redraw
+    const kept = new Map();
+    for (const n of this.root.querySelectorAll('[data-scroll]')) kept.set(n.dataset.scroll, [n.scrollTop, n.scrollLeft]);
     this.root.replaceChildren(card);
-    card.querySelector('.sheet-body').scrollTop = scroll;
+    for (const n of card.querySelectorAll('[data-scroll]')) {
+      const at = kept.get(n.dataset.scroll);
+      if (at) [n.scrollTop, n.scrollLeft] = at;
+    }
+    this.placeWeb();
   }
 
   /**
@@ -325,12 +358,26 @@ export class Sheet {
     reset.disabled = !pr.ranks.size;
     reset.dataset.tip = 'Forget every skill and get all your skill points back';
     reset.addEventListener('click', () => g.resetSkills());
-    info.append(reset);
-    top.append(info);
-    body.append(top);
+    // the branches and arts (a rail down the side of a short screen), and beside it the tree itself
+    const nav = el('div', 'tree-nav');
+    nav.dataset.scroll = 'rail';
+    const main = el('div', 'tree-main');
+    main.dataset.scroll = 'main';
+    body.append(nav, main);
+    const barBtn = el('button', 'chip bar-toggle' + (this.barOpen ? ' on' : ''), `Skill bar ${equippedCount}/${SKILL_SLOTS}`);
+    barBtn.type = 'button';
+    barBtn.addEventListener('click', () => {
+      this.barOpen = !this.barOpen;
+      if (!this.barOpen) this.pickerOpen = false;
+      this.render();
+    });
+    const tools = el('div', 'tree-tools');
+    tools.append(barBtn, reset);
+    top.append(info, tools);
+    main.append(top);
 
     // Enhanced 9-slot Skill Bar Loadout Editor
-    const panel = el('section', 'loadout-panel');
+    const panel = el('section', 'loadout-panel' + (this.barOpen || this.pickerOpen ? ' open' : ''));
     const lHead = el('div', 'loadout-head');
     const lTitle = el('div', 'loadout-title');
     lTitle.append(
@@ -445,7 +492,7 @@ export class Sheet {
     if (this.pickerOpen) {
       panel.append(this.renderSkillPicker(learned));
     }
-    body.append(panel);
+    main.append(panel);
 
     // the branches, and the one being looked at
     const branches = el('nav', 'branch-tabs');
@@ -458,6 +505,8 @@ export class Sheet {
       tab.dataset.tip = b.text;
       tab.addEventListener('click', () => {
         this.branch = id;
+        this.node = null;
+        this.webGlide = true;
         this.skillElementFilter = 'all';
         this.render();
       });
@@ -490,7 +539,7 @@ export class Sheet {
       });
       artTabs.append(tab);
     }
-    body.append(branches, artTabs);
+    nav.append(branches, artTabs);
 
     // Elemental filter bar across all branches & arts for organizing boss fights
     const elBar = el('div', 'skill-element-bar');
@@ -518,7 +567,7 @@ export class Sheet {
       });
       elBar.append(eb);
     }
-    body.append(elBar);
+    nav.append(elBar);
 
     if (this.skillElementFilter !== 'all') {
       const elem = SKILL_ELEMENTS[this.skillElementFilter];
@@ -545,65 +594,350 @@ export class Sheet {
         });
       }
       return void this.artsPage(
-        body,
+        main,
         { name: `${elem.icon} ${elem.name} Skills`, colour: elem.color, text: `All ${elem.name}-aligned skills across every branch, Invocation, Relic Art, Rank Art, and EX Art.` },
         `${matching.length} total`,
         groups
       );
     }
 
+    // a page of arts is a ring: each stage an arm of its own around the hub
+    const ring = (branch, stages) => stages.map((stage, i) => ({ id: String(i), name: '', colour: branch.colour, stages: [stage] }));
     if (this.branch === 'invocations') {
-      const groups = INVOCATIONS.map((inv) => ({
-        title: inv.questPath ?? 'Path of the Kindled Will',
-        sub: pr.unlockedInvocations?.has?.(inv.id) ? `Unlocked · ${inv.cost} pt${inv.cost === 1 ? '' : 's'}/rank` : 'Questline unlock',
+      const stages = INVOCATIONS.map((inv, i) => ({
+        short: String(i + 1), label: '', title: inv.questPath ?? 'Path of the Kindled Will',
+        sub: pr.unlockedInvocations?.has?.(inv.id) ? `Unlocked · ${inv.cost} pt${inv.cost === 1 ? '' : 's'} a rank` : 'Questline unlock',
         open: pr.has(inv.id) || pr.unlockedInvocations?.has?.(inv.id) || g.dev,
         lock: `Complete ${inv.questPath ?? 'Path of the Kindled Will'}`,
         nodes: [inv],
       }));
-      return void this.artsPage(body, INVOCATIONS_BRANCH, `${invUnlocked} / ${INVOCATIONS.length} awakened · ${invSpent} pts spent`, groups);
+      return void this.webPage(main, INVOCATIONS_BRANCH, `${invUnlocked} / ${INVOCATIONS.length} awakened · ${invSpent} pts spent`, ring(INVOCATIONS_BRANCH, stages),
+        { key: 'invocations', hub: ['Invocations', `${invUnlocked} / ${INVOCATIONS.length}`] });
     }
     if (this.branch === 'elementals') {
-      const sorted = [...ELEMENTALS].sort((a, b) => a.level - b.level), groups = [];
+      const sorted = [...ELEMENTALS].sort((a, b) => a.level - b.level), stages = [];
       for (let i = 0; i < sorted.length; i += 2) {
         const pair = sorted.slice(i, i + 2);
         const levels = [...new Set(pair.map((n) => n.level))], costs = [...new Set(pair.map((n) => n.cost))];
-        groups.push({
-          title: TIER_NAMES[i / 2] ?? String(i / 2 + 1), sub: `Lv ${levels.join('-')} · ${costs.join('-')} pt${costs.length === 1 && costs[0] === 1 ? '' : 's'}`,
+        const name = TIER_NAMES[i / 2] ?? String(i / 2 + 1);
+        stages.push({
+          short: name, label: `Lv ${levels[0]}`, title: `Tier ${name}`,
+          sub: `Lv ${levels.join('-')} · ${costs.join('-')} pt${costs.length === 1 && costs[0] === 1 ? '' : 's'} a rank`,
           open: pr.level >= pair[0].level, lock: `Opens at level ${pair[0].level}`, nodes: pair,
         });
       }
-      return void this.artsPage(body, ELEMENTAL_BRANCH, `${elemSpent} point${elemSpent === 1 ? '' : 's'} spent here`, groups);
+      return void this.webPage(main, ELEMENTAL_BRANCH, `${elemSpent} point${elemSpent === 1 ? '' : 's'} spent here`, ring(ELEMENTAL_BRANCH, stages),
+        { key: 'elementals', hub: ['Elemental', `${elemSpent} pts`] });
     }
     if (this.branch === 'quest_arts') {
-      const groups = QUEST_ARTS.map((art) => ({
-        title: art.questPath ?? 'Progression Path', sub: 'Free · permanent unlock',
+      const stages = QUEST_ARTS.map((art, i) => ({
+        short: String(i + 1), label: '', title: art.questPath ?? 'Progression Path', sub: 'Free · permanent unlock',
         open: pr.has(art.id), lock: `Complete ${art.questPath ?? 'its Progression Path step'}`, nodes: [art],
       }));
-      return void this.artsPage(body, QUEST_BRANCH, `${questUnlocked} of ${QUEST_ARTS.length} Relic Arts unlocked`, groups);
+      return void this.webPage(main, QUEST_BRANCH, `${questUnlocked} of ${QUEST_ARTS.length} Relic Arts unlocked`, ring(QUEST_BRANCH, stages),
+        { key: 'quest_arts', hub: ['Relic arts', `${questUnlocked} / ${QUEST_ARTS.length}`] });
     }
     if (this.branch === 'rank_arts') {
-      const groups = [['S', 300], ['SS', 500], ['SSS', 800]].map(([rank, lv]) => ({
-        title: `Rank ${rank}`, sub: `Lv ${lv} · free`, open: pr.hasGuildRank(rank), lock: `Rise to guild rank ${rank}`, nodes: RANK_ARTS.filter((n) => n.grantedRank === rank),
+      const stages = [['S', 300], ['SS', 500], ['SSS', 800]].map(([rank, lv]) => ({
+        short: rank, label: `Lv ${lv}`, title: `Rank ${rank}`, sub: `Lv ${lv} · free`,
+        open: pr.hasGuildRank(rank), lock: `Rise to guild rank ${rank}`, nodes: RANK_ARTS.filter((n) => n.grantedRank === rank),
       }));
-      return void this.artsPage(body, RANK_BRANCH, `Your guild rank: ${pr.guildRank}`, groups, this.rankLadder());
+      return void this.webPage(main, RANK_BRANCH, `Your guild rank: ${pr.guildRank}`, ring(RANK_BRANCH, stages),
+        { key: 'rank_arts', hub: ['Rank arts', `Rank ${pr.guildRank}`], extra: this.rankLadder() });
     }
     if (this.branch === 'ex') {
-      const groups = [{ title: 'Rank EX', sub: 'Free · granted, never learned', open: pr.arts, lock: 'Rise to guild rank EX', nodes: EX_ARTS }];
-      return void this.artsPage(body, EX_BRANCH, pr.arts ? 'Yours for good' : `Your guild rank: ${pr.guildRank}`, groups, this.rankLadder());
+      const stages = EX_ARTS.map((art) => ({ short: 'EX', label: '', title: 'Rank EX', sub: 'Free · granted, never learned', open: pr.arts, lock: 'Rise to guild rank EX', nodes: [art] }));
+      return void this.webPage(main, EX_BRANCH, pr.arts ? 'Yours for good' : `Your guild rank: ${pr.guildRank}`, ring(EX_BRANCH, stages),
+        { key: 'ex', hub: ['EX arts', pr.arts ? 'Granted' : 'Rank EX'], extra: this.rankLadder() });
     }
 
-    const ladder = el('section', 'ladder');
-    ladder.style.setProperty('--branch', BRANCHES[this.branch].colour);
-    for (let tier = 0; tier < 8; tier++) {
-      const level = tierLevel(this.branch, tier), open = pr.level >= level;
-      const row = el('div', 'tier' + (open ? '' : ' shut'));
-      const label = el('div', 'tier-label');
-      label.append(el('b', '', TIER_NAMES[tier]), el('small', '', `Lv ${level}`), el('small', '', `${tierCost(this.branch, tier)} pt${tierCost(this.branch, tier) === 1 ? '' : 's'}`));
-      row.append(label);
-      for (const node of NODES.filter((n) => n.branch === this.branch && n.tier === tier)) row.append(this.nodeCard(node));
-      ladder.append(row);
+    // the eight branches, one web: eight tiers of two skills to an arm, each tier opened by a skill of the tier before
+    const arms = Object.entries(BRANCHES).map(([id, b]) => {
+      const stages = [];
+      for (let tier = 0; tier < 8; tier++) {
+        const level = tierLevel(id, tier), cost = tierCost(id, tier);
+        const nodes = NODES.filter((n) => n.branch === id && n.tier === tier);
+        stages.push({
+          short: TIER_NAMES[tier], label: `Lv ${level}`, title: `${b.name} · Tier ${TIER_NAMES[tier]}`,
+          sub: `Lv ${level} · ${cost} pt${cost === 1 ? '' : 's'} a rank`,
+          open: nodes.some((n) => pr.opened(n.id)),
+          lock: pr.level < level ? `Opens at level ${level}` : `Learn a skill in tier ${TIER_NAMES[tier - 1]}`,
+          nodes,
+        });
+      }
+      return { id, name: b.name, colour: b.colour, stages };
+    });
+    const spent = NODES.filter((n) => n.branch === this.branch).reduce((sum, n) => sum + pr.rank(n.id) * n.cost, 0);
+    this.webPage(main, BRANCHES[this.branch], `${spent} point${spent === 1 ? '' : 's'} spent here`, arms,
+      { key: 'tree', wedges: true, hub: [`Lv ${pr.level}`, `${pr.skillPoints} pt${pr.skillPoints === 1 ? '' : 's'}`] });
+  }
+
+  /**
+   * Draws a web of skills: a hub in the middle, and arms that go out from it. The selected skill is
+   * written out in a panel beside the web.
+   *
+   * Each arm is a trunk with a gate for each stage (a tier, a guild rank or a quest step). A stage's
+   * skills fan out from its gate. The trunk lights up in the arm's colour as far as the stages are
+   * open, and a skill's link lights up when the skill is learned. The web is larger than its window:
+   * `placeWeb` lets the player drag it and zoom it.
+   *
+   * @param {HTMLElement} host - The element the web goes into.
+   * @param {{ name: string, colour: string, text: string }} branch - The branch or arts page in hand, for the banner.
+   * @param {string} status - Where the character stands, for the banner.
+   * @param {Array<{ id: string, name: string, colour: string, stages: Object[] }>} arms - The arms, clockwise from the top.
+   * @param {{ key: string, hub: string[], wedges?: boolean, extra?: HTMLElement }} opts - `key` names the
+   *   page (its view is kept under it), `hub` is the two lines in the middle, `wedges` puts a named
+   *   wedge for each arm around the hub.
+   * @returns {void}
+   */
+  webPage(host, branch, status, arms, { key, hub, wedges = false, extra = null }) {
+    const pr = this.game.progress;
+    const page = el('section', 'skill-tree');
+    page.style.setProperty('--branch', branch.colour);
+    const banner = el('header', 'arts-banner');
+    const words = el('div', 'arts-words');
+    words.append(el('h4', '', branch.name), el('p', '', branch.text));
+    banner.append(words, el('span', 'arts-status', status));
+    if (extra) banner.append(extra);
+    page.append(banner);
+
+    // nothing selected here yet: the first skill that can be learned, or the last one learned
+    const all = arms.flatMap((arm) => arm.stages.flatMap((stage) => stage.nodes));
+    if (!all.some((n) => n.id === this.node)) {
+      const mine = wedges ? arms.find((arm) => arm.id === this.branch).stages.flatMap((stage) => stage.nodes) : all;
+      this.node = (mine.find((n) => pr.canLearn(n.id)) ?? [...mine].reverse().find((n) => pr.rank(n.id)) ?? mine[0])?.id ?? null;
     }
-    body.append(ladder);
+
+    // the world: the hub at its middle, the first gate R0 out, the next gates DR apart
+    const R0 = wedges ? 300 : 150, DR = 110, HUB = wedges ? 176 : 58;
+    const deepest = Math.max(...arms.map((arm) => arm.stages.length));
+    const half = R0 + (deepest - 1) * DR + 200, size = half * 2;
+    const web = el('div', 'web');
+    web.dataset.key = key;
+    const world = el('div', 'web-world');
+    world.style.width = world.style.height = size + 'px';
+    const n1 = (v) => Math.round(v * 10) / 10;
+    let shapes = '', home = [half, half];
+    const nodes = document.createDocumentFragment();
+    for (const [i, arm] of arms.entries()) {
+      const turn = -Math.PI / 2 + (i / arms.length) * Math.PI * 2;
+      // a point r out along the arm, then d away from there at an angle off the arm
+      const at = (r, off = 0, d = 0) => [half + Math.cos(turn) * r + Math.cos(turn + off) * d, half + Math.sin(turn) * r + Math.sin(turn + off) * d];
+      const link = (a, b, lit, cls = '') => `<line class="${cls}${lit ? ' lit' : ''}" style="--c:${arm.colour}" x1="${n1(a[0])}" y1="${n1(a[1])}" x2="${n1(b[0])}" y2="${n1(b[1])}"/>`;
+      if (wedges) {
+        const a0 = turn - 0.36, a1 = turn + 0.36, r1 = 86, r2 = HUB;
+        const p = (r, a) => `${n1(half + Math.cos(a) * r)} ${n1(half + Math.sin(a) * r)}`;
+        shapes += `<path class="wedge${arm.id === this.branch ? ' on' : ''}" data-arm="${arm.id}" style="--c:${arm.colour}" d="M${p(r1, a0)}L${p(r2, a0)}A${r2} ${r2} 0 0 1 ${p(r2, a1)}L${p(r1, a1)}A${r1} ${r1} 0 0 0 ${p(r1, a0)}Z"/>`;
+        const name = el('span', 'web-wedge-name' + (arm.id === this.branch ? ' on' : ''), arm.name);
+        [name.style.left, name.style.top] = at(131).map((v) => n1(v) + 'px');
+        nodes.append(name);
+      }
+      let from = at(HUB + 3), reach = 0;
+      for (const [t, stage] of arm.stages.entries()) {
+        const gateAt = at(R0 + t * DR);
+        shapes += link(from, gateAt, stage.open, 'trunk');
+        from = gateAt;
+        if (stage.open) reach = t;
+        // a stage's skills stand out to the sides of the trunk; tiers take turns near and far, so names do not meet
+        const count = stage.nodes.length, step = count > 1 ? 2.2 / (count - 1) : 0;
+        const out = count === 1 ? 80 : t % 2 ? 114 : 86;
+        for (const [n, node] of stage.nodes.entries()) {
+          const spot = at(R0 + t * DR, (n - (count - 1) / 2) * step, out);
+          shapes += link(gateAt, spot, pr.rank(node.id) > 0);
+          nodes.append(this.webNode(node, spot, arm.colour));
+        }
+        const gate = el('span', 'web-gate' + (stage.open ? ' open' : ''));
+        gate.style.setProperty('--c', arm.colour);
+        [gate.style.left, gate.style.top] = gateAt.map((v) => n1(v) + 'px');
+        if (!stage.open) gate.insertAdjacentHTML('beforeend', LOCK_ICON);
+        gate.append(el('b', '', stage.short));
+        if (!stage.open && stage.label) gate.append(el('small', '', stage.label));
+        gate.dataset.tip = stage.open ? `${stage.title} · ${stage.sub}` : `${stage.title} · ${stage.lock}`;
+        nodes.append(gate);
+      }
+      // the web opens on the branch in hand, at the furthest tier it has opened
+      if (wedges && arm.id === this.branch) home = at(R0 + reach * DR + 30);
+    }
+    world.insertAdjacentHTML('afterbegin', `<svg class="web-lines" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${shapes}</svg>`);
+    for (const wedge of world.querySelectorAll('.wedge')) {
+      wedge.addEventListener('click', () => {
+        this.branch = wedge.dataset.arm;
+        this.node = null;
+        this.webGlide = true;
+        this.render();
+      });
+    }
+    const middle = el('div', 'web-hub' + (wedges ? '' : ' plain'));
+    middle.style.left = middle.style.top = half + 'px';
+    middle.append(el('b', '', hub[0]), el('small', '', hub[1]));
+    world.append(nodes, middle);
+    web.append(world);
+
+    const tools = el('div', 'web-tools');
+    for (const [act, text, label] of [['in', '+', 'Zoom in'], ['out', '−', 'Zoom out'], ['home', '', 'Go to the middle']]) {
+      const b = el('button', '', text);
+      if (!text) b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
+      b.type = 'button';
+      b.dataset.act = act;
+      b.dataset.tip = label;
+      b.setAttribute('aria-label', label);
+      tools.append(b);
+    }
+    const legend = el('div', 'web-legend');
+    for (const [cls, text] of [['have', 'Learned'], ['can', 'Ready'], ['shut', 'Locked'], ['round', 'Passive'], ['square', 'Active']]) {
+      const mark = el('span', 'st-key ' + cls);
+      mark.append(el('i'), text);
+      legend.append(mark);
+    }
+    legend.append(el('span', 'web-hint', 'Drag to move. Select a skill to read it.'));
+    web.append(tools, legend);
+    this.webWorld = { size, home, middle: [half, half], fit: wedges ? 350 : 520 };
+
+    const wrap = el('div', 'web-wrap');
+    wrap.append(web);
+    const node = NODE[this.node];
+    if (node) {
+      const stage = arms.flatMap((arm) => arm.stages).find((st) => st.nodes.includes(node));
+      const detail = el('section', 'st-detail' + (stage.open ? '' : ' shut'));
+      detail.dataset.scroll = 'detail:' + node.id;
+      detail.style.setProperty('--branch', branchOf(node).colour);
+      const where = el('div', 'st-where');
+      where.append(el('b', '', stage.title), el('span', '', stage.sub));
+      if (!stage.open) {
+        const lock = el('span', 'arts-lock');
+        lock.innerHTML = LOCK_ICON;
+        lock.append(stage.lock);
+        where.append(lock);
+      }
+      where.append(el('span', 'st-status', status)); // a short screen has no banner: its status goes here
+      detail.append(where, this.nodeCard(node));
+      wrap.append(detail);
+    }
+    page.append(wrap);
+    host.append(page);
+  }
+
+  // One skill on the web: its picture (round for a passive, square for an active), its rank and its name.
+  webNode(node, spot, colour) {
+    const pr = this.game.progress, rank = pr.rank(node.id), can = pr.canLearn(node.id);
+    const state = rank >= node.ranks ? 'mastered' : rank ? `rank ${rank} of ${node.ranks}` : can ? 'ready to learn' : 'locked';
+    const btn = el('button', 'web-node' + (node.active ? ' active' : '') + (rank ? ' have' : can ? '' : ' shut') + (can ? ' can' : '') + (rank >= node.ranks ? ' max' : '') + (this.node === node.id ? ' sel' : ''));
+    btn.type = 'button';
+    btn.style.setProperty('--c', colour);
+    [btn.style.left, btn.style.top] = spot.map((v) => Math.round(v * 10) / 10 + 'px');
+    btn.setAttribute('aria-pressed', String(this.node === node.id));
+    btn.setAttribute('aria-label', `${node.name}: ${state}`);
+    const icon = el('span', 'web-icon');
+    icon.innerHTML = node.active ? skillIcon(node.id) : passiveGlyph(node);
+    btn.append(icon, el('em', 'web-rank', `${rank}/${node.ranks}`), el('span', 'web-name', node.name));
+    btn.addEventListener('click', () => {
+      this.node = node.id;
+      if (BRANCHES[node.branch]) this.branch = node.branch;
+      this.render();
+    });
+    return btn;
+  }
+
+  /**
+   * Puts the web where it was left, and lets the player move it: drag to pan, the wheel or two
+   * fingers to zoom, and three buttons (in, out, the middle). `render` calls this once the web is in
+   * the page, because the first view needs the size of the window.
+   *
+   * @returns {void}
+   */
+  placeWeb() {
+    const web = this.root.querySelector('.web');
+    if (!web || !this.webWorld) return;
+    const world = web.querySelector('.web-world'), { size, home, middle, fit } = this.webWorld;
+    const span = () => [web.clientWidth, web.clientHeight];
+    const fitK = () => Math.min(1, Math.max(0.5, Math.min(...span()) / fit));
+    const over = (point, k) => ({ k, x: span()[0] / 2 - point[0] * k, y: span()[1] / 2 - point[1] * k });
+    const first = !this.webViews[web.dataset.key];
+    const view = this.webViews[web.dataset.key] ??= over(home, fitK());
+    // the window changed size (a turned phone): the same place stays in the middle
+    const [w0, h0] = span();
+    if (view.w && (view.w !== w0 || view.h !== h0)) (view.x += (w0 - view.w) / 2), (view.y += (h0 - view.h) / 2);
+    [view.w, view.h] = [w0, h0];
+    const apply = (glide = false) => {
+      // the middle of the window stays over the world
+      const [w, h] = span(), s = size * view.k;
+      view.x = Math.min(w / 2, Math.max(w / 2 - s, view.x));
+      view.y = Math.min(h / 2, Math.max(h / 2 - s, view.y));
+      world.classList.toggle('glide', glide);
+      world.style.transform = `translate(${Math.round(view.x)}px, ${Math.round(view.y)}px) scale(${view.k})`;
+      web.classList.toggle('far', view.k < 0.62);
+    };
+    apply();
+    // to a branch: close enough to read its names
+    if (this.webGlide && !first) setTimeout(() => (Object.assign(view, over(home, view.k < 0.62 ? fitK() : view.k)), apply(true)), 30);
+    this.webGlide = false;
+    const zoom = (px, py, k, glide = false) => {
+      k = Math.min(1.5, Math.max(0.35, k));
+      const by = k / view.k;
+      Object.assign(view, { k, x: px - (px - view.x) * by, y: py - (py - view.y) * by });
+      apply(glide);
+    };
+
+    web.querySelector('.web-tools').addEventListener('click', (e) => {
+      const act = e.target.closest('button')?.dataset.act, [w, h] = span();
+      // the middle, from far enough to see the hub and where each arm starts
+      if (act === 'home') Object.assign(view, over(middle, Math.min(0.8, Math.max(0.35, Math.min(w, h) / (fit * 2.4))))), apply(true);
+      else if (act) zoom(w / 2, h / 2, view.k * (act === 'in' ? 1.3 : 1 / 1.3), true);
+    });
+    web.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const box = web.getBoundingClientRect();
+      zoom(e.clientX - box.left, e.clientY - box.top, view.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+    }, { passive: false });
+
+    // one pointer drags, two pinch. A drag starts only after a few pixels, so a tap still selects a skill.
+    const points = new Map();
+    let dragged = false, pinch = 0;
+    web.addEventListener('pointerdown', (e) => {
+      if (!points.size) dragged = false;
+      if (e.target.closest('.web-tools')) return;
+      points.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]);
+      pinch = 0;
+    });
+    web.addEventListener('pointermove', (e) => {
+      const p = points.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p[0], dy = e.clientY - p[1];
+      [p[0], p[1]] = [e.clientX, e.clientY];
+      if (points.size === 1) {
+        if (!dragged && Math.hypot(e.clientX - p[2], e.clientY - p[3]) < 6) return void ([p[0], p[1]] = [p[0] - dx, p[1] - dy]);
+        if (!dragged) {
+          dragged = true;
+          web.classList.add('dragging');
+          web.setPointerCapture?.(e.pointerId);
+        }
+        view.x += dx;
+        view.y += dy;
+        apply();
+      } else if (points.size === 2) {
+        const [a, b] = [...points.values()], box = web.getBoundingClientRect();
+        const far = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) zoom((a[0] + b[0]) / 2 - box.left, (a[1] + b[1]) / 2 - box.top, view.k * (far / pinch));
+        pinch = far;
+        dragged = true;
+      }
+    });
+    const lift = (e) => {
+      points.delete(e.pointerId);
+      pinch = 0;
+      web.classList.remove('dragging');
+      // a touch drag ends with no click: the mark must not wait for one
+      if (dragged && !points.size) setTimeout(() => (dragged = false), 60);
+    };
+    web.addEventListener('pointerup', lift);
+    web.addEventListener('pointercancel', lift);
+    // the click that ends a drag selects nothing
+    web.addEventListener('click', (e) => {
+      if (!dragged) return;
+      dragged = false;
+      e.stopPropagation();
+      e.preventDefault();
+    }, true);
   }
 
   // A page of arts (Invocations, Rank arts, EX arts): a banner saying what they are and where the
@@ -910,6 +1244,13 @@ export class Sheet {
     if (!tm) return;
 
     // Header section: overview & strongest title indicator
+    // on a short screen the summary and the filters stand beside the list; elsewhere they are above it
+    const side = el('div', 'titles-side');
+    side.dataset.scroll = 'titles-side';
+    const main = el('div', 'titles-main');
+    main.dataset.scroll = `titles:${this.titleFilter}|${this.titleTier}|${this.titleSearch}`;
+    body.append(side, main);
+
     const header = el('section', 'titles-header');
     const info = el('div', 'titles-header-info');
     const titleHead = el('div', 'tree-info-head');
@@ -946,7 +1287,7 @@ export class Sheet {
       strongestBox.append(el('span', 's-label', 'No Title Equipped'));
     }
     header.append(info, strongestBox);
-    body.append(header);
+    side.append(header);
 
     // Summary of stacked stat bonuses from all equipped titles & bulk action buttons
     const statsSummary = el('div', 'titles-stats-summary');
@@ -988,14 +1329,13 @@ export class Sheet {
 
     actions.append(equipAllBtn, unequipAllBtn);
     statsSummary.append(bonusText, actions);
-    body.append(statsSummary);
+    side.append(statsSummary);
 
     // List of unlocked + locked titles with filters and search
     const allCatalogue = tm.catalogueList();
     const totalCount = allCatalogue.length;
     const unlockedCount = tm.unlocked.size;
 
-    const controls = el('div', 'titles-controls');
     const filters = el('div', 'titles-filters');
     const FILTER_OPTIONS = [
       ['all', `All (${totalCount})`],
@@ -1040,8 +1380,7 @@ export class Sheet {
       search.addEventListener(kEvt, (e) => e.stopPropagation());
     }
 
-    controls.append(filters, search);
-    body.append(controls);
+    side.append(filters);
 
     // Rarity Tier filter row (All Tiers + Mythical down to Common)
     const tierRow = el('div', 'titles-tier-filters');
@@ -1070,7 +1409,9 @@ export class Sheet {
       });
       tierRow.append(tb);
     }
-    body.append(tierRow);
+    const bar = el('div', 'titles-bar');
+    bar.append(tierRow, search);
+    main.append(bar);
 
     const query = this.titleSearch.trim().toLowerCase();
     const filtered = allCatalogue.filter((t) => {
@@ -1205,15 +1546,15 @@ export class Sheet {
       appendBatch(this.titleLimit);
     }
 
-    body.append(grid);
-    if (filtered.length > 0) body.append(footerNote);
+    main.append(grid);
+    if (filtered.length > 0) main.append(footerNote);
 
-    // Auto-show more titles on scroll inside the Character Sheet body
-    body.addEventListener('scroll', () => {
-      if (rendered >= filtered.length) return;
-      if (body.scrollTop + body.clientHeight >= body.scrollHeight - 280) {
-        appendBatch(60);
-      }
-    });
+    // Auto-show more titles on scroll: the whole page scrolls, or on a short screen only the list
+    for (const scroller of [body, main]) {
+      scroller.addEventListener('scroll', () => {
+        if (rendered >= filtered.length) return;
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 280) appendBatch(60);
+      });
+    }
   }
 }
