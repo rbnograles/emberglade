@@ -376,6 +376,18 @@ function iconOf(parts) {
 }
 
 /**
+ * The voxels of a piece as it is worn, part by part: what wornArmourParts builds its models from.
+ * The painted armour (painted-armour.js) bakes its boxes and its paint from them.
+ *
+ * @param {string} id - Armour item id.
+ * @returns {Record<string, Vox>|null} A sculpture per part (`whole`, `L`, `R`, `waist`), or null.
+ */
+export function wornArmourVox(id) {
+  const src = SET_PIECES.get(id), crafted = !src && craftedOf(id);
+  return src ? wornVox(...src) : crafted ? craftedVox(...crafted) : null;
+}
+
+/**
  * The very sculpture a set piece's icon is made of, split into the parts a character wears.
  *
  * How: Rebuilds the piece with its set's builders (mecha for every rank, drop and quest set; crafted

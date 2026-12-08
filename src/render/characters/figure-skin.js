@@ -43,6 +43,17 @@ export function skinnable(o) {
     && m.fog && m.visible && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
 }
 
+// A painted part (painted-traveller.js): a Lambert box with the figure's skin texture, cut where it is clear.
+export function paintable(o) {
+  const m = o.material;
+  return o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData.fx && !o.userData.farFigure
+    && !!o.geometry?.attributes?.position && !!o.geometry.attributes.uv
+    && m?.isMeshLambertMaterial === true && m.map?.isDataTexture === true && !m.emissiveMap && !m.alphaMap && !m.transparent
+    && m.opacity === 1 && m.alphaTest === 0.5 && !m.wireframe && !m.flatShading
+    && m.fog && m.visible && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
+}
+const textureOf = (o) => (o.material.map?.isDataTexture ? o.material.map : null);
+
 // Its bones are the figure's parts; a part not drawn (itself or a parent hidden) is scaled to nothing.
 class PartSkeleton extends THREE.Skeleton {
   constructor(parts, root) {
@@ -62,8 +73,9 @@ class PartSkeleton extends THREE.Skeleton {
   }
 }
 
-function skinMaterial(hurt) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+// With `map`, the skin of a figure's painted parts: both sides drawn, for the shells (hair, a skirt).
+function skinMaterial(hurt, map = null) {
+  const m = new THREE.MeshLambertMaterial(map ? { vertexColors: true, map, alphaTest: 0.5, side: THREE.DoubleSide } : { vertexColors: true });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.hurt = hurt;
     shader.vertexShader = shader.vertexShader
@@ -76,7 +88,7 @@ function skinMaterial(hurt) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance = hurt * vTint > 0.0 ? ${glsl(HURT_GLOW)} * hurt : vGlow;`);
   };
-  m.customProgramCacheKey = () => 'figure-skin';
+  m.customProgramCacheKey = () => (map ? 'figure-skin-map' : 'figure-skin');
   return m;
 }
 
@@ -90,6 +102,7 @@ export class FigureSkin {
     this.model = model;
     this.hurt = { value: 0 };
     this.material = skinMaterial(this.hurt);
+    this.painted = new Map(); // a texture -> the material that draws its parts
     this.mesh = null;
     this.parts = [];
     this.keys = [];
@@ -111,14 +124,14 @@ export class FigureSkin {
     }
     const tinted = this.tinted;
     this.model.group.traverse((o) => {
-      if (o === this.mesh || !skinnable(o)) return;
+      if (o === this.mesh || !(skinnable(o) || paintable(o))) return;
       const m = o.material, flashes = tinted.has(o);
       parts.push(o);
       // a part that flashes red has its colour and glow changed by the flash: its own colour is
       // userData.base, and its glow comes from the shader while it flashes
       keys.push(o.id, o.geometry.id, m.id, (flashes ? o.userData.base ?? m.color : m.color).getHex(),
         flashes ? 0 : m.emissive.getHex(), flashes ? 0 : m.emissiveIntensity, m.vertexColors ? 1 : 0, o.castShadow ? 1 : 0,
-        mirrored(o) ? 1 : 0);
+        mirrored(o) ? 1 : 0, m.map?.id ?? 0);
     });
     return { parts, keys };
   }
@@ -165,6 +178,12 @@ export class FigureSkin {
 
   build(parts, keys) {
     this.dispose(false);
+    // Painted parts are drawn with their texture. Plain parts ride with the first texture that has a
+    // white pixel for them (texture.userData.white), so a painted figure is still one draw.
+    const host = parts.map(textureOf).find((t) => t?.userData.white) ?? null;
+    const home = (o) => textureOf(o) ?? host;
+    const order = [...new Set(parts.map(home))];
+    parts = [...parts].sort((a, b) => order.indexOf(home(a)) - order.indexOf(home(b)));
     this.parts = parts;
     this.keys = keys;
     this.made = parts.flatMap((o) => [o.geometry.id, o.material.id, o.parent?.id]);
@@ -176,6 +195,7 @@ export class FigureSkin {
     const pos = new Float32Array(vertices * 3), norm = new Float32Array(vertices * 3), col = new Float32Array(vertices * 3);
     const shade = new Float32Array(vertices * 3).fill(1), glow = new Float32Array(vertices * 3), tint = new Float32Array(vertices);
     const skinIndex = new Uint16Array(vertices * 4), skinWeight = new Float32Array(vertices * 4);
+    const uv = order.some(Boolean) ? new Float32Array(vertices * 2) : null, runs = [];
     const c = new THREE.Color(), e = new THREE.Color();
     let at = 0;
     parts.forEach((o, i) => {
@@ -193,6 +213,7 @@ export class FigureSkin {
       const V = vc && !vc.isInterleavedBufferAttribute && vc.itemSize >= 3 && !vc.normalized ? vc.array : null, vs = vc?.itemSize;
       const packed = !g.attributes.position.isInterleavedBufferAttribute && g.attributes.position.itemSize === 3;
       const pa = g.attributes.position;
+      const tex = home(o), U = textureOf(o) ? g.attributes.uv : null, white = tex?.userData.white, from = at;
       c.copy(flashes ? (o.userData.base ?? m.color) : m.color);
       // mid-flash a flashing part's glow is the flash's: it has none of its own until made again
       if (flashes && flashing) e.setRGB(0, 0, 0);
@@ -213,10 +234,15 @@ export class FigureSkin {
         else if (vc) { shade[a3] = vc.getX(v); shade[a3 + 1] = vc.getY(v); shade[a3 + 2] = vc.getZ(v); }
         glow[a3] = e.r; glow[a3 + 1] = e.g; glow[a3 + 2] = e.b;
         if (flashes) tint[at] = 1;
+        if (U) { uv[at * 2] = U.getX(v); uv[at * 2 + 1] = U.getY(v); }
+        else if (white) { uv[at * 2] = white[0]; uv[at * 2 + 1] = white[1]; }
         skinIndex[at * 4] = i;
         skinWeight[at * 4] = 1;
       }
       tmp?.dispose();
+      const last = runs[runs.length - 1];
+      if (last && last.tex === tex) last.count += at - from;
+      else runs.push({ tex, start: from, count: at - from });
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -227,7 +253,17 @@ export class FigureSkin {
     geometry.setAttribute('tint', new THREE.BufferAttribute(tint, 1));
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
-    const mesh = new THREE.SkinnedMesh(geometry, this.material);
+    if (uv) geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    let material = this.material;
+    if (uv) {
+      material = runs.map((run, k) => {
+        geometry.addGroup(run.start, run.count, k);
+        if (!run.tex) return this.material;
+        if (!this.painted.has(run.tex)) this.painted.set(run.tex, skinMaterial(this.hurt, run.tex));
+        return this.painted.get(run.tex);
+      });
+    }
+    const mesh = new THREE.SkinnedMesh(geometry, material);
     // it stands at the world's origin: the bones carry the parts' places in the world
     mesh.matrixAutoUpdate = false;
     mesh.bindMode = THREE.DetachedBindMode;
@@ -254,6 +290,8 @@ export class FigureSkin {
       this.parts = [];
       this.keys = [];
       this.material.dispose();
+      for (const m of this.painted.values()) m.dispose();
+      this.painted.clear();
     }
   }
 }
