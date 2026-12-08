@@ -173,7 +173,13 @@ describe('Dewhaven 5-totem ward missions, 2 raids, and Duskmaw', () => {
     save.world[oldWestvale] = save.world[`${t3.x},${t3.z}`];
     delete save.world[`${t3.x},${t3.z}`];
     const reloaded = new Game(save);
-    expect(reloaded.campWardAt(camp.x + 24, camp.z, camp.h)).toBe(true);
+    for (const game of [g, reloaded]) {
+      for (const site of game.gen.dewhavenTotems) {
+        expect(game.campWardAt(site.x + 0.5, site.z + 0.5, site.h)).toBe(true);
+        expect(game.campWardAt(site.x + 0.5, site.z + 0.5, site.h + 3)).toBe(true);
+      }
+      expect(game.campWardAt(camp.x + game.gen.camp.wardRadius + 2, camp.z, camp.h)).toBe(false);
+    }
     reloaded.progress.level = 64;
     reloaded.story.talkedTo(hesper);
     expect(reloaded.story.wakeDewhavenBoss()).toBeNull();

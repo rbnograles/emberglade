@@ -107,7 +107,6 @@ export class CampSmoke {
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
-    this.wardApex.position.y = CAMP_WARD_HEIGHT - 0.08;
     this.wardApexCore = new THREE.Mesh(
       new THREE.CircleGeometry(0.38, 24).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
@@ -115,7 +114,6 @@ export class CampSmoke {
         side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
       }),
     );
-    this.wardApexCore.position.y = CAMP_WARD_HEIGHT - 0.06;
     this.ward.add(this.wardBeamCore, this.wardBeamHalo, this.wardApex, this.wardApexCore);
     scene.add(this.ward);
 
@@ -171,23 +169,25 @@ export class CampSmoke {
       this.beam.children[1].material.opacity = 0.24 * fade;
       this.beamLight.intensity = 26 * fade;
     }
-    this.ward.visible = !!camp && g.isNight && Math.hypot(g.player.x - camp.x, g.player.z - camp.z) < 100;
+    this.ward.visible = !!camp && g.isNight && Math.hypot(g.player.x - camp.x, g.player.z - camp.z) < 100 + (camp.wardRadius ?? 0);
     if (this.ward.visible) {
-      this.ward.position.set(camp.x + 0.5, camp.h, camp.z + 0.5);
+      const base = camp.wardBase ?? camp.h;
+      const height = camp.wardHeight ?? CAMP_WARD_HEIGHT;
+      this.ward.position.set(camp.x + 0.5, base, camp.z + 0.5);
       const radius = camp.wardRadius ?? camp.radius;
-      this.shell.scale.set(radius, CAMP_WARD_HEIGHT, radius);
+      this.shell.scale.set(radius, height, radius);
       this.ring.scale.set(radius, 1, radius);
       this.shell.material.uniforms.time.value = this.clock;
       const pulse = 0.5 + 0.5 * Math.sin(this.clock * 2.6);
       const totem = camp.totem;
       const hasTotem = totem && g.world.get(totem.x, totem.z)?.t === 'ward_totem';
       if (hasTotem) {
-        const start = totemFloor(g, totem.x, totem.z) - camp.h + PILLAR_START;
-        const scale = Math.max(0, CAMP_WARD_HEIGHT - start) / WARD_BEAM_HEIGHT;
+        const start = totemFloor(g, totem.x, totem.z) - base + PILLAR_START;
+        const scale = Math.max(0, height - start) / WARD_BEAM_HEIGHT;
         const seen = fogFade(Math.hypot(g.player.x - totem.x - 0.5, g.player.z - totem.z - 0.5), this.scene.fog);
         for (const beam of [this.wardBeamCore, this.wardBeamHalo]) {
           beam.scale.y = scale;
-          beam.position.set(totem.x - camp.x, CAMP_WARD_HEIGHT * (1 - scale), totem.z - camp.z);
+          beam.position.set(totem.x - camp.x, start - PILLAR_START * scale, totem.z - camp.z);
           beam.visible = scale > 0 && seen > 0.01;
         }
         this.wardBeamCore.material.opacity = (0.78 + 0.14 * pulse) * seen;
@@ -197,8 +197,10 @@ export class CampSmoke {
         this.wardBeamCore.visible = this.wardBeamHalo.visible = false;
       }
       this.wardGlow.visible = !!hasTotem;
+      this.wardApex.position.y = height - 0.08;
       this.wardApex.material.opacity = 0.42 + 0.2 * pulse;
       this.wardApex.scale.setScalar(0.92 + 0.14 * pulse);
+      this.wardApexCore.position.y = height - 0.06;
       this.wardApexCore.material.opacity = 0.72 + 0.18 * pulse;
       this.wardGlow.intensity = 16 + 4 * pulse;
     }
