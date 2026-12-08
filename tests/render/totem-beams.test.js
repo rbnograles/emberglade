@@ -78,6 +78,16 @@ describe('ward totem beams', () => {
       const box = new THREE.Box3().setFromObject(smoke.wardBeamCore);
       expect(box.min.y).toBeCloseTo(6 + modelTop('ward_totem') - 0.15);
       expect(box.max.y).toBeCloseTo(4 + CAMP_WARD_HEIGHT);
+
+      Object.assign(game.gen.camp, { wardBase: 1, wardRadius: 145, wardHeight: 145 });
+      game.player.x = 140;
+      smoke.update(0.1);
+      smoke.ward.updateMatrixWorld(true);
+      expect(smoke.ward.visible).toBe(true);
+      expect(smoke.shell.scale.toArray()).toEqual([145, 145, 145]);
+      box.setFromObject(smoke.wardBeamCore);
+      expect(box.min.y).toBeCloseTo(6 + modelTop('ward_totem') - 0.15);
+      expect(box.max.y).toBeCloseTo(146);
     } finally {
       vi.unstubAllGlobals();
     }

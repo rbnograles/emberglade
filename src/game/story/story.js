@@ -573,7 +573,14 @@ export class Story {
   }
 
   syncWardRadius() {
-    if (this.camp) this.camp.wardRadius = this.camp.radius * (this.totemsLitCount() === DEWHAVEN_TOTAL_TOTEMS ? 2 : 1);
+    const camp = this.camp;
+    if (!camp || this.totemsLitCount() !== DEWHAVEN_TOTAL_TOTEMS) return;
+    const sites = this.game.gen.dewhavenTotems;
+    camp.wardBase = Math.min(camp.h, ...sites.map(site => site.h));
+    // Include the full pedestal and space to stand beside it, even on raised ground.
+    camp.wardRadius = Math.ceil(Math.max(camp.radius, ...sites.map(site =>
+      Math.hypot(site.x - camp.x, site.z - camp.z, site.h + 3 - camp.wardBase) + 4)));
+    camp.wardHeight = camp.wardRadius;
   }
 
   /**
@@ -775,7 +782,7 @@ export class Story {
     this.totemsLit.push(totem.id);
     if (this.totemsLitCount() === DEWHAVEN_TOTAL_TOTEMS) {
       this.syncWardRadius();
-      g.toast("All five totems burn. Hesper’s night ward now reaches twice as far.");
+      g.toast("All five totems burn. Hesper’s night ward now covers every totem.");
     }
     g.world.set(tx, tz, { t: 'dewhaven_totem', totemId: totem.id, fixed: true, lit: true });
     g.emit('wardbeam', { x, y: g.ground(x, z), z });
