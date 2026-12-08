@@ -332,15 +332,7 @@ export const tierPieceId = (s, end) => `tier_${s.creatureTier}_${end}`;
 export const tierSetPieces = (tier) => (TIER_SET[tier] ? RANK_PIECES.map(([, end]) => tierPieceId(TIER_SET[tier], end)) : []);
 
 /**
- * Exclusive 1-species-to-1-part mapping for Creature Drop Armor sets (`TIER_SETS`).
- *
- * How: Maps each creature species (`kind`) to the single armor part suffix (`helm`, `shoulders`,
- * `cuirass`, `gauntlets`, `greaves`, `boots`) it can drop from its tier's exclusive armor set.
- * Why: Enforces that defeating one creature species only yields its assigned equipment part,
- * encouraging players to hunt different species across biomes to complete a full 6-piece set.
- * Benefits:
- * - Single source of truth driving both `rollTierArmorDrop()` in combat and per-piece `Hunt:`
- *   labels in the Crafting -> Armor Sets menu and item tooltips.
+ * Maps creature species to their usual armor piece. The drop roll and Hunt labels use this map.
  */
 export const SPECIES_TIER_ARMOR_PART = Object.freeze({
   // Common (Prowler)
@@ -425,14 +417,13 @@ export const SPECIES_TIER_ARMOR_PART = Object.freeze({
 });
 
 /**
- * Returns the exact exclusive armor piece ID that a creature species drops for `tier`, or `null`
- * if the species has no single-part restriction (e.g. `titan`).
+ * Returns the usual armor piece ID for a creature species, or `null` if it has no usual piece.
  *
  * @param {string} tier - Creature tier (`'common'` .. `'absolute'`).
  * @param {string|null|undefined} kind - Creature species id in `ENEMY_KINDS`.
- * @returns {string|null} Exclusive piece item id (e.g. `'tier_mythical_helm'`) or null.
+ * @returns {string|null} Usual piece item ID (e.g. `'tier_mythical_helm'`) or null.
  */
-export function speciesExclusiveArmorPiece(tier, kind) {
+export function speciesPreferredArmorPiece(tier, kind) {
   const def = TIER_SET[tier];
   const part = kind ? SPECIES_TIER_ARMOR_PART[kind] : null;
   return def && part ? tierPieceId(def, part) : null;
@@ -442,19 +433,11 @@ export function speciesExclusiveArmorPiece(tier, kind) {
  * Rolls special creature-tier armor drops when a creature of `tier` (and optional species `kind`)
  * is defeated.
  *
- * How: Checks `TIER_SET[tier].dropChance` against `rng()`. When `kind` is mapped in
- * `SPECIES_TIER_ARMOR_PART`, returns strictly that species's 1 assigned armor part so each
- * creature species only drops 1 specific part of its exclusive set. When `kind` is unmapped
- * (e.g. the singular Absolute Unmade Titan or generic tier calls), rolls `dropCount` pieces from
- * the tier set with unowned prioritization.
- * Why: Encourages players to hunt specific creature species for each equipment part instead of
- * farming a single species for an entire 6-piece set.
- * Benefits:
- * - Pure, injectable-RNG function directly testable in Vitest.
- * - Preserves full 6-piece set completability and backwards compatibility for tier-only callers.
+ * After the drop chance succeeds, select from the pieces the player owns the fewest copies of 80% of the time.
+ * Mythical and Absolute drops always favor missing pieces. Keep the species' usual piece when it ties for fewest copies.
  *
  * @param {string} tier - Defeated creature's tier.
- * @param {Set<string>|Iterable<string>|null} [ownedIds=null] - Piece IDs the player already holds, wears, or discovered.
+ * @param {Iterable<string>|null} [ownedIds=null] - One item ID per copy of armor the player holds or wears.
  * @param {() => number} [rng=Math.random] - Uniform random generator in `[0, 1)`.
  * @param {string|null} [kind=null] - Optional defeated creature species id (`enemy.kind`).
  * @param {number} [failCount=0] - Consecutive failed armor rolls for this tier (PRD pity).
@@ -465,19 +448,21 @@ export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random, kind
   if (!def) return [];
   const chance = prdChance(def.dropChance, failCount, 0.06, 2);
   if (chance < 1 && rng() >= chance) return [];
-  const fixedPiece = speciesExclusiveArmorPiece(tier, kind);
-  if (fixedPiece) return [fixedPiece];
+  const preferred = speciesPreferredArmorPiece(tier, kind);
   const all = tierSetPieces(tier);
-  const owned = new Set(ownedIds ?? []);
+  const counts = new Map();
+  for (const id of ownedIds ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
   const dropped = [];
-  const strictUnowned = tier === 'mythical' || tier === 'absolute';
-  for (let i = 0; i < def.dropCount; i++) {
-    const missing = all.filter((id) => !owned.has(id) && !dropped.includes(id));
-    let pool = all.filter((id) => !dropped.includes(id));
-    if (missing.length && (strictUnowned || rng() < 0.75)) pool = missing;
-    if (!pool.length) pool = all;
-    const pick = pool[Math.floor(rng() * pool.length) % pool.length];
-    dropped.push(pick);
+  for (let i = 0; i < (preferred ? 1 : def.dropCount); i++) {
+    const available = all.filter((id) => !dropped.includes(id));
+    const leastCount = Math.min(...available.map((id) => counts.get(id) ?? 0));
+    const leastOwned = available.filter((id) => (counts.get(id) ?? 0) === leastCount);
+    const favorMissing = leastCount === 0 && (tier === 'mythical' || tier === 'absolute');
+    let pool = preferred ? [preferred] : available;
+    if (!leastOwned.includes(preferred) && leastOwned.length < available.length && (favorMissing || rng() < 0.8)) {
+      pool = leastOwned;
+    }
+    dropped.push(pool.length === 1 ? pool[0] : pool[Math.floor(rng() * pool.length)]);
   }
   return dropped;
 }

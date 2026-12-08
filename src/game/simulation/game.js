@@ -7444,14 +7444,7 @@ export class Game {
   /**
    * Rolls and awards special creature-tier armor set piece(s) when a creature of `tier` is slain.
    *
-   * How: Collects all armor piece IDs currently held in inventory, worn in armor slots, or logged in
-   * `this.journal.items`, delegates selection to `rollTierArmorDrop(tier, owned, rng)`, grants each
-   * rolled piece via `this.give(id, 1)`, announces it with a celebratory toast, and emits `'tierdrop'`.
-   * Why: Rewards defeating creatures of every tier (Common through Absolute) with collectible set
-   * armor while smartly prioritizing unowned pieces so players can complete each 6-piece set cleanly.
-   * Benefits:
-   * - Separates creature-tier armor drop logic from base material loot for clean testing and balancing.
-   * - Automatically tracks pieces in inventory, journal, tooltips, and 6-piece set bonuses.
+   * Count copies from the drop set in the pack, on the character, and on the inventory cursor.
    *
    * @param {string} tier - Defeated creature tier (`'common'` .. `'absolute'`).
    * @param {Object|null} [enemy=null] - Defeated enemy entity for event context.
@@ -7459,9 +7452,11 @@ export class Game {
    * @returns {string[]} Dropped armor piece item IDs awarded to the player.
    */
   awardTierArmorDrop(tier, enemy = null, rng = Math.random) {
-    const owned = new Set(this.journal.items);
-    for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
-    for (const s of this.armor.slots) if (s?.id) owned.add(s.id);
+    const owned = [];
+    for (const slot of [...this.inv.slots, ...this.armor.slots, this.cursor]) {
+      if (!slot || ITEMS[slot.id]?.tierSet !== tier) continue;
+      for (let n = 0; n < slot.n; n++) owned.push(slot.id);
+    }
     const failCount = this.progress?.pity?.armor?.[tier] ?? 0;
     const pieces = rollTierArmorDrop(tier, owned, rng, enemy?.kind ?? null, failCount);
     if (this.progress?.pity?.armor) this.progress.pity.armor[tier] = pieces.length ? 0 : failCount + 1;

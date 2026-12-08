@@ -217,22 +217,22 @@ describe('expanded weapon choices, drops, quest gating, and craft menu registrat
     expect(prod.inv.count('ex_blade')).toBe(0);
   });
 
-  it('restricts each creature species to dropping only 1 specific part of its exclusive armor set', () => {
-    // Killing the same species repeatedly only ever drops its 1 assigned armor part
+  it('uses the usual piece first and fills missing Mythical slots on repeat drops', () => {
     const griffinDrops = new Set();
     for (let i = 0; i < 6; i++) {
       const drop = rollTierArmorDrop('mythical', griffinDrops, () => 0.01, 'griffin');
-      expect(drop).toEqual(['tier_mythical_helm']);
+      expect(drop).toHaveLength(1);
+      if (i === 0) expect(drop).toEqual(['tier_mythical_helm']);
       drop.forEach((id) => griffinDrops.add(id));
     }
-    expect(griffinDrops.size).toBe(1);
+    expect(griffinDrops.size).toBe(6);
 
     expect(rollTierArmorDrop('common', [], () => 0.01, 'gloomling')).toEqual(['tier_common_helm']);
     expect(rollTierArmorDrop('common', [], () => 0.01, 'spitter')).toEqual(['tier_common_pauldrons']);
     expect(rollTierArmorDrop('rare', [], () => 0.01, 'golem')).toEqual(['tier_rare_cuirass']);
     expect(rollTierArmorDrop('mythical', [], () => 0.01, 'dragon')).toEqual(['tier_mythical_sabatons']);
 
-    // Per-piece Hunt info matches the exact species mapped to that part
+    // Per-piece Hunt info lists the usual sources.
     expect(SPECIES_TIER_ARMOR_PART.griffin).toBe('helm');
     const helmHunt = tierPieceHuntInfo('tier_mythical_helm');
     expect(helmHunt.creatures).toEqual(expect.arrayContaining(['Griffin', 'Cyclops']));

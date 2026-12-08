@@ -264,15 +264,11 @@ const SPECIES_TIER_OF = (kind) => (
 );
 
 /**
- * Returns the exact creature species that drop a specific Creature Drop Armor piece (`tier_<tier>_<part>`).
+ * Returns the creatures that usually drop this armor piece.
  *
  * How: Scans `SPECIES_TIER_ARMOR_PART` for species whose tier matches `ITEMS[pieceId].tierSet` and
  * whose assigned part suffix matches `pieceId`, resolving display names via `LORE`. For the singular
  * `absolute` tier (`Unmade` set), returns `['The Sundered']`.
- * Why: Each creature species only drops 1 specific part of its exclusive armor set, so showing the
- * exact hunt species on every piece row and tooltip tells players precisely what to hunt.
- * Benefits:
- * - Zero manual duplication; automatically stays in sync with `SPECIES_TIER_ARMOR_PART`.
  *
  * @param {string} pieceId - Creature Drop Armor piece item ID (e.g. `'tier_mythical_helm'`).
  * @returns {{ creatures: string[], text: string, fullText: string }|null}
@@ -296,6 +292,6 @@ export function tierPieceHuntInfo(pieceId) {
   return {
     creatures,
     text: compactList(creatures, 3),
-    fullText: creatures.join(', '),
+    fullText: `Usual sources: ${creatures.join(', ')}. Drops favor pieces you have fewer copies of.`,
   };
 }

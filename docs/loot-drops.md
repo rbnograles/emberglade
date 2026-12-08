@@ -92,8 +92,10 @@ When a non-trial creature falls (`killEnemy()` in `src/game/simulation/game.js`)
 
 `rollTierArmorDrop()` in `src/game/equipment/armour.js` rolls a piece from the creature tier's 6-piece armor set.
 
-- Mapped species in `SPECIES_TIER_ARMOR_PART` drop only their assigned slot (`helm`, `pauldrons`, `cuirass`, `vambraces`, `greaves`, or `sabatons`).
-- Unmapped species (such as `titan` or `unmade`) roll `dropCount` pieces and prefer unowned pieces (`100%` priority for `mythical` and `absolute`, `75%` for other tiers).
+- The game counts copies of each piece in the drop set. It checks the pack, equipped slots, and inventory cursor.
+- If the counts differ, a successful drop has an 80% chance to select from the pieces with the fewest copies. Mythical and Absolute drops always favor pieces with zero copies.
+- A species with a usual piece in `SPECIES_TIER_ARMOR_PART` drops 1 piece. Its usual piece takes priority if it ties for the fewest copies. When the roll skips the preference for scarce pieces, the species drops its usual piece.
+- Species without a usual piece roll `dropCount` distinct pieces. When the roll skips the preference for scarce pieces, each available piece has the same chance.
 - **Kraken special hoard:** Defeating `kraken` also calls `awardPoseidonArmorDrop()`, which grants all missing pieces of the `poseidon` armor set.
 
 | Creature Tier | Armor Set Name | Drop Chance | Pieces Per Roll |
