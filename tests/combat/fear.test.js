@@ -255,7 +255,7 @@ describe('near-level commons, frame-0 deterrence, Conqueror\'s Will & armor set 
     expect(enemyLevel(scripted)).toBe(90);
   });
 
-  it('wires auraVisual onto PlayerModel presenceAura flame mantle without tinting on hurt', async () => {
+  it('wires auraVisual onto PlayerModel low Presence flames and embers without tinting on hurt', async () => {
     const { PlayerModel } = await import('../../src/render/characters/characters.js');
     const { DEFAULT_LOOK } = await import('../../src/game/equipment/looks.js');
     const g = newGame(105);
@@ -266,17 +266,25 @@ describe('near-level commons, frame-0 deterrence, Conqueror\'s Will & armor set 
     g.progress.setHakiMastery(1);
     model.setPresenceAura(g.fear.auraVisual());
     expect(model.presenceAura.visible).toBe(true);
-    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xff6b1a);
+    expect(model.presenceGround.material.color.getHex()).toBe(0xff6b1a);
     expect(model.presenceFlames.length).toBeGreaterThan(0);
+    expect(model.presenceFlames.every((flame) => flame.isSprite && flame.scale.y < 1)).toBe(true);
+    expect(model.presenceMotes.every((ember) => ember.isSprite && ember.visible)).toBe(true);
+    expect(model.auraRing.visible).toBe(false);
+    expect(model.auraDisc.visible).toBe(false);
 
     model.update(0.1, false, 0, false, 1.0, false);
     const tintedSet = new Set(model.tinted);
-    expect(tintedSet.has(model.presenceInnerRing)).toBe(false);
-    for (const f of model.presenceFlames) expect(tintedSet.has(f.mesh)).toBe(false);
+    expect(tintedSet.has(model.presenceGround)).toBe(false);
+    for (const f of model.presenceFlames) expect(tintedSet.has(f)).toBe(false);
 
     g.progress.level = 150;
     model.setPresenceAura(g.fear.auraVisual());
-    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xff5a14);
+    expect(model.presenceGround.material.color.getHex()).toBe(0xff5a14);
+    model.setPresenceAura(null);
+    expect(model.presenceAura.visible).toBe(false);
+    expect(model.auraRing.visible).toBe(true);
+    expect(model.auraDisc.visible).toBe(true);
   });
 
   it('emits rising flame and wisp aura sprites instead of swirls for player auras', async () => {

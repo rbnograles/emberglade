@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Game } from '../../src/game/simulation/game.js';
 import { ITEMS, ARMOR_SLOTS } from '../../src/game/equipment/items.js';
 
@@ -283,6 +283,42 @@ describe('saves from before arm and leg slots', () => {
 });
 
 describe('full-set aura', () => {
+  it('uses themed sprites for every set and reuses textures when the set changes', async () => {
+    const { Texture, TextureLoader } = await import('three');
+    const { PlayerModel } = await import('../../src/render/characters/characters.js');
+    const { DEFAULT_LOOK } = await import('../../src/game/equipment/looks.js');
+    const { SET_LIST } = await import('../../src/game/equipment/sets.js');
+    const model = new PlayerModel(DEFAULT_LOOK);
+    const load = vi.spyOn(TextureLoader.prototype, 'load').mockImplementation((url) => {
+      const texture = new Texture();
+      texture.name = url;
+      return texture;
+    });
+    vi.stubGlobal('document', {});
+    try {
+      const motes = model.auraMotes.slice();
+      const maps = new Map();
+      for (const { id } of SET_LIST) {
+        model.setAura(id);
+        expect(model.auraMotes).toEqual(motes);
+        const { isSprite, material: { map } } = motes[0];
+        expect(isSprite).toBe(true);
+        expect(map?.name).toContain('/assets/aura/armour/');
+        maps.set(id, map);
+      }
+      expect(maps.get('fur').name).toMatch(/frost\.png$/);
+      expect(maps.get('poseidon').name).toMatch(/water\.png$/);
+      expect(maps.get('vigil').name).toMatch(/ember\.png$/);
+      expect(maps.get('starmetal').name).toMatch(/star\.png$/);
+      model.setAura('fur');
+      expect(motes[0].material.map).toBe(maps.get('fur'));
+      expect(load.mock.calls.filter(([url]) => url.endsWith('/frost.png'))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      load.mockRestore();
+    }
+  });
+
   it('shows motes in the set colour only while the full set is worn, and reuses them', async () => {
     const { PlayerModel } = await import('../../src/render/characters/characters.js');
     const { DEFAULT_LOOK } = await import('../../src/game/equipment/looks.js');
