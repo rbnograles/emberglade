@@ -6,3 +6,5 @@ dist
 .env.*.local
 .vercel
 vox-export/
+# made by scripts/world/pregen-world.mjs before each build
+src/world/generated/
