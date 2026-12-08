@@ -310,6 +310,7 @@ export class BigMap {
 
   hide() {
     this.toggleCampfires(false);
+    this.campOrigin = null;
     this.pointers.clear();
     this.gesture = null;
     this.fling = null;
@@ -323,6 +324,12 @@ export class BigMap {
     this.root.classList.add('hidden');
   }
 
+  showCampfires(campfire) {
+    this.show();
+    this.campOrigin = campfire;
+    this.toggleCampfires(true);
+  }
+
   toggleCampfires(open = this.campCard.hidden) {
     this.campCard.hidden = !open;
     this.campButton.setAttribute('aria-expanded', String(open));
@@ -331,8 +338,9 @@ export class BigMap {
     title.textContent = 'Fast travel';
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
-    const camps = this.game.world.playerCampfires();
-    status.textContent = camps.length ? 'Select a campfire to travel.' : 'Place a campfire to unlock fast travel.';
+    const from = this.campOrigin;
+    const camps = this.game.world.playerCampfires().filter(({ x, z, l }) => !from || x !== from.x || z !== from.z || l !== from.l);
+    status.textContent = camps.length ? 'Select a campfire to travel.' : from ? 'Place another campfire to travel there.' : 'Place a campfire to unlock fast travel.';
     this.campCard.replaceChildren(title, status);
     for (const camp of camps) {
       const button = document.createElement('button');
@@ -346,6 +354,7 @@ export class BigMap {
       });
       this.campCard.append(button);
     }
+    (this.campCard.querySelector('button') ?? this.campButton).focus();
   }
 
   /**

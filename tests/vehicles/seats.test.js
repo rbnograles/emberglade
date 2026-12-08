@@ -54,6 +54,14 @@ it('travels to player campfires from saved world edits and checks the landing he
   g.world.setAt(9, 10, 3, { t: 'stone_wall', placed: true });
   const [first, upper] = g.world.playerCampfires();
   expect([first, upper]).toEqual([{ x: 6, z: 5, l: 0 }, { x: 9, z: 9, l: 3 }]);
+  const opened = [];
+  g.on((type, data) => { if (type === 'open') opened.push(data); });
+  stand(g, 6, 6, 0);
+  expect(g.interact(first.x, first.z)).toBe(true);
+  expect(opened.at(-1)).toEqual({ what: 'craft', campfire: first });
+  stand(g, 8, 7, 0);
+  expect(g.interact(8, 8)).toBe(true);
+  expect(opened.at(-1)).toEqual({ what: 'craft', campfire: null });
   expect(g.fastTravelToCamp({ x: 8, z: 8, l: 0 })).toBeTruthy();
   expect(g.fastTravelToCamp(first)).toBeNull();
   expect(g.player).toMatchObject({ x: 6.5, y: 0, z: 6.5, vy: 0 });
