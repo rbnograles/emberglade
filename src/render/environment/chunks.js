@@ -12,6 +12,9 @@ import { STOREY, TOP_LEVEL, seatY } from '../../world/generation/worldstate.js';
 import { vineAt, SIDES } from '../../world/terrain/vines.js';
 import { gridRaycast } from '../engine/ray-grid.js';
 import { addSeeThrough, seeThroughUniforms } from '../cameras/follow-camera.js';
+import { deepTest, indoorTest, shellPiece } from './interiors.js';
+import { boxable, boxModel } from './far-models.js';
+import { ceilingAbove } from '../../world/terrain/columns.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
@@ -56,6 +59,28 @@ const flush = (t) => !!OBJECTS[t]?.block;
 const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.5 : obj.t === 'fieldstone_wall' ? 1
   : obj.t === 'ruin_stub' ? 0.5 : obj.t === 'ruin_wall' ? STOREY - 0.5 : STOREY);
 const FLOOR_COVER = 0.07;
+// -> sidesOf(x, z, level, floor): how far up each side [+x, -x, +z, -z] of a piece on this storey of
+// the tile its neighbours hide it, or undefined when they hide none of it (see mergeModels).
+export function sidesFinder(world, gen) {
+  const objAt = (x, z, level) => (level ? world.cell(x, z, level)?.obj : world.get(x, z));
+  const floorAt = (x, z, level) => (level ? world.cell(x, z, level)?.floor : world.getFloor(x, z));
+  const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  // A neighbour standing on higher ground hides nothing; one on lower ground hides less.
+  return (x, z, level, floor = false) => {
+    let any = false;
+    const h = gen.tile(x, z).h;
+    const sides = SIDES.map(([dx, dz]) => {
+      const c = Math.max(coverOf(objAt(x + dx, z + dz, level)), floor && floorAt(x + dx, z + dz, level) ? FLOOR_COVER : 0);
+      const there = c && gen.tile(x + dx, z + dz);
+      if (!c || there.water) return 0; // in the water things stand on the bed, not at its surface
+      const drop = there.h - h;
+      if (drop > 1e-6 || c + drop <= 0) return 0;
+      any = true;
+      return c + drop;
+    });
+    return any ? sides : undefined;
+  };
+}
 // the lantern on a hoist beam hangs most of a tile out from its wall, the way the piece faces
 const hoistLight = (obj, px, pz) => {
   const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][obj.rotation ?? 1];
@@ -64,6 +89,9 @@ const hoistLight = (obj, px, pz) => {
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
+// Chunks further than this from the player, when built, draw walls, stairs and doors as plain boxes
+// (see far-models.js); they are drawn again in full once the player comes this near.
+const DETAIL_RING = RADIUS;
 export const FLY_RADIUS = 32; // chunks kept built round an aircraft in the air, and how far ahead tile data is pre-sampled while warming
 // How soon a chunk is wanted by a player travelling along (hx, hz): its squared distance d2 (dx, dz
 // chunks away), shrunk the more nearly it lies straight ahead. One chunk ahead comes before the one
@@ -289,6 +317,18 @@ export class Chunks {
       this.roofGroups[l].visible = !(l >= hideFrom - 1);
       if (l > 0) this.storeyGroups[l].visible = !(l >= hideFrom);
     }
+    // Indoors (something overhead), the insides of the buildings round the player are drawn; outside,
+    // none are. Under rock, what lies deep in the caves round them is drawn too.
+    const indoorsNow = hideFrom !== Infinity;
+    const feet = this.game.player?.y;
+    const underNow = typeof feet === 'number' && ceilingAbove(this.gen.tile(tx, tz), feet + 0.05) !== Infinity;
+    for (const c of this.map.values()) {
+      const ring = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz));
+      const inner = indoorsNow && ring <= 1, under = underNow && ring <= 2;
+      if (inner !== !!c.innerShown) this.showHidden(c, 'inner', inner);
+      if (c.far && ring <= DETAIL_RING) this.dirty.add(c.cx + ',' + c.cz); // near enough now for full detail
+      if (under !== !!c.underShown) this.showHidden(c, 'under', under);
+    }
     const missing = [];
     const bound = viewBounds(radius, view);
     for (let dz = -bound; dz <= bound; dz++) {
@@ -344,6 +384,7 @@ export class Chunks {
           c.upperGlass[l].geometry.dispose();
         }
         c.objects.geometry.dispose();
+        this.dropHidden(c);
         this.map.delete(key);
         this.version++;
       }
@@ -459,6 +500,10 @@ export class Chunks {
     const upperRoofs = upper.map(() => []);
     // the panes of every window, drawn apart so they can glow at night: [ground, storey 1, ...]
     const panes = upper.map(() => []);
+    // what stands inside a building, by storey: made into meshes only while the player is indoors near it
+    const inner = upper.map(() => []);
+    const indoors = indoorTest(this.world);
+    const inside = (obj, x, z, level) => !shellPiece(obj.t) && indoors(x, z, level);
     const pane = (obj, x, y, z, level) => {
       const id = obj.post && obj.warm ? 'lantern_post_glass_amber'
         : obj.t === 'window' || obj.t === 'window_red' ? (obj.warm ? 'window_glass_amber' : 'window_glass') : obj.t + '_clear';
@@ -468,26 +513,17 @@ export class Chunks {
     c.chests = [];
     c.sails = []; // windmill sails, drawn turning by render/windmills.js
     const M = this.models;
-    const surface = (id) => M.get(id + '_surface') ?? M.get(id);
-    // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
-    const objAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.obj : this.world.get(x, z));
-    const floorAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.floor : this.world.getFloor(x, z));
-    const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    // A neighbour standing on higher ground hides nothing; one on lower ground hides less.
-    const sidesOf = (x, z, level, floor = false) => {
-      let any = false;
-      const h = this.gen.tile(x, z).h;
-      const sides = SIDES.map(([dx, dz]) => {
-        const c = Math.max(coverOf(objAt(x + dx, z + dz, level)), floor && floorAt(x + dx, z + dz, level) ? FLOOR_COVER : 0);
-        const there = c && this.gen.tile(x + dx, z + dz);
-        if (!c || there.water) return 0; // in the water things stand on the bed, not at its surface
-        const drop = there.h - h;
-        if (drop > 1e-6 || c + drop <= 0) return 0;
-        any = true;
-        return c + drop;
-      });
-      return any ? sides : undefined;
+    const me = this.game.player;
+    c.far = !!me && Math.max(Math.abs(c.cx - Math.floor(me.x / CHUNK)), Math.abs(c.cz - Math.floor(me.z / CHUNK))) > DETAIL_RING;
+    // a floor's model; as a flat box when this chunk is far
+    const surface = (id) => {
+      const m = M.get(id + '_surface') ?? M.get(id);
+      return c.far && m ? boxModel(m) : m;
     };
+    // the model of a built piece, as a box when this chunk is far
+    const look = (id, t) => (c.far && boxable(t) && M.has(id) ? boxModel(M.get(id)) : M.get(id));
+    // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
+    const sidesOf = sidesFinder(this.world, this.gen);
     // The height over a piece on this storey where what stands on the storey above begins, or 0.
     const lidded = (x, z, level) => {
       if (level >= TOP_LEVEL) return 0;
@@ -499,18 +535,18 @@ export class Chunks {
       const px = x + 0.5, pz = z + 0.5;
       if (obj.t === 'windmill_sails') return void c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
       if (level !== null && flush(obj.t) && M.has(obj.t)) {
-        out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: turnOf(obj), sides: sidesOf(x, z, level), coverTop: lidded(x, z, level) });
+        out.push({ m: look(obj.t, obj.t), x: px, y, z: pz, rot: turnOf(obj), sides: sidesOf(x, z, level), coverTop: lidded(x, z, level) });
         pane(obj, px, y, pz, level);
         return;
       }
       const od = OBJECTS[obj.t];
       if (obj.t === 'gate' || od?.gate) out.push({ m: M.get(obj.t + (obj.open ? '_open' : '')), x: px, y, z: pz, rot: obj.t === 'gate' ? 0 : turnOf(obj) });
       else if (obj.t === 'door' || od?.door) {
-        const model = M.get(obj.t + (obj.open === true ? '_open' : '_closed'));
+        const model = look(obj.t + (obj.open === true ? '_open' : '_closed'), obj.t);
         out.push({ m: model, x: px, y, z: pz, rot: doorTurn(this.world, x, z, obj, level) });
       } else if (obj.t === 'fence' || od?.fence) out.push({ m: M.get(obj.t + '_post'), x: px, y, z: pz });
       else if (M.has(obj.t)) {
-        out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
+        out.push({ m: look(obj.t, obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
         pane(obj, px, y, pz, level);
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
         if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) c.fires.push({ x: px, y, z: pz, lantern: true, warm: obj.warm });
@@ -570,9 +606,9 @@ export class Chunks {
           if (cell.floor && surface(cell.floor)) {
             // Where a deck carries a roof block, its underside must not share the block's plane.
             const y = cell.obj && M.has(cell.floor + '_surface') ? base - 0.01 : base;
-            upper[l].push({ m: surface(cell.floor), x: x + 0.5, y, z: z + 0.5, sides: sidesOf(x, z, l, true) });
+            (indoors(x, z, l) ? inner[l] : upper[l]).push({ m: surface(cell.floor), x: x + 0.5, y, z: z + 0.5, sides: sidesOf(x, z, l, true) });
           }
-          if (cell.obj) piece(cell.obj, x, z, base, upper[l], l);
+          if (cell.obj) piece(cell.obj, x, z, base, inside(cell.obj, x, z, l) ? inner[l] : upper[l], l);
           if (cell.roof && M.has(roofItem(cell.roof))) {
             upperRoofs[l].push(roofPiece(cell.roof, base + STOREY));
             dormerPane(cell.roof, base + STOREY, l);
@@ -595,8 +631,8 @@ export class Chunks {
         // things in the sea rest on the bed
         const tile = this.gen.tile(x, z);
         const y = tile.water ? tile.bed : tile.h, px = x + 0.5, pz = z + 0.5;
-        const add = (key, extra = {}) => list.push({ m: M.get(key), x: px, y, z: pz, ...extra });
-        if (floor && surface(floor)) list.push({ m: surface(floor), x: px, y, z: pz, sides: tile.water ? undefined : sidesOf(x, z, 0, true) });
+        const add = (key, extra = {}, into = list) => into.push({ m: look(key, obj?.t), x: px, y, z: pz, ...extra });
+        if (floor && surface(floor)) (!tile.water && indoors(x, z, 0) ? inner[0] : list).push({ m: surface(floor), x: px, y, z: pz, sides: tile.water ? undefined : sidesOf(x, z, 0, true) });
         if (!obj) continue;
         const od = OBJECTS[obj.t];
         if (obj.t === 'soil') {
@@ -627,7 +663,7 @@ export class Chunks {
           c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
-          add(obj.post && obj.warm ? 'lantern_post_amber' : obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
+          add(obj.post && obj.warm ? 'lantern_post_amber' : obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built }, !tile.water && inside(obj, x, z, 0) ? inner[0] : list);
           if (!tile.water) pane(obj, px, y, pz, 0);
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp' || obj.t === 'paper_lantern' || od?.lantern) {
@@ -645,8 +681,11 @@ export class Chunks {
       list.push({ m: M.get('torch_placed'), ...at });
       c.fires.push({ ...at, lantern: true });
     }
+    // what stands deep under rock is drawn only while the player is down there too
+    const deep = deepTest(this.gen), under = [], open = [];
+    for (const p of list) (deep(Math.floor(p.x), Math.floor(p.z), p.y) ? under : open).push(p);
     c.objects.geometry.dispose();
-    c.objects.geometry = toGeometry(mergeModels(list));
+    c.objects.geometry = toGeometry(mergeModels(open));
     c.roof.geometry.dispose();
     c.roof.geometry = toGeometry(mergeModels(roofs));
     c.glass.geometry.dispose();
@@ -672,6 +711,52 @@ export class Chunks {
       c.upperGlass[l].geometry.dispose();
       c.upperGlass[l].geometry = toGeometry(mergeModels(panes[l]));
     }
+    c.inner = inner;
+    c.under = [under];
+    for (const kind of ['inner', 'under']) {
+      c[kind + 'Built'] = false;
+      if (c[kind + 'Shown']) this.showHidden(c, kind, true);
+    }
+  }
+
+  // What nobody outside can see, shown or hidden: kind 'inner' (the insides of buildings, a list a
+  // storey) or 'under' (what lies deep under rock, one list). Meshes are made the first time they are
+  // shown after a change, and kept (hidden) until the chunk is let go.
+  showHidden(c, kind, show) {
+    c[kind + 'Shown'] = show;
+    const meshes = (c[kind + 'Mesh'] ??= []);
+    if (show && !c[kind + 'Built']) {
+      c[kind + 'Built'] = true;
+      const lists = c[kind] ?? [];
+      for (let l = 0; l < Math.max(lists.length, meshes.length); l++) {
+        const list = lists[l] ?? [];
+        let m = meshes[l];
+        if (!m && !list.length) continue;
+        if (!m) {
+          const storey = kind === 'inner' ? l : 0;
+          m = meshes[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
+          m.userData.storey = storey || undefined;
+          m.raycast = gridRaycast;
+          m.receiveShadow = true; // under a roof or rock, what covers it already shades what stands there
+          (storey ? this.storeyGroups[storey] : this.scene).add(m);
+        }
+        m.geometry.dispose();
+        m.geometry = toGeometry(mergeModels(list));
+      }
+    }
+    for (const m of meshes) if (m) m.visible = show;
+  }
+
+  // Let go of a chunk's hidden meshes.
+  dropHidden(c) {
+    for (const kind of ['inner', 'under']) {
+      for (const m of c[kind + 'Mesh'] ?? []) {
+        if (!m) continue;
+        m.parent?.remove(m);
+        m.geometry.dispose();
+      }
+      c[kind + 'Mesh'] = null;
+    }
   }
 
   // How far night has come, 0 by day to 1 under the stars: the window panes glow with it.
@@ -693,6 +778,8 @@ export class Chunks {
           out.push(c.terrain, c.objects, c.glass);
           // built storeys can be pointed at too, unless they are hidden for being overhead
           for (let l = 1; l <= TOP_LEVEL; l++) if (c.upper[l] && this.storeyGroups[l].visible) out.push(c.upper[l], c.upperGlass[l]);
+          for (const [l, m] of (c.innerMesh ?? []).entries()) if (m?.visible && (!l || this.storeyGroups[l].visible)) out.push(m);
+          for (const m of c.underMesh ?? []) if (m?.visible) out.push(m);
           if (withRoofs) {
             if (this.roofGroups[0].visible) out.push(c.roof);
             for (let l = 1; l <= TOP_LEVEL; l++) if (c.upperRoof[l] && this.roofGroups[l].visible) out.push(c.upperRoof[l]);
