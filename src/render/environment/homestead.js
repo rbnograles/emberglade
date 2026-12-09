@@ -122,7 +122,7 @@ export function stairModel(id, colors, customRise = null) {
 }
 
 export function homesteadModels(m) {
-  const add = (id, vox, size = 0.125, bottom = false) => m.set(id, vox.build(size, { bottom }));
+  const add = (id, vox, size = 0.125, bottom = false) => m.later(id, () => vox.build(size, { bottom }));
   const glassEdge = 0x89b4be, glassFace = 0xc0ebf3;
   const cubeFrame = new Vox();
   for (const x of [0, 7]) for (const z of [0, 7]) cubeFrame.box(x, 0, z, x, 11, z, glassEdge);
@@ -139,13 +139,13 @@ export function homesteadModels(m) {
     const { colors, stairs, trapdoor, metalTrapdoor, door, metalDoor, fence, gate, bars, lantern, woodStyle, stoneStyle } = spec;
     if (id === 'arch_bracket') {
       // Keep the supporting 1x1x1 block on the cell center with the corbel projecting toward its front.
-      m.set(id, new Vox().box(-4, 0, -4, 3, 7, 3, colors[0])
+      m.later(id, () => new Vox().box(-4, 0, -4, 3, 7, 3, colors[0])
         .box(-4, 4, 4, 3, 7, 4, colors[1]).box(-4, 6, 5, 3, 7, 6, colors[2])
         .build(0.125, { center: false, bottom: true }));
       continue;
     }
     if (stairs) {
-      m.set(id, stairModel(id, colors));
+      m.later(id, () => stairModel(id, colors));
       continue;
     }
     if (trapdoor || id === 'oak_trapdoor') {
@@ -165,7 +165,7 @@ export function homesteadModels(m) {
         return (ux + y) % 3 === 0 ? colors[2] : (y & 2 ? colors[1] : colors[0]);
       });
       for (const [k, cell] of [...td.m.entries()]) if (cell[3] === null) td.m.delete(k);
-      m.set(id, td.build(MC_PX, { center: false, bottom: true }));
+      m.later(id, () => td.build(MC_PX, { center: false, bottom: true }));
       continue;
     }
     if (door) {
@@ -180,29 +180,29 @@ export function homesteadModels(m) {
       const frame = () => new Vox()
         .box(-8, 0, -2, -8, 23, 1, colors[2]).box(7, 0, -2, 7, 23, 1, colors[2])
         .box(-7, 23, -2, 6, 23, 1, colors[2]);
-      const closed = frame().box(-7, 0, -1, 6, 22, 0, leafCol)
+      const closed = () => frame().box(-7, 0, -1, 6, 22, 0, leafCol)
         .box(3, 10, -2, 4, 12, -2, metalDoor ? 0x2a2e36 : iron).box(3, 10, 1, 4, 12, 1, metalDoor ? 0x2a2e36 : iron)
         .set(4, 11, -2, 0xd4a448).set(4, 11, 1, 0xd4a448)
         .build(MC_PX, { center: false });
-      const open = frame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
+      const open = () => frame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
         if (y === 0 || y === 10 || y === 11 || y === 22) return colors[2];
         if (!metalDoor && z % 3 === 0) return colors[2];
         return ((x + z) & 1) ? colors[1] : colors[0];
       })
         .box(-5, 10, 5, -5, 12, 6, metalDoor ? 0x2a2e36 : iron).set(-5, 11, 6, 0xd4a448)
         .build(MC_PX, { center: false });
-      m.set(id + '_closed', closed);
-      m.set(id + '_open', open);
-      m.set(id, closed);
+      m.later(id + '_closed', closed);
+      m.later(id + '_open', open);
+      m.same(id, id + '_closed');
       continue;
     }
     if (fence) {
       // 4/16 x 16/16 x 4/16 Minecraft fence post + connecting rails
-      const post = new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? colors[1] : colors[0])).build(MC_PX, { center: false });
-      const arm = new Vox().box(2, 6, -1, 7, 8, 0, colors[0]).box(2, 12, -1, 7, 14, 0, colors[2]).build(MC_PX, { center: false });
-      m.set(id + '_post', post);
-      m.set(id + '_arm', arm);
-      m.set(id, post);
+      const post = () => new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? colors[1] : colors[0])).build(MC_PX, { center: false });
+      const arm = () => new Vox().box(2, 6, -1, 7, 8, 0, colors[0]).box(2, 12, -1, 7, 14, 0, colors[2]).build(MC_PX, { center: false });
+      m.later(id + '_post', post);
+      m.later(id + '_arm', arm);
+      m.same(id, id + '_post');
       continue;
     }
     if (gate) {
@@ -216,7 +216,7 @@ export function homesteadModels(m) {
       const bv = new Vox();
       bv.box(-8, 0, -1, 7, 1, 0, colors[2]).box(-8, 22, -1, 7, 23, 0, colors[2]).box(-8, 11, -1, 7, 12, 0, colors[2]);
       for (const x of [-7, -3, 1, 5]) bv.box(x, 2, -1, x + 1, 21, 0, (xx, yy) => (yy % 4 === 0 ? colors[1] : colors[0]));
-      m.set(id, bv.build(MC_PX, { center: false, bottom: true }));
+      m.later(id, () => bv.build(MC_PX, { center: false, bottom: true }));
       continue;
     }
     if (lantern) {
@@ -227,7 +227,7 @@ export function homesteadModels(m) {
         .box(-3, 1, 2, -3, 5, 2, colors[2]).box(2, 1, 2, 2, 5, 2, colors[2])
         .box(-2, 1, -2, 1, 5, 1, 0xffd27a).box(-1, 2, -1, 0, 4, 0, 0xfff2b0)
         .box(-2, 7, -2, 1, 7, 1, colors[0]).box(-1, 8, -1, 0, 8, 0, colors[1]);
-      m.set(id, lv.build(MC_PX, { center: false }));
+      m.later(id, () => lv.build(MC_PX, { center: false }));
       continue;
     }
     if (woodStyle) {
@@ -258,7 +258,7 @@ export function homesteadModels(m) {
         .box(-3, 2, -3, 2, 9, 2, (x, y, z) => ((x === -3 || x === 2) && (z === -3 || z === 2) ? 0x5c3c22 : ((y === 5 || y === 6) ? colors[1] : colors[0])))
         .box(-1, 10, -1, 0, 12, 0, iron)
         .box(-1, 0, -1, 0, 0, 0, 0xc99a3e);
-      m.set(id, pl.build(MC_PX, { center: false, bottom: true }));
+      m.later(id, () => pl.build(MC_PX, { center: false, bottom: true }));
       continue;
     }
     if (id === 'pumpkin_block') {
@@ -269,7 +269,7 @@ export function homesteadModels(m) {
         const rib = ((x + 4) & 1) === 0 || ((z + 4) & 1) === 0;
         return rib ? colors[1] : colors[0];
       });
-      m.set(id, pb.build(0.125, { center: false, bottom: true }));
+      m.later(id, () => pb.build(0.125, { center: false, bottom: true }));
       continue;
     }
     const v = new Vox();
@@ -318,16 +318,16 @@ export function homesteadModels(m) {
       roof.box(x, rise, 0, x, rise + 1, 7, (a, b, z) => tiles[(x + (z >> 1)) % 3]);
     }
     add(roofId, roof, 0.125, true);
-    m.set(stairsId, stairModel(stairsId, treads));
+    m.later(stairsId, () => stairModel(stairsId, treads));
   }
   for (const id of ['stone_steps', 'stone_steps_half', 'stone_steps_quarter']) {
-    m.set(id, stairModel(id, [0x9a9fa6, 0xa8adb4, 0x767b82]));
+    m.later(id, () => stairModel(id, [0x9a9fa6, 0xa8adb4, 0x767b82]));
   }
 // ---- castle pieces ----
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
   // battlement: a 1x1x1 parapet with one tooth, so a row of them reads as crenellations from any side
   // Cut on the same grid as a wall, so the faces it presses against its neighbours can be left out.
-  m.set('battlement', new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.25 }));
+  m.later('battlement', () => new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.25 }));
   // the mount a tower's weapon turns on: a squat stone drum with an iron ring (WEAPON_RISE in game.js)
   const mount = new Vox().box(0, 0, 0, 7, 1, 7, stone).box(1, 2, 1, 6, 2, 6, 0x5a626c);
   add('ballista_mount', mount);
@@ -392,7 +392,7 @@ export function homesteadModels(m) {
       v.box(1, b + 1, 1, 2, b + 2, 1, 0x2a2622);
       // its pane, at the same place in an uncentred model (the course itself is centred on x and z)
       const pane = new Vox().box(-1, b + 1, -2, 0, b + 2, -2, 0xffffff);
-      m.set(id.replace(/_dormer_/, '_dormer_glass_'), pane.build(0.25, { center: false, jitter: 0 }));
+      m.later(id.replace(/_dormer_/, '_dormer_glass_'), () => pane.build(0.25, { center: false, jitter: 0 }));
     }
     // Eaves overhang the walls, so their underside is visible from the street.
     add(id, v, 0.25, true);
@@ -405,7 +405,7 @@ export function homesteadModels(m) {
   // a block of stone with a narrow opening through it, on a wall's grid so it sits flush in one
   const loop = new Vox().box(0, 0, 0, 3, 5, 3, stone);
   for (let y = 2; y <= 4; y++) for (let z = 0; z <= 3; z++) for (const x of [1, 2]) loop.m.delete(`${x},${y},${z}`);
-  m.set('slit_window', loop.build(0.25, { jitter: 0.07 }));
+  m.later('slit_window', () => loop.build(0.25, { jitter: 0.07 }));
   greatGateModels(m, stone);
   add('chart_table', legs(new Vox(), 6, 5, 3).box(0, 4, 0, 6, 4, 5, oak)
     .box(1, 5, 1, 5, 5, 4, 0xe9d19b).box(2, 5, 2, 4, 5, 2, 0x739aa0).set(4, 6, 3, brass));
@@ -434,22 +434,28 @@ export function homesteadModels(m) {
   // half-timbered front with depth, not a painted one. Fine across, coarse in height, to stay light.
   {
     const beam = (x, y, z) => [0x5b3a24, 0x66432a][(x + y + z) % 2], plaster = (x, y, z) => [0xeadfc6, 0xe0d3b6, 0xe6d9bd][(x * 3 + y + z * 5) % 3];
-    const v = new Vox();
-    for (const y of [0, 3, 5]) v.box(0, y, 0, 7, y, 7, beam);
-    for (const x of [0, 7]) for (const z of [0, 7]) v.box(x, 1, z, x, 4, z, beam);
-    for (const y of [1, 2, 4]) v.box(1, y, 1, 6, y, 6, plaster);
-    m.set('timber_wall', v.build(0.125, { ysize: 0.25 }));
+    const frame = () => {
+      const v = new Vox();
+      for (const y of [0, 3, 5]) v.box(0, y, 0, 7, y, 7, beam);
+      for (const x of [0, 7]) for (const z of [0, 7]) v.box(x, 1, z, x, 4, z, beam);
+      for (const y of [1, 2, 4]) v.box(1, y, 1, 6, y, 6, plaster);
+      return v;
+    };
+    m.later('timber_wall', () => frame().build(0.125, { ysize: 0.25 }));
     // the same wall standing out over the street on a jetty, carried on two curved brackets that
     // reach down and back to the wall below (the street is +z, the house -z)
-    for (const x of [0, 7]) v.set(x, -1, 1, 0x5b3a24).set(x, -1, 0, 0x5b3a24).set(x, -2, 0, 0x5b3a24).set(x, -3, 0, 0x5b3a24);
-    m.set('timber_wall_jetty', v.build(0.125, { ysize: 0.25 }));
+    m.later('timber_wall_jetty', () => {
+      const v = frame();
+      for (const x of [0, 7]) v.set(x, -1, 1, 0x5b3a24).set(x, -1, 0, 0x5b3a24).set(x, -2, 0, 0x5b3a24).set(x, -3, 0, 0x5b3a24);
+      return v.build(0.125, { ysize: 0.25 });
+    });
     // the grain silo's top storey: the same frame with a diagonal brace standing proud on every face
     const brace = new Vox();
     for (const y of [0, 3, 5]) brace.box(0, y, 0, 7, y, 7, beam);
     for (const x of [0, 7]) for (const z of [0, 7]) brace.box(x, 1, z, x, 4, z, beam);
     for (const y of [1, 2, 4]) brace.box(1, y, 1, 6, y, 6, plaster);
     for (const [a, y] of [[2, 1], [3, 1], [4, 2], [5, 4]]) brace.set(a, y, 0, beam).set(7 - a, y, 7, beam).set(0, y, 7 - a, beam).set(7, y, a, beam);
-    m.set('timber_wall_brace', brace.build(0.125, { ysize: 0.25 }));
+    m.later('timber_wall_brace', () => brace.build(0.125, { ysize: 0.25 }));
   }
   // round logs laid crosswise, the cut ends showing pale at the corners of every other course
   {
@@ -458,10 +464,10 @@ export function homesteadModels(m) {
       v.box(0, y, 0, 7, y, 7, (x, yy, z) => (yy % 2 ? [0x7a4e2c, 0x6f4628][(x + z) % 2] : [0x6a4226, 0x5e3a21][(x + z) % 2]));
       if (y % 2 === 0) for (const x of [0, 7]) for (const z of [0, 7]) v.set(x, y, z, 0xc89a62);
     }
-    m.set('log_wall', v.build(0.125, { ysize: 0.25 }));
+    m.later('log_wall', () => v.build(0.125, { ysize: 0.25 }));
   }
   // Textured whitewashed cream plaster over a chiseled stone brick footing (matches MC Autumn House infill)
-  m.set('stucco_wall', new Vox().box(0, 2, 0, 7, 11, 7, (x, y, z) => [0xf2e6d0, 0xeadbc2, 0xf7efe0][Math.abs(x * 3 + y * 5 + z) % 3])
+  m.later('stucco_wall', () => new Vox().box(0, 2, 0, 7, 11, 7, (x, y, z) => [0xf2e6d0, 0xeadbc2, 0xf7efe0][Math.abs(x * 3 + y * 5 + z) % 3])
     .box(0, 0, 0, 7, 1, 7, (x, y, z) => (y === 1 && (x + z) % 4 === 0 ? 0x767a82 : [0x9a9fa6, 0x8b9098][Math.abs(x + z) % 2]))
     .build(0.125, { bottom: true }));
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick), 0.125, true);
@@ -479,14 +485,14 @@ export function homesteadModels(m) {
   // that juts past the wall face, a cross of glazing bars, and shutters folded back against the wall
   // either side. The panes are a model of their own ('window_glass'), lit from inside after dusk.
   const shutter = (x, y) => (y % 2 ? 0x3f6e57 : 0x355d49);
-  m.set('window', new Vox().box(-4, 0, -1, 3, 2, 1, oak).box(-5, 3, -1, 4, 3, 4, honey)
+  m.later('window', () => new Vox().box(-4, 0, -1, 3, 2, 1, oak).box(-5, 3, -1, 4, 3, 4, honey)
     .box(-4, 4, -1, -4, 10, 2, edge).box(3, 4, -1, 3, 10, 2, edge).box(-5, 11, -1, 4, 11, 4, edge)
     .box(-1, 4, 0, 0, 10, 0, honey).box(-3, 7, 0, 2, 7, 0, honey)
     .box(-7, 4, 4, -6, 10, 4, shutter).box(5, 4, 4, 6, 10, 4, shutter)
     .build(0.125, { center: false }));
   // the cottage's window: the same deep window in a red frame with red shutters, and the same panes
   const redShutter = (x, y) => (y % 2 ? 0xa8322a : 0x922a23);
-  m.set('window_red', new Vox().box(-4, 0, -1, 3, 2, 1, 0x8e2b22).box(-5, 3, -1, 4, 3, 4, 0xf0e6d2)
+  m.later('window_red', () => new Vox().box(-4, 0, -1, 3, 2, 1, 0x8e2b22).box(-5, 3, -1, 4, 3, 4, 0xf0e6d2)
     .box(-4, 4, -1, -4, 10, 2, 0x7a241d).box(3, 4, -1, 3, 10, 2, 0x7a241d).box(-5, 11, -1, 4, 11, 4, 0x7a241d)
     .box(-1, 4, 0, 0, 10, 0, 0xf0e6d2).box(-3, 7, 0, 2, 7, 0, 0xf0e6d2)
     .box(-7, 4, 4, -6, 10, 4, redShutter).box(5, 4, 4, 6, 10, 4, redShutter)
@@ -498,18 +504,18 @@ export function homesteadModels(m) {
     const v = new Vox().box(0, 0, 0, 3, 5, 3, grey).box(-1, 4, -1, 4, 4, 4, grey);
     for (const x of [1, 2]) for (const z of [1, 2]) v.set(x, 5, z, 0x1f1b19);
     v.set(0, 5, 0, 0xa75a44).set(3, 5, 3, 0xa75a44);
-    m.set('chimney_cap', v.build(0.25, { jitter: 0.05 }));
+    m.later('chimney_cap', () => v.build(0.25, { jitter: 0.05 }));
   }
   // A lantern on an iron bracket out of the wall behind it (the back of its tile, -z), hung high
   // between the upper windows; its light is a fire light, gathered with the lanterns.
-  m.set('wall_lantern', new Vox().box(-1, 10, -4, 0, 10, -1, iron).box(-1, 9, -4, 0, 9, -4, iron)
+  m.later('wall_lantern', () => new Vox().box(-1, 10, -4, 0, 10, -1, iron).box(-1, 9, -4, 0, 9, -4, iron)
     .box(-1, 8, -2, 0, 8, -2, iron).box(-2, 7, -3, 1, 7, 0, iron).box(-2, 3, -3, 1, 3, 0, iron)
     .box(-2, 4, -3, -2, 6, -3, iron).box(1, 4, -3, 1, 6, -3, iron).box(-2, 4, 0, -2, 6, 0, iron).box(1, 4, 0, 1, 6, 0, iron)
     .box(-1, 4, -2, 0, 6, -1, 0xffcf7a)
     .build(0.125, { center: false }));
   // a hoist beam out of a silo's gable: the beam, a chain off its end and a lantern on the chain.
   // Its tile is in front of the wall (the wall is -z); the lantern's light is a fire light.
-  m.set('hoist_beam', new Vox().box(-1, 20, -4, 0, 21, 7, 0x5b3a24).box(-2, 19, -4, 1, 22, -3, 0x4a2f1d)
+  m.later('hoist_beam', () => new Vox().box(-1, 20, -4, 0, 21, 7, 0x5b3a24).box(-2, 19, -4, 1, 22, -3, 0x4a2f1d)
     .box(0, 13, 6, 0, 19, 6, iron).box(-1, 12, 5, 1, 12, 7, iron).box(-1, 8, 5, 1, 11, 7, 0xffcf7a).box(-1, 7, 5, 1, 7, 7, iron)
     .build(0.125, { center: false }));
   // windmill sails: four lattice blades round a hub, in the x-y plane with the hub at the origin.
@@ -525,7 +531,7 @@ export function homesteadModels(m) {
         v.set(-s, r, 1, c).set(r, s - 1, 1, c).set(s - 1, -r - 1, 1, c).set(-r - 1, -s, 1, c);
       }
     }
-    m.set('windmill_sails', v.build(0.125, { center: false }));
+    m.later('windmill_sails', () => v.build(0.125, { center: false }));
   }
   // a market stall against a shop front: a counter of produce under a striped awning on two posts
   for (const [id, stripe] of [['awning_red', 0xc0392b], ['awning_green', 0x2f7d4f]]) {
@@ -537,38 +543,38 @@ export function homesteadModels(m) {
       v.box(-5, y, z, 4, y, z, (x) => ((x + 5) % 2 ? stripe : 0xf2ecdc));
     }
     for (let x = -5; x <= 4; x++) v.set(x, 12, 4, (x + 5) % 2 ? stripe : 0xf2ecdc);
-    m.set(id, v.build(0.125, { center: false }));
+    m.later(id, () => v.build(0.125, { center: false }));
   }
   // Minecraft Hay Bale: exact 1x1x1 cube (8x8x8 at 0.125) in golden straw bound by two red twine bands
-  m.set('hay_bale', new Vox().box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
+  m.later('hay_bale', () => new Vox().box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
     const side = x === -4 || x === 3 || z === -4 || z === 3;
     if (side && (y === 2 || y === 5)) return 0xa62c24;
     if (y === 7) return [0xe0be5c, 0xcfa944, 0xd9b552][Math.abs(x * 3 + z * 5) % 3];
     return [0xd9b552, 0xcfa944, 0xe3c266][Math.abs(x * 5 + y * 3 + z) % 3];
   }).build(0.125, { center: false, bottom: true }));
-  m.set('trough', new Vox().box(-4, 0, -2, 3, 3, 1, oak).box(-3, 1, -1, 2, 3, 0, 0x5a9fc0).box(-4, 0, -3, -4, 1, 2, edge).box(3, 0, -3, 3, 1, 2, edge)
+  m.later('trough', () => new Vox().box(-4, 0, -2, 3, 3, 1, oak).box(-3, 1, -1, 2, 3, 0, 0x5a9fc0).box(-4, 0, -3, -4, 1, 2, edge).box(3, 0, -3, 3, 1, 2, edge)
     .build(0.125, { center: false }));
   const glass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);
-  m.set('window_glass', glass.build(0.125, { center: false, jitter: 0 }));
+  m.later('window_glass', () => glass.build(0.125, { center: false, jitter: 0 }));
   const amberGlass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) amberGlass.set(x, y, 0, 0xffcb56);
-  m.set('window_glass_amber', amberGlass.build(0.125, { center: false, jitter: 0 }));
-  m.set('lantern_post_amber', new Vox().box(-1, 0, -1, 1, 12, 1, edge)
+  m.later('window_glass_amber', () => amberGlass.build(0.125, { center: false, jitter: 0 }));
+  m.later('lantern_post_amber', () => new Vox().box(-1, 0, -1, 1, 12, 1, edge)
     .box(-3, 0, -3, 3, 0, 3, 0x686771).box(-3, 12, -3, 3, 12, 3, iron)
     .box(-3, 19, -3, 3, 19, 3, iron).box(-2, 20, -2, 2, 20, 2, iron)
     .box(-3, 13, -3, -3, 18, -3, iron).box(-3, 13, 3, -3, 18, 3, iron)
     .box(3, 13, -3, 3, 18, -3, iron).box(3, 13, 3, 3, 18, 3, iron)
     .build(0.125, { center: false, jitter: 0 }));
-  m.set('lantern_post_glass_amber', new Vox().box(-2, 13, -2, 2, 18, 2, 0xffcb56)
+  m.later('lantern_post_glass_amber', () => new Vox().box(-2, 13, -2, 2, 18, 2, 0xffcb56)
     .build(0.125, { center: false, jitter: 0 }));
   // Minecraft-proportioned Kitchen Table, Oak Chair, Bookshelf (16x16x16), and Barrel/Pantry Cabinet (16x16x16)
-  m.set('table', new Vox()
+  m.later('table', () => new Vox()
     .box(-7, 0, -7, -5, 10, -5, edge).box(5, 0, -7, 7, 10, -5, edge)
     .box(-7, 0, 5, -5, 10, 7, edge).box(5, 0, 5, 7, 10, 7, edge)
     .box(-8, 11, -8, 7, 13, 7, (x, y, z) => (y === 11 ? oak : ((x + z) & 3) === 0 ? oak : honey))
     .build(MC_PX, { center: false }));
-  m.set('chair', new Vox()
+  m.later('chair', () => new Vox()
     .box(-5, 0, -5, -4, 6, -4, edge).box(3, 0, -5, 4, 6, -4, edge)
     .box(-5, 0, 3, -4, 6, 4, edge).box(3, 0, 3, 4, 6, 4, edge)
     .box(-5, 7, -5, 4, 8, 4, (x, y, z) => ((x + z) & 1 ? oak : honey))
@@ -587,10 +593,10 @@ export function homesteadModels(m) {
       if (y === 6 || y === 13) return 0x332215; // deep shelf shadow above books
       return spines[Math.abs(Math.floor((x + 8) / 2) + (y > 7 ? 3 : 0)) % spines.length];
     });
-    m.set('shelf', bs.build(MC_PX, { center: false, bottom: true }));
+    m.later('shelf', () => bs.build(MC_PX, { center: false, bottom: true }));
   }
   // Minecraft Barrel / Spruce Pantry Cabinet: 16x16x16 stave block with iron hoops & brass latch
-  m.set('cabinet', new Vox().box(-8, 0, -8, 7, 15, 7, (x, y, z) => {
+  m.later('cabinet', () => new Vox().box(-8, 0, -8, 7, 15, 7, (x, y, z) => {
     const outer = x === -8 || x === 7 || z === -8 || z === 7;
     if (outer && (y === 2 || y === 3 || y === 12 || y === 13)) return 0x454a54; // dark iron barrel bands
     if (z === 7 && y >= 7 && y <= 9 && x >= -1 && x <= 0) return brass;         // front latch
@@ -644,7 +650,7 @@ export function homesteadModels(m) {
   const planter = new Vox().box(-4, 0, -4, 3, 2, -2, oak).box(-4, 2, -4, 3, 2, -2, 0x5a3d2a);
   for (const x of [-3, -1, 1, 2]) planter.box(x, 3, -3, x, 4, -3, 0x4f8254).set(x, 5, -3, x === -1 ? 0xffcc66 : x === 2 ? 0xf2f0e8 : 0xdc7d99);
   planter.box(-4, 3, -4, -4, 3, -4, 0x4f8254).box(3, 3, -2, 3, 4, -2, 0x5f9a5c);
-  m.set('planter', planter.build(0.125, { center: false }));
+  m.later('planter', () => planter.build(0.125, { center: false }));
   const gate = () => new Vox().box(0, 0, 0, 0, 6, 0, edge).box(7, 0, 0, 7, 6, 0, edge);
   add('gate', gate().box(1, 2, 0, 6, 2, 0, honey).box(1, 5, 0, 6, 5, 0, honey).box(3, 3, 0, 3, 4, 0, oak));
   add('gate_open', gate().box(0, 2, 1, 0, 2, 5, honey).box(0, 5, 1, 0, 5, 5, honey));
@@ -660,7 +666,7 @@ export function homesteadModels(m) {
       }
       add(id + stage, plant);
     }
-    m.set(id, m.get(id + days));
+    m.same(id, id + days);
     add(id + '_seeds', new Vox().set(0, 0, 0, color).set(2, 0, 1, color).set(1, 0, 3, color));
   }
   // ---- more of the kitchen garden. Each crop has its own outline at every stage, so a field can be
@@ -757,7 +763,7 @@ const DRESSED = [0xd3cdbd, 0xc6c0af, 0xbab4a3];
 const GOLD = 0xd9a441, GOLD_D = 0xb07f2a, GRILLE = 0x3f4652, GLOW = 0xffd27a;
 
 function greatGateModels(m, stone) {
-  const fixed = (id, v) => m.set(id, v.build(0.125, { center: false }));
+  const fixed = (id, v) => m.later(id, () => v.build(0.125, { center: false }));
   const dressed = (x, y, z) => DRESSED[Math.abs(x + y * 2 + z) % 3];
   const body = () => new Vox().box(-4, 0, -4, 3, 11, 3, stone);
 

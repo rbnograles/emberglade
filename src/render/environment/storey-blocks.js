@@ -152,7 +152,7 @@ export function stretchY(model, k) {
 export function storeyBlockModels(m) {
   const k = STOREY / OLD_STOREY;
   const doorK = DOOR_HEIGHT / OLD_STOREY;
-  const stretch = (id, factor = k) => { if (m.has(id)) m.set(id, stretchY(m.get(id), factor)); };
+  const stretch = (id, factor = k) => { if (m.has(id)) m.derive(id, (model) => stretchY(model, factor)); };
   for (const id of STRETCHED) stretch(id, k);
   for (const id of ['door', 'door_closed', 'door_open']) stretch(id, doorK);
   for (const [id, spec] of Object.entries(HOUSE_BLOCKS)) {
@@ -167,14 +167,14 @@ export function storeyBlockModels(m) {
         clear.box(1, c * 8 + 1, 1, 6, c * 8 + 6, 6, 0xc0ebf3);
       }
       for (const [key, cell] of [...frame.m]) if (cell[3] === null) frame.m.delete(key);
-      m.set(id, frame.build(0.125, { bottom: true }));
-      m.set('glass_block_clear', clear.build(0.125, { jitter: 0 }));
+      m.later(id, () => frame.build(0.125, { bottom: true }));
+      m.later('glass_block_clear', () => clear.build(0.125, { jitter: 0 }));
       continue;
     }
-    m.set(id, stack(paint));
+    m.later(id, () => stack(paint));
   }
   // a fieldstone wall is a low wall: one block of cobbles, mossy along its top
-  m.set('fieldstone_wall', stack((x, y, z) => {
+  m.later('fieldstone_wall', () => stack((x, y, z) => {
     if (y === 7) return (x + z) % 3 ? 0x6f8a4a : 0x5f7a3e;
     const n = Math.abs(((x >> 1) * 7 + (y >> 1) * 13 + (z >> 1) * 5) % 9);
     return y % 2 === 0 && x % 2 === 0 ? 0x6e6a62 : n < 2 ? 0x6f8a4a : n < 4 ? 0x8d8a82 : n < 7 ? 0xa29e94 : 0x7d7a72;
@@ -228,7 +228,7 @@ const brokenTop = (full, quarters, seed) => (x, z) => {
 };
 
 function ruinModels(m) {
-  m.set('cracked_brick_wall', ruinStack(CUBES));
-  m.set('ruin_wall', ruinStack(CUBES, brokenTop(CUBES * 8, [0, 4, 2, 1], 89)));
-  m.set('ruin_stub', ruinStack(1, brokenTop(8, [2, 0, 4, 1], 91)));
+  m.later('cracked_brick_wall', () => ruinStack(CUBES));
+  m.later('ruin_wall', () => ruinStack(CUBES, brokenTop(CUBES * 8, [0, 4, 2, 1], 89)));
+  m.later('ruin_stub', () => ruinStack(1, brokenTop(8, [2, 0, 4, 1], 91)));
 }

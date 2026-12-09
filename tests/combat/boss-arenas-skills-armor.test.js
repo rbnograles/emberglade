@@ -21,6 +21,7 @@ import { TIER_SETS, TIER_SET, tierSetPieces, rollTierArmorDrop } from '../../src
 import { ITEMS, ARMOR_SLOTS } from '../../src/game/equipment/items.js';
 import { SETS, setProgress, setBonus } from '../../src/game/equipment/sets.js';
 import { addArmourModels } from '../../src/render/equipment/armour-models.js';
+import { ModelSet } from '../../src/render/engine/model-set.js';
 import { PlayerModel } from '../../src/render/characters/characters.js';
 import { DEFAULT_LOOK } from '../../src/game/equipment/looks.js';
 
@@ -266,7 +267,7 @@ describe('four distinct skills per boss', () => {
 describe('creature-tier special drop armor sets', () => {
   it('defines one complete 6-piece armor set per creature tier with escalating stats and 3D models', () => {
     expect(TIER_SETS.map((s) => s.creatureTier)).toEqual(TIERS);
-    const models = new Map();
+    const models = new ModelSet();
     addArmourModels(models);
 
     let prevTier = 0, prevDef = 0;

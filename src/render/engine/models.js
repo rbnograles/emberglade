@@ -11,6 +11,7 @@ import { addArmourModels } from '../equipment/armour-models.js';
 import { KEEPERS, carvingId } from '../../game/settlements/keepers.js';
 import { keeperModel } from '../characters/keeper-models.js';
 import { Vox } from './voxel.js';
+import { ModelSet } from './model-set.js';
 import { hash2 } from '../../core/noise.js';
 import { OUTFIT_LIST, RARITIES } from '../../game/equipment/outfits.js';
 import { ITEMS } from '../../game/equipment/items.js';
@@ -285,9 +286,9 @@ function deer() {
   return v.build(0.14);
 }
 
-// Every model the chunk builder can place, by key.
+// Every model the chunk builder can place, by key. Each one is built the first time it is asked for.
 export function buildModels() {
-  const m = new Map();
+  const m = new ModelSet();
   // Each kind of tree comes in several shapes; "kind#n" are the alternates the chunk builder picks between.
   for (const [id, leaves, seed, accent] of [
     ['tree_oak', GREENS, 11, 0xd94f4f], ['tree_orange', [0xe8872e, 0xf09a3e, 0xd97523], 12, null],
@@ -295,49 +296,49 @@ export function buildModels() {
     ['tree_pink', [0xf08cb4, 0xf7a6c6, 0xe274a2], 15, 0xfff0f5], ['tree_purple', [0x9a6fd6, 0xad85e2, 0x8558c4], 16, 0xf2e6ff],
     ['tree_blossom_grove', [0xf5a6c6, 0xfbc9dc, 0xe98db6], 17, 0xffedf4],
   ]) {
-    m.set(id, tree(leaves, seed, accent));
-    m.set(id + '#1', tree(leaves, seed, accent, 1));
-    m.set(id + '#2', tree(leaves, seed, accent, 2));
+    m.later(id, () => tree(leaves, seed, accent));
+    m.later(id + '#1', () => tree(leaves, seed, accent, 1));
+    m.later(id + '#2', () => tree(leaves, seed, accent, 2));
   }
-  m.set('tree_pine', pine());
-  m.set('tree_pine#1', pine(false, true));
-  m.set('tree_snowpine', pine(true));
-  m.set('tree_snowpine#1', pine(true, true));
+  m.later('tree_pine', () => pine());
+  m.later('tree_pine#1', () => pine(false, true));
+  m.later('tree_snowpine', () => pine(true));
+  m.later('tree_snowpine#1', () => pine(true, true));
   // charred tree: a bare black trunk with a few stubs of branch
-  m.set('tree_dead', new Vox()
+  m.later('tree_dead', () => new Vox()
     .box(-1, 0, -1, 0, 7, 0, 0x3a3236).box(1, 4, -1, 2, 4, -1, 0x2b2529).box(2, 5, -1, 2, 6, -1, 0x2b2529)
     .box(-3, 5, 0, -2, 5, 0, 0x2b2529).box(-3, 6, 0, -3, 7, 0, 0x2b2529).box(-1, 8, 0, -1, 9, 0, 0x2b2529)
     .build(TREE_SIZE));
-  m.set('bush', bush(true));
-  m.set('bush_bare', bush(false));
-  [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
-  m.set('blossom_petals', new Vox().box(-3, 0, -2, -2, 0, -1, 0xf3a5c8)
+  m.later('bush', () => bush(true));
+  m.later('bush_bare', () => bush(false));
+  [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.later('flower' + i, () => flower(c)));
+  m.later('blossom_petals', () => new Vox().box(-3, 0, -2, -2, 0, -1, 0xf3a5c8)
     .box(1, 0, -3, 2, 0, -2, 0xfbcde2).box(-1, 0, 2, 0, 0, 3, 0xe68db8).set(3, 0, 1, 0xfbcde2)
     .build(0.0625, { center: false, jitter: 0 }));
-  m.set('tallgrass', tallgrass());
-  m.set('glowcap', glowcap());
-  m.set('vine', vine());
-  m.set('stick', new Vox().box(-4, 0, 0, 3, 0, 0, WOOD_DARK).set(1, 0, 1, WOOD_DARK).set(2, 0, 2, WOOD_DARK).build(0.1));
-  m.set('pebble', new Vox().blob(0, 0.8, 0, 1.8, 1.3, 1.6, mix(STONE_RESOURCE_COLORS, 5), 0.3, 5).build(0.12));
-  m.set('boulder', rock(null));
-  m.set('campfire', campfire(true));
-  m.set('ruin_hearth', coldHearth());
-  m.set('cave_spire', caveSpire(true));
-  m.set('cave_spire#1', caveSpire(false));
-  m.set('workbench', workbench());
+  m.later('tallgrass', () => tallgrass());
+  m.later('glowcap', () => glowcap());
+  m.later('vine', () => vine());
+  m.later('stick', () => new Vox().box(-4, 0, 0, 3, 0, 0, WOOD_DARK).set(1, 0, 1, WOOD_DARK).set(2, 0, 2, WOOD_DARK).build(0.1));
+  m.later('pebble', () => new Vox().blob(0, 0.8, 0, 1.8, 1.3, 1.6, mix(STONE_RESOURCE_COLORS, 5), 0.3, 5).build(0.12));
+  m.later('boulder', () => rock(null));
+  m.later('campfire', () => campfire(true));
+  m.later('ruin_hearth', () => coldHearth());
+  m.later('cave_spire', () => caveSpire(true));
+  m.later('cave_spire#1', () => caveSpire(false));
+  m.later('workbench', () => workbench());
   // Minecraft fence: 4/16 x 16/16 x 4/16 post + two 2/16 x 3/16 rails connecting cleanly to tile edges
-  m.set('fence_post', new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? 0x9a6a3c : 0x8a5a2c)).build(MC_PX, { center: false }));
-  m.set('fence_arm', new Vox().box(2, 6, -1, 7, 8, 0, WOOD).box(2, 12, -1, 7, 14, 0, WOOD).build(MC_PX, { center: false }));
-  m.set('bed', bed());
-  m.set('chest', chest());
+  m.later('fence_post', () => new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? 0x9a6a3c : 0x8a5a2c)).build(MC_PX, { center: false }));
+  m.later('fence_arm', () => new Vox().box(2, 6, -1, 7, 8, 0, WOOD).box(2, 12, -1, 7, 14, 0, WOOD).build(MC_PX, { center: false }));
+  m.later('bed', () => bed());
+  m.later('chest', () => chest());
   // Minecraft Plank Wall (8x12x8 at 0.125: horizontal board seams + staggered vertical joints)
-  m.set('wood_wall', new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+  m.later('wood_wall', () => new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
     if (y % 3 === 0) return 0x7c5228;
     const joint = ((x + z + Math.floor(y / 3) * 3) % 6 === 0);
     return joint ? 0x885b2e : (y >> 1) & 1 ? 0xb9834a : 0xa8743c;
   }).build(0.125, { jitter: 0.05, bottom: true }));
   // Minecraft Stone Brick Wall (8x12x8 at 0.125: staggered ashlar courses + mortar + weathered moss flecks)
-  m.set('stone_wall', new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+  m.later('stone_wall', () => new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
     if (y % 3 === 0 || ((x + z + Math.floor(y / 3) * 4) % 4 === 0)) return 0x6a6f77;
     if (hash2(x * 7 + y, z * 5, 29) < 0.1) return 0x698055;
     return GRAYS[Math.abs(x + y * 2 + z) % 3];
@@ -351,33 +352,31 @@ export function buildModels() {
     if ((x + 8) % 3 === 0) return 0x5e3e24;                           // vertical spruce board groove
     return ((x + z) & 1) ? 0x825834 : 0x734d2c;
   };
-  const doorClosed = doorFrame().box(-7, 0, -1, 6, 22, 0, sprucePlank)
+  m.later('door_closed', () => doorFrame().box(-7, 0, -1, 6, 22, 0, sprucePlank)
     .box(-7, 4, -2, -6, 5, 1, 0x3b3f47).box(-7, 18, -2, -6, 19, 1, 0x3b3f47) // iron strap hinges
     .box(3, 10, -2, 4, 12, -2, 0x3b3f47).box(3, 10, 1, 4, 12, 1, 0x3b3f47)   // iron ring latch
     .set(4, 11, -2, 0xd4a448).set(4, 11, 1, 0xd4a448)
-    .build(MC_PX, { center: false });
-  const doorOpen = doorFrame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
+    .build(MC_PX, { center: false }));
+  m.later('door_open', () => doorFrame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
     if (y === 0 || y === 10 || y === 11 || y === 22) return 0x563820;
     if (z % 3 === 0) return 0x5e3e24;
     return ((x + z) & 1) ? 0x825834 : 0x734d2c;
   })
     .box(-5, 10, 5, -5, 12, 6, 0x3b3f47).set(-5, 11, 6, 0xd4a448)
-    .build(MC_PX, { center: false });
-  m.set('door_closed', doorClosed);
-  m.set('door_open', doorOpen);
-  m.set('door', doorClosed); // inventory icon and old callers
-  m.set('wood_floor', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? 0xa3713c : ((x + (z >> 1) * 3) % 6 === 0 ? 0x8a5b2c : 0xc69258))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
-  m.set('stone_floor', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => ((x % 4 === 0 || z % 4 === 0) ? 0x767b82 : GRAYS[(x + z) % 3])).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+    .build(MC_PX, { center: false }));
+  m.same('door', 'door_closed'); // inventory icon and old callers
+  m.later('wood_floor', () => new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? 0xa3713c : ((x + (z >> 1) * 3) % 6 === 0 ? 0x8a5b2c : 0xc69258))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+  m.later('stone_floor', () => new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => ((x % 4 === 0 || z % 4 === 0) ? 0x767b82 : GRAYS[(x + z) % 3])).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
   for (const [id, { paint }] of Object.entries(BUILDING_BLOCKS)) {
     if (id === 'plank_block' || id === 'brick_block' || id === 'dressed_stone' || id === 'rime_slab') continue;
-    m.set(id + '_surface', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? tone(paint, 0.86) : ((x + (z >> 1) * 3) % 6 === 0 ? tone(paint, 0.72) : tone(paint, 1.08)))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
+    m.later(id + '_surface', () => new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (z % 2 === 0 ? tone(paint, 0.86) : ((x + (z >> 1) * 3) % 6 === 0 ? tone(paint, 0.72) : tone(paint, 1.08)))).build(0.125, { ysize: 0.06, jitter: 0.04, bottom: true }));
   }
   // a pack dropped with no bag worn (or before packs took the look of the bag): a plain canvas one.
   // With a bag on, the pack is that bag's own model ('lostbag@<bag>', see addDroppedPacks).
-  m.set('lostbag', scaled(bag(0xc9a56a, 0), PACK_SCALE));
-  m.set('soil', soil(0x7a5233, 0x593a22, 0x8f887d));
-  m.set('soil_wet', soil(0x4a2e1b, 0x331e11, 0x635b52));
-  for (let s = 0; s < 4; s++) m.set('crop' + s, crop(s));
+  m.later('lostbag', () => scaled(bag(0xc9a56a, 0), PACK_SCALE));
+  m.later('soil', () => soil(0x7a5233, 0x593a22, 0x8f887d));
+  m.later('soil_wet', () => soil(0x4a2e1b, 0x331e11, 0x635b52));
+  for (let s = 0; s < 4; s++) m.later('crop' + s, () => crop(s));
   // ---- sea floor ----
   {
     const kelp = new Vox();
@@ -385,8 +384,8 @@ export function buildModels() {
     for (const [x, z, h] of [[0, 0, 13], [2, 1, 9], [-2, -1, 11], [1, -2, 7]]) {
       for (let y = 0; y < h; y++) kelp.set(x + ((y >> 1) & 1), y, z, green); // strands that sway side to side
     }
-    m.set('kelp', kelp.build(0.11));
-    m.set('clam', new Vox().blob(0, 0.8, 0, 2.0, 1.2, 1.7, mix([0xf2e6d8, 0xe8d4c4, 0xf7efe6], 42), 0.2, 42).box(-1, 1, 1, 0, 1, 1, 0xe8a0b4).build(0.11));
+    m.later('kelp', () => kelp.build(0.11));
+    m.later('clam', () => new Vox().blob(0, 0.8, 0, 2.0, 1.2, 1.7, mix([0xf2e6d8, 0xe8d4c4, 0xf7efe6], 42), 0.2, 42).box(-1, 1, 1, 0, 1, 1, 0xe8a0b4).build(0.11));
     const sponge = new Vox();
     const violet = mix([0x775abc, 0x8a61bf, 0xa271c9], 49);
     for (const [x, z, height] of [[-2, 0, 6], [1, 2, 4], [2, -1, 8]]) {
@@ -394,29 +393,29 @@ export function buildModels() {
         if (dx || dz) sponge.box(x + dx, 0, z + dz, x + dx, height, z + dz, violet);
       }
     }
-    m.set('tube_sponge', sponge.build(0.11));
+    m.later('tube_sponge', () => sponge.build(0.11));
     const coral = new Vox();
     const pink = mix([0xf0728a, 0xf78fa3, 0xf2a03d], 43);
     coral.box(0, 0, 0, 0, 4, 0, pink).box(-2, 2, 0, -1, 2, 0, pink).box(-2, 3, 0, -2, 6, 0, pink).box(1, 3, 0, 2, 3, 0, pink)
       .box(2, 4, 0, 2, 7, 0, pink).box(0, 2, 1, 0, 2, 2, pink).box(0, 3, 2, 0, 5, 2, pink).box(0, 5, 0, 0, 6, 0, pink);
-    m.set('coral', coral.build(0.13));
+    m.later('coral', () => coral.build(0.13));
     // snapper: a long dark fish facing +x with a pale jaw
-    m.set('snapper', new Vox()
+    m.later('snapper', () => new Vox()
       .box(0, 1, 0, 8, 3, 2, mix([0x2f5f6a, 0x386e7a, 0x28525c], 44)).box(7, 1, 0, 9, 1, 2, 0xe6ecef)
       .box(-2, 1, 1, -1, 3, 1, 0x28525c).box(3, 4, 1, 5, 4, 1, 0x28525c).set(8, 3, 0, 0xfff27a).set(8, 3, 2, 0xfff27a)
       .build(0.16));
-    m.set('fish', new Vox()
+    m.later('fish', () => new Vox()
       .box(0, 0, 0, 3, 1, 0, mix([0xf2a03d, 0xf7b85c, 0xe88a2a], 45)).set(-1, 0, 0, 0xe88a2a).set(-1, 1, 0, 0xe88a2a).set(3, 1, 0, 0x2b2b33)
       .build(0.12));
   }
   // ---- vehicles (facing +x) ----
-  m.set('boat', new Vox()
+  m.later('boat', () => new Vox()
     .box(0, 0, 1, 8, 0, 4, WOOD_DARK).box(0, 1, 0, 8, 1, 0, WOOD).box(0, 1, 5, 8, 1, 5, WOOD)
     .box(0, 1, 1, 0, 1, 4, WOOD).box(8, 1, 1, 8, 1, 4, WOOD).box(9, 1, 2, 9, 1, 3, WOOD_LIGHT).box(3, 1, 1, 3, 1, 4, WOOD_LIGHT)
     .build(0.2));
   {
     const hull = mix([0xe8b83a, 0xf2c94c, 0xd9a82a], 51);
-    m.set('submarine', new Vox()
+    m.later('submarine', () => new Vox()
       .box(1, 1, 0, 9, 4, 3, hull).box(0, 2, 1, 0, 3, 2, hull).box(10, 2, 1, 10, 3, 2, hull)
       .box(4, 5, 1, 6, 6, 2, hull).box(5, 7, 1, 5, 8, 1, 0x6b7078)
       .box(8, 2, 0, 9, 3, 0, 0x9fdcf5).box(8, 2, 3, 9, 3, 3, 0x9fdcf5).box(10, 2, 1, 10, 3, 2, 0x9fdcf5)
@@ -424,45 +423,45 @@ export function buildModels() {
       .build(0.2));
   }
   // ---- newer creatures and mountain things ----
-  m.set('golem', new Vox()
+  m.later('golem', () => new Vox()
     .box(0, 0, 0, 1, 2, 1, 0x7d8387).box(4, 0, 0, 5, 2, 1, 0x7d8387).box(0, 3, 0, 5, 7, 2, mix(GRAYS, 61))
     .box(-2, 3, 0, -1, 6, 1, 0x8b9098).box(6, 3, 0, 7, 6, 1, 0x8b9098).box(1, 8, 0, 4, 10, 2, mix(GRAYS, 62))
     .set(2, 9, 3, 0x7ff0ff).set(4, 9, 3, 0x7ff0ff).box(2, 5, 3, 3, 5, 3, 0x7ff0ff)
     .build(0.2));
-  m.set('spitter', new Vox()
+  m.later('spitter', () => new Vox()
     .blob(0, 2, 0, 2.2, 2.4, 2.2, mix([0x4f7a3a, 0x5c8a44, 0x436a30], 63), 0.25, 63)
     .set(2, 3, -1, 0xffe27a).set(2, 3, 0, 0xffe27a).box(2, 1, -1, 2, 1, 0, 0xb8f25a)
     .build(0.16));
-  m.set('rock_crystal', new Vox()
+  m.later('rock_crystal', () => new Vox()
     .blob(0, 1, 0, 2.2, 1.5, 2.0, mix(STONE_RESOURCE_COLORS, 64), 0.3, 64)
     .box(0, 2, 0, 0, 6, 0, 0x9fe8ff).box(-1, 2, -1, -1, 4, -1, 0x7fd4f2).box(1, 2, 1, 1, 5, 1, 0xc8f4ff)
     .build(0.22));
   // Minecraft Torch: exact 2/16 x 10/16 x 2/16 (0.125 x 0.625 x 0.125) on MC_PX = 1/16
-  m.set('torch_placed', new Vox()
+  m.later('torch_placed', () => new Vox()
     .box(-1, 0, -1, 0, 7, 0, 0x7a4b2c)
     .box(-1, 8, -1, 0, 8, 0, 0xff9a2e)
     .box(-1, 9, -1, 0, 9, 0, 0xffe875)
     .build(MC_PX, { center: false }));
   // Minecraft Lantern: exact 6/16 x 9/16 x 6/16 (0.375 x 0.5625 x 0.375) on MC_PX = 1/16
-  m.set('lantern', new Vox()
+  m.later('lantern', () => new Vox()
     .box(-3, 0, -3, 2, 0, 2, 0x4b525c).box(-3, 6, -3, 2, 6, 2, 0x4b525c)
     .box(-3, 1, -3, -3, 5, -3, 0x4b525c).box(2, 1, -3, 2, 5, -3, 0x4b525c)
     .box(-3, 1, 2, -3, 5, 2, 0x4b525c).box(2, 1, 2, 2, 5, 2, 0x4b525c)
     .box(-2, 1, -2, 1, 5, 1, 0xffd27a).box(-1, 2, -1, 0, 4, 0, 0xfff2b0)
     .box(-2, 7, -2, 1, 7, 1, 0x5c6470).box(-1, 8, -1, 0, 8, 0, 0x6b7280)
     .build(MC_PX, { center: false }));
-  m.set('coral_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => [0xf0728a, 0xf78fa3, 0xf2a03d][(x * 3 + y * 5 + z * 7) % 3]).build(0.25, { jitter: 0.07 }));
-  m.set('deer', deer());
+  m.later('coral_wall', () => new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => [0xf0728a, 0xf78fa3, 0xf2a03d][(x * 3 + y * 5 + z * 7) % 3]).build(0.25, { jitter: 0.07 }));
+  m.later('deer', () => deer());
   // gloomling: a dark blob facing +x with two bright eyes
-  m.set('gloomling', new Vox()
+  m.later('gloomling', () => new Vox()
     .blob(0, 2, 0, 2.6, 2.3, 2.6, mix([0x3a2a5a, 0x46336b, 0x2f2249], 21), 0.25, 21)
     .set(2, 2, -2, 0xfff27a).set(2, 2, 1, 0xfff27a).set(2, 3, -2, 0xfff27a).set(2, 3, 1, 0xfff27a)
     .build(0.16));
   homesteadModels(m);
-  for (const [old, block] of Object.entries(LEGACY_FLOOR_BLOCKS)) m.set(block + '_surface', m.get(old));
-  for (const [id, [surface]] of Object.entries(FLOOR_PANELS)) m.set(id + '_surface', m.get(surface + '_surface'));
+  for (const [old, block] of Object.entries(LEGACY_FLOOR_BLOCKS)) m.same(block + '_surface', old);
+  for (const [id, [surface]] of Object.entries(FLOOR_PANELS)) m.same(id + '_surface', surface + '_surface');
   storeyBlockModels(m); // storey pieces redrawn as whole 1x1x1 blocks, two to a storey
-  for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
+  for (const k of KEEPERS) m.later(carvingId(k), () => keeperModel(k, true));
   addFieldModels(m);
   addVehicleModels(m); // the vehicles at every step of their build, their parts, and treasure chests
   addMountModels(m); // horses and their kin, wild and under saddle
@@ -589,7 +588,7 @@ const scaled = (model, k) => ({
 // A pack left where you fainted is the bag you were wearing (see Game.dropPack): every bag's own
 // model, the one the inventory shows (a sculpted one included), becomes 'lostbag@<bag>' in the world.
 export function addDroppedPacks(world, items) {
-  for (const [id, def] of Object.entries(ITEMS)) if (def.bag && items.has(id)) world.set('lostbag@' + id, scaled(items.get(id), PACK_SCALE));
+  for (const [id, def] of Object.entries(ITEMS)) if (def.bag && items.has(id)) world.later('lostbag@' + id, () => scaled(items.get(id), PACK_SCALE));
 }
 const lump = (palette, seed, accent = null) => new Vox().blob(0, 1.5, 0, 2.6, 1.9, 2.3, mix(palette, seed, accent, 0.3), 0.35, seed).build(0.1);
 const ingot = (c, light) => new Vox().box(0, 0, 0, 5, 0, 2, c).box(0, 1, 0, 5, 1, 2, c).box(1, 2, 0, 4, 2, 2, light).build(0.1);
@@ -597,8 +596,8 @@ const fishy = (palette) => new Vox().box(0, 0, 0, 5, 2, 1, mix(palette, 72)).box
 const haunch = (meat, bone) => new Vox().blob(0, 2, 0, 2.6, 2.2, 1.8, mix([meat], 73), 0.2, 73).box(2, 1, 0, 4, 1, 0, bone).box(4, 0, 0, 5, 2, 0, bone).build(0.1);
 
 export function buildItemModels(world) {
-  const m = new Map();
-  const use = (id, key = id) => m.set(id, world.get(key));
+  const m = new ModelSet();
+  const use = (id, key = id) => m.later(id, () => world.get(key));
   for (const [id, { paint, slab }] of Object.entries(BUILDING_BLOCKS)) {
     const topY = slab ? 3 : 7;
     const texture = (x, y, z) => {
@@ -627,7 +626,7 @@ export function buildItemModels(world) {
       if (id === 'dressed_stone') return x === 0 || x === 7 || z === 0 || z === 7 || y === topY ? 0xbec3c3 : paint;
       return (x + y + z) % 3 === 0 ? 0xe8f5f9 : paint;
     };
-    m.set(id, new Vox().box(0, 0, 0, 7, topY, 7, texture).build(0.125, { bottom: true }));
+    m.later(id, () => new Vox().box(0, 0, 0, 7, topY, 7, texture).build(0.125, { bottom: true }));
   }
   for (const id of Object.keys(SETTLEMENT_FITTINGS)) use(id);
   for (const [id, [surface]] of Object.entries(FLOOR_PANELS)) use(id, surface + '_surface');
@@ -647,9 +646,9 @@ export function buildItemModels(world) {
     ['brick_stairs', [0xb55942, 0xc4674e, 0x8e4230]],
     ...Object.entries(HOUSE_BLOCKS).filter(([, spec]) => spec.stairs).map(([id, spec]) => [id, spec.colors]),
   ]) {
-    m.set(id, stairModel(id, cols, 1));
+    m.later(id, () => stairModel(id, cols, 1));
   }
-  m.set('dark_oak_log', new Vox().box(0, 0, 0, 7, 7, 7, (x, y, z) => {
+  m.later('dark_oak_log', () => new Vox().box(0, 0, 0, 7, 7, 7, (x, y, z) => {
     if ((y === 0 || y === 7) && x >= 1 && x <= 6 && z >= 1 && z <= 6) {
       return (x === 1 || x === 6 || z === 1 || z === 6) ? 0x6e4a2c : 0x9c7248;
     }
@@ -673,58 +672,58 @@ export function buildItemModels(world) {
   use('glowcap');
   use('wheat', 'crop3');
   use('stone', 'pebble');
-  m.set('stone_slab', new Vox().box(0, 0, 0, 7, 3, 7, (x, y, z) => (y === 3 ? 0xb2b7be : mix(GRAYS, 97)(x, y, z))).build(0.125, { bottom: true }));
+  m.later('stone_slab', () => new Vox().box(0, 0, 0, 7, 3, 7, (x, y, z) => (y === 3 ? 0xb2b7be : mix(GRAYS, 97)(x, y, z))).build(0.125, { bottom: true }));
   use('raw_fish', 'fish');
 
-  m.set('stick', new Vox().box(0, 0, 0, 0, 8, 0, HANDLE).set(1, 5, 0, HANDLE).set(1, 6, 0, 0x6cc257).build(0.1));
-  m.set('wood', new Vox().box(0, 0, 0, 6, 2, 2, mix([0x7a4b2c, 0x8a5a34], 74)).box(0, 0, 0, 0, 2, 2, 0xd9a066).box(6, 0, 0, 6, 2, 2, 0xd9a066).set(6, 1, 1, 0x8a5a34).build(0.1));
-  m.set('seeds', new Vox().set(0, 0, 0, 0xd9a066).set(2, 0, 1, 0xcf9459).set(1, 0, 3, 0xd9a066).set(3, 0, 3, 0xb9834a).set(4, 0, 0, 0xcf9459).set(2, 1, 2, 0x7ac74f).build(0.1));
-  m.set('coal', lump([0x2b2b33, 0x3a3a44, 0x1f1f26], 75));
-  m.set('copper_ore', lump(STONE_RESOURCE_COLORS, 76, COPPER));
-  m.set('iron_ore', lump(STONE_RESOURCE_COLORS, 77, 0x8a3f2c));
-  m.set('copper_bar', ingot(COPPER, 0xf0a05a));
-  m.set('iron_bar', ingot(0xb8c0c8, IRON));
-  m.set('hide', new Vox().box(0, 0, 0, 6, 0, 5, mix([FUR, 0xa07a4c], 78)).set(-1, 0, 0, FUR).set(7, 0, 0, FUR).set(-1, 0, 5, FUR).set(7, 0, 5, FUR).build(0.1));
-  m.set('pearl', new Vox().blob(0, 1.5, 0, 1.6, 1.6, 1.6, mix([0xffffff, 0xf2eef7, 0xe6f2ff], 79), 0.05, 79).build(0.1));
-  m.set('crystal', new Vox().box(0, 0, 0, 0, 6, 0, 0x9fe8ff).box(-1, 0, -1, -1, 4, -1, 0x7fd4f2).box(1, 0, 1, 1, 5, 1, 0xc8f4ff).box(-2, 0, 1, -2, 2, 1, 0x9fe8ff).build(0.1));
+  m.later('stick', () => new Vox().box(0, 0, 0, 0, 8, 0, HANDLE).set(1, 5, 0, HANDLE).set(1, 6, 0, 0x6cc257).build(0.1));
+  m.later('wood', () => new Vox().box(0, 0, 0, 6, 2, 2, mix([0x7a4b2c, 0x8a5a34], 74)).box(0, 0, 0, 0, 2, 2, 0xd9a066).box(6, 0, 0, 6, 2, 2, 0xd9a066).set(6, 1, 1, 0x8a5a34).build(0.1));
+  m.later('seeds', () => new Vox().set(0, 0, 0, 0xd9a066).set(2, 0, 1, 0xcf9459).set(1, 0, 3, 0xd9a066).set(3, 0, 3, 0xb9834a).set(4, 0, 0, 0xcf9459).set(2, 1, 2, 0x7ac74f).build(0.1));
+  m.later('coal', () => lump([0x2b2b33, 0x3a3a44, 0x1f1f26], 75));
+  m.later('copper_ore', () => lump(STONE_RESOURCE_COLORS, 76, COPPER));
+  m.later('iron_ore', () => lump(STONE_RESOURCE_COLORS, 77, 0x8a3f2c));
+  m.later('copper_bar', () => ingot(COPPER, 0xf0a05a));
+  m.later('iron_bar', () => ingot(0xb8c0c8, IRON));
+  m.later('hide', () => new Vox().box(0, 0, 0, 6, 0, 5, mix([FUR, 0xa07a4c], 78)).set(-1, 0, 0, FUR).set(7, 0, 0, FUR).set(-1, 0, 5, FUR).set(7, 0, 5, FUR).build(0.1));
+  m.later('pearl', () => new Vox().blob(0, 1.5, 0, 1.6, 1.6, 1.6, mix([0xffffff, 0xf2eef7, 0xe6f2ff], 79), 0.05, 79).build(0.1));
+  m.later('crystal', () => new Vox().box(0, 0, 0, 0, 6, 0, 0x9fe8ff).box(-1, 0, -1, -1, 4, -1, 0x7fd4f2).box(1, 0, 1, 1, 5, 1, 0xc8f4ff).box(-2, 0, 1, -2, 2, 1, 0x9fe8ff).build(0.1));
 
   // food
-  m.set('roasted_glowcap', new Vox().box(0, 0, 0, 0, 2, 0, 0xe8e3d2).blob(0, 3, 0, 2.2, 1.3, 2.2, mix([0xb8844a, 0x9a6a3a, 0xc9955a], 44), 0.15, 44).build(0.12));
-  m.set('berries', new Vox().blob(-1.2, 1.3, 0, 1.4, 1.4, 1.4, mix([0xd9304f, 0xe8556a], 80), 0.05, 80).blob(1.4, 1.3, 0.6, 1.4, 1.4, 1.4, mix([0xd9304f, 0xc22841], 81), 0.05, 81)
+  m.later('roasted_glowcap', () => new Vox().box(0, 0, 0, 0, 2, 0, 0xe8e3d2).blob(0, 3, 0, 2.2, 1.3, 2.2, mix([0xb8844a, 0x9a6a3a, 0xc9955a], 44), 0.15, 44).build(0.12));
+  m.later('berries', () => new Vox().blob(-1.2, 1.3, 0, 1.4, 1.4, 1.4, mix([0xd9304f, 0xe8556a], 80), 0.05, 80).blob(1.4, 1.3, 0.6, 1.4, 1.4, 1.4, mix([0xd9304f, 0xc22841], 81), 0.05, 81)
     .blob(0.2, 3, -0.3, 1.3, 1.3, 1.3, mix([0xe8556a, 0xd9304f], 82), 0.05, 82).set(0, 4, 0, 0x4f9c3f).set(1, 5, 0, 0x4f9c3f).build(0.1));
   const apple = (c) => new Vox().blob(0, 2.4, 0, 2.5, 2.4, 2.5, mix(c, 83), 0.08, 83).set(0, 5, 0, 0x5c3a20).set(1, 5, 0, 0x5cb850).build(0.1);
-  m.set('apple', apple([0xd94f4f, 0xe86a5a]));
-  m.set('roasted_apple', apple([0xb86a2a, 0x9a5220]));
-  m.set('bread', new Vox().blob(0, 1.6, 0, 3.4, 1.9, 2.0, mix([0xd9a066, 0xcf9459], 84), 0.08, 84).set(-2, 3, 0, 0xf2d6a0).set(0, 3, 0, 0xf2d6a0).set(2, 3, 0, 0xf2d6a0).build(0.1));
-  m.set('raw_meat', haunch(0xd9606a, 0xf2efe6));
-  m.set('cooked_meat', haunch(0x9a5a2c, 0xf2efe6));
-  m.set('cooked_fish', fishy([0xb9834a, 0xa8743c]));
+  m.later('apple', () => apple([0xd94f4f, 0xe86a5a]));
+  m.later('roasted_apple', () => apple([0xb86a2a, 0x9a5220]));
+  m.later('bread', () => new Vox().blob(0, 1.6, 0, 3.4, 1.9, 2.0, mix([0xd9a066, 0xcf9459], 84), 0.08, 84).set(-2, 3, 0, 0xf2d6a0).set(0, 3, 0, 0xf2d6a0).set(2, 3, 0, 0xf2d6a0).build(0.1));
+  m.later('raw_meat', () => haunch(0xd9606a, 0xf2efe6));
+  m.later('cooked_meat', () => haunch(0x9a5a2c, 0xf2efe6));
+  m.later('cooked_fish', () => fishy([0xb9834a, 0xa8743c]));
 
   // tools and weapons, one shape per kind across all 8 Minecraft tiers (wood through starmetal)
   for (const [tier, c] of [['wooden', 0xb7834e], ['stone', STONE], ['copper', COPPER], ['iron', IRON], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
-    m.set(tier + '_axe', axe(c));
-    m.set(tier + '_pickaxe', pickaxe(c));
-    m.set(tier + '_sword', sword(c));
-    m.set(tier + '_shovel', shovel(c));
-    m.set(tier + '_hoe', hoe(c));
+    m.later(tier + '_axe', () => axe(c));
+    m.later(tier + '_pickaxe', () => pickaxe(c));
+    m.later(tier + '_sword', () => sword(c));
+    m.later(tier + '_shovel', () => shovel(c));
+    m.later(tier + '_hoe', () => hoe(c));
   }
-  m.set('hoe', hoe(STONE));
-  m.set('shovel', shovel(STONE));
-  m.set('dirt', lump([0x8f633f, 0x7a5233, 0x9a6f48], 96));
-  m.set('torch', new Vox().box(0, 0, 0, 0, 5, 0, HANDLE).box(-1, 6, -1, 1, 7, 1, 0xff8a2a).box(0, 8, 0, 0, 9, 0, 0xffe27a).build(0.1));
+  m.later('hoe', () => hoe(STONE));
+  m.later('shovel', () => shovel(STONE));
+  m.later('dirt', () => lump([0x8f633f, 0x7a5233, 0x9a6f48], 96));
+  m.later('torch', () => new Vox().box(0, 0, 0, 0, 5, 0, HANDLE).box(-1, 6, -1, 1, 7, 1, 0xff8a2a).box(0, 8, 0, 0, 9, 0, 0xffe27a).build(0.1));
   // a jerrycan: empty in bare iron, full in red with a yellow band; and a satchel of tools
   const canister = (body, band) => new Vox().box(0, 0, 0, 4, 5, 2, body).box(0, 0, 0, 4, 0, 2, tone(body, 0.72)).box(0, 3, 0, 4, 3, 2, band)
     .box(0, 6, 0, 2, 6, 2, tone(body, 0.72)).box(3, 6, 1, 4, 7, 1, 0x3a3f46).set(1, 7, 1, tone(body, 1.2)).build(0.1);
-  m.set('empty_canister', canister(0xb8c0c8, 0x8b9098));
-  m.set('fuel_canister', canister(0xc8443a, 0xf2c94c));
-  m.set('repair_kit', new Vox().box(0, 0, 0, 5, 3, 3, 0x8a5a34).box(0, 3, 0, 5, 3, 3, tone(0x8a5a34, 1.2)).box(2, 4, 1, 3, 4, 2, 0x5c3a20)
+  m.later('empty_canister', () => canister(0xb8c0c8, 0x8b9098));
+  m.later('fuel_canister', () => canister(0xc8443a, 0xf2c94c));
+  m.later('repair_kit', () => new Vox().box(0, 0, 0, 5, 3, 3, 0x8a5a34).box(0, 3, 0, 5, 3, 3, tone(0x8a5a34, 1.2)).box(2, 4, 1, 3, 4, 2, 0x5c3a20)
     .box(0, 1, 0, 5, 1, 0, 0x5c3a20).set(2, 2, 0, 0xf2c94c).box(1, 4, 1, 1, 6, 1, 0xdfe6ee).box(4, 4, 2, 4, 5, 2, 0xb8c0c8).set(4, 6, 2, 0xd9803a).build(0.1));
   // 5 tiers of water flasks: simple glass/water flask -> stitched leather -> copper canteen -> iron & pearl -> magical infinite cask
-  m.set('flask', new Vox().box(0, 0, 0, 3, 4, 2, 0x6fc3e8).box(0, 3, 0, 3, 4, 2, 0xa9dcf5).box(1, 5, 0, 2, 6, 2, 0x6fc3e8).box(1, 7, 1, 2, 7, 1, 0x8a5a34).build(0.1));
-  m.set('leather_flask', new Vox().box(0, 0, 0, 4, 4, 2, 0x8a5a34).box(0, 2, 0, 4, 2, 2, 0x5ab8f0).box(1, 5, 0, 3, 6, 2, 0x6b4226).box(1, 7, 1, 3, 7, 1, 0xd9c27a).build(0.1));
-  m.set('copper_flask', new Vox().box(0, 0, 0, 4, 5, 3, COPPER).box(0, 1, 0, 4, 1, 3, 0x8a5a34).box(0, 3, 0, 4, 3, 3, 0x6fc3e8).box(1, 6, 1, 3, 7, 2, tone(COPPER, 1.2)).box(1, 8, 1, 3, 8, 2, 0xf2c94c).build(0.1));
-  m.set('iron_flask', new Vox().box(0, 0, 0, 4, 5, 3, IRON).box(0, 2, 0, 4, 3, 3, 0x7fe9f5).box(0, 0, 0, 4, 0, 3, 0x7c8690).box(1, 6, 1, 3, 7, 2, 0xdfe6ee).box(1, 8, 1, 3, 8, 2, 0x7fe9f5).build(0.1));
-  m.set('infinite_cask', new Vox()
+  m.later('flask', () => new Vox().box(0, 0, 0, 3, 4, 2, 0x6fc3e8).box(0, 3, 0, 3, 4, 2, 0xa9dcf5).box(1, 5, 0, 2, 6, 2, 0x6fc3e8).box(1, 7, 1, 2, 7, 1, 0x8a5a34).build(0.1));
+  m.later('leather_flask', () => new Vox().box(0, 0, 0, 4, 4, 2, 0x8a5a34).box(0, 2, 0, 4, 2, 2, 0x5ab8f0).box(1, 5, 0, 3, 6, 2, 0x6b4226).box(1, 7, 1, 3, 7, 1, 0xd9c27a).build(0.1));
+  m.later('copper_flask', () => new Vox().box(0, 0, 0, 4, 5, 3, COPPER).box(0, 1, 0, 4, 1, 3, 0x8a5a34).box(0, 3, 0, 4, 3, 3, 0x6fc3e8).box(1, 6, 1, 3, 7, 2, tone(COPPER, 1.2)).box(1, 8, 1, 3, 8, 2, 0xf2c94c).build(0.1));
+  m.later('iron_flask', () => new Vox().box(0, 0, 0, 4, 5, 3, IRON).box(0, 2, 0, 4, 3, 3, 0x7fe9f5).box(0, 0, 0, 4, 0, 3, 0x7c8690).box(1, 6, 1, 3, 7, 2, 0xdfe6ee).box(1, 8, 1, 3, 8, 2, 0x7fe9f5).build(0.1));
+  m.later('infinite_cask', () => new Vox()
     .box(0, 0, 0, 5, 6, 4, 0x5c3a8a)
     .box(0, 1, 0, 5, 1, 4, 0xf2c94c)
     .box(0, 5, 0, 5, 5, 4, 0xf2c94c)
@@ -734,52 +733,52 @@ export function buildItemModels(world) {
     .set(6, 2, 2, 0xf2c94c)
     .set(7, 2, 2, 0x7fe9f5)
     .build(0.1));
-  m.set('watering_can', new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
+  m.later('watering_can', () => new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
     .box(-2, 2, 1, -2, 4, 2, 0x8a5a34).box(-1, 4, 1, -1, 4, 2, 0x8a5a34).build(0.1));
   const bucket = (inside) => new Vox().box(0, 0, 0, 4, 0, 4, tone(COPPER, 0.8)).box(0, 1, 0, 0, 4, 4, COPPER).box(4, 1, 0, 4, 4, 4, COPPER).box(1, 1, 0, 3, 4, 0, COPPER).box(1, 1, 4, 3, 4, 4, COPPER)
     .box(1, 1, 1, 3, inside ? 3 : 1, 3, inside ?? tone(COPPER, 0.6)).box(0, 5, 2, 0, 6, 2, 0x6b4226).box(4, 5, 2, 4, 6, 2, 0x6b4226).box(1, 7, 2, 3, 7, 2, 0x6b4226);
-  m.set('bucket', bucket(null).build(0.1));
-  m.set('water_bucket', bucket(0x4fa8e0).build(0.1));
-  m.set('glider', new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));
+  m.later('bucket', () => bucket(null).build(0.1));
+  m.later('water_bucket', () => bucket(0x4fa8e0).build(0.1));
+  m.later('glider', () => new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));
 
   // things to wear
-  for (const outfit of OUTFIT_LIST) m.set(outfit.id, outfitItemModel(outfit));
-  m.set('woven_hat', hat(STRAW, 'brim'));
-  m.set('woven_tunic', tunic(STRAW));
-  m.set('woven_boots', boots(STRAW));
-  m.set('fur_hat', hat(FUR, 'fur'));
-  m.set('fur_coat', tunic(FUR, 'fur'));
-  m.set('fur_boots', boots(FUR, 'fur'));
+  for (const outfit of OUTFIT_LIST) m.later(outfit.id, () => outfitItemModel(outfit));
+  m.later('woven_hat', () => hat(STRAW, 'brim'));
+  m.later('woven_tunic', () => tunic(STRAW));
+  m.later('woven_boots', () => boots(STRAW));
+  m.later('fur_hat', () => hat(FUR, 'fur'));
+  m.later('fur_coat', () => tunic(FUR, 'fur'));
+  m.later('fur_boots', () => boots(FUR, 'fur'));
   // running gear: a toothed wheel in its metal; plating: a studded plate
   for (const [id, c] of [['silver_drive', 0xdfe6ee], ['gold_drive', 0xf2c94c], ['starmetal_drive', 0x9a7cf0]]) {
-    m.set(id, new Vox().box(1, 0, 0, 3, 4, 0, c).box(0, 1, 0, 4, 3, 0, c).set(2, 2, 0, 0x2b2b33).set(2, 5, 0, c).set(2, -1, 0, c).set(-1, 2, 0, c).set(5, 2, 0, c).build(0.1));
+    m.later(id, () => new Vox().box(1, 0, 0, 3, 4, 0, c).box(0, 1, 0, 4, 3, 0, c).set(2, 2, 0, 0x2b2b33).set(2, 5, 0, c).set(2, -1, 0, c).set(-1, 2, 0, c).set(5, 2, 0, c).build(0.1));
   }
-  m.set('diamond_plating', new Vox().box(0, 0, 0, 5, 4, 0, 0x8d949c).set(1, 1, 1, 0x7fe9f5).set(4, 1, 1, 0x7fe9f5).set(1, 3, 1, 0x7fe9f5).set(4, 3, 1, 0x7fe9f5).build(0.1));
+  m.later('diamond_plating', () => new Vox().box(0, 0, 0, 5, 4, 0, 0x8d949c).set(1, 1, 1, 0x7fe9f5).set(4, 1, 1, 0x7fe9f5).set(1, 3, 1, 0x7fe9f5).set(4, 3, 1, 0x7fe9f5).build(0.1));
   // the deep ores, their bars, and a plate suit in each metal
-  m.set('silver_ore', lump(STONE_RESOURCE_COLORS, 78, 0xdfe6ee));
-  m.set('gold_ore', lump(STONE_RESOURCE_COLORS, 79, 0xf2c94c));
-  m.set('starmetal_ore', lump(STONE_RESOURCE_COLORS, 80, 0x9a7cf0));
-  m.set('silver_bar', ingot(0xdfe6ee, 0xffffff));
-  m.set('gold_bar', ingot(0xf2c94c, 0xffe27a));
-  m.set('starmetal_bar', ingot(0x9a7cf0, 0xc9b6ff));
-  m.set('diamond', new Vox().box(0, 1, 0, 2, 2, 2, 0x7fe9f5).box(1, 0, 1, 1, 0, 1, 0x5fcfe0).box(0, 3, 0, 2, 3, 2, 0xc8f8ff).set(1, 4, 1, 0xffffff).build(0.1));
+  m.later('silver_ore', () => lump(STONE_RESOURCE_COLORS, 78, 0xdfe6ee));
+  m.later('gold_ore', () => lump(STONE_RESOURCE_COLORS, 79, 0xf2c94c));
+  m.later('starmetal_ore', () => lump(STONE_RESOURCE_COLORS, 80, 0x9a7cf0));
+  m.later('silver_bar', () => ingot(0xdfe6ee, 0xffffff));
+  m.later('gold_bar', () => ingot(0xf2c94c, 0xffe27a));
+  m.later('starmetal_bar', () => ingot(0x9a7cf0, 0xc9b6ff));
+  m.later('diamond', () => new Vox().box(0, 1, 0, 2, 2, 2, 0x7fe9f5).box(1, 0, 1, 1, 0, 1, 0x5fcfe0).box(0, 3, 0, 2, 3, 2, 0xc8f8ff).set(1, 4, 1, 0xffffff).build(0.1));
   for (const [tier, c] of [['iron', 0xb8c0c8], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
-    m.set(tier + '_helmet', hat(c, 'helm'));
-    m.set(tier + '_chestplate', tunic(c, 'plate'));
-    m.set(tier + '_boots', boots(c, 'plate'));
+    m.later(tier + '_helmet', () => hat(c, 'helm'));
+    m.later(tier + '_chestplate', () => tunic(c, 'plate'));
+    m.later(tier + '_boots', () => boots(c, 'plate'));
   }
-  m.set('copper_helmet', hat(COPPER, 'helm'));
-  m.set('copper_chestplate', tunic(COPPER, 'plate'));
-  m.set('copper_boots', boots(COPPER, 'plate'));
-  m.set('heat_hood', hat(CRYSTAL, 'hood'));
-  m.set('heat_suit', tunic(CRYSTAL, 'crystal'));
-  m.set('heat_boots', boots(CRYSTAL, 'crystal'));
+  m.later('copper_helmet', () => hat(COPPER, 'helm'));
+  m.later('copper_chestplate', () => tunic(COPPER, 'plate'));
+  m.later('copper_boots', () => boots(COPPER, 'plate'));
+  m.later('heat_hood', () => hat(CRYSTAL, 'hood'));
+  m.later('heat_suit', () => tunic(CRYSTAL, 'crystal'));
+  m.later('heat_boots', () => boots(CRYSTAL, 'crystal'));
   addArmourModels(m);
-  m.set('woven_bag', bag(STRAW, 0));
-  m.set('trail_pack', bag(0x8a5a34, 1));
-  m.set('large_bag', bag(0x5f7a4a, 2));
-  m.set('huge_bag', bag(0x4a5f8a, 3));
-  m.set('infinite_bag', bag(0x8a5ad9, 4));
+  m.later('woven_bag', () => bag(STRAW, 0));
+  m.later('trail_pack', () => bag(0x8a5a34, 1));
+  m.later('large_bag', () => bag(0x5f7a4a, 2));
+  m.later('huge_bag', () => bag(0x4a5f8a, 3));
+  m.later('infinite_bag', () => bag(0x8a5ad9, 4));
   addFieldItemModels(m);
   addBowModels(m);
   // Magic staves and scepters: sculpted shafts with multi-tone collars, pronged cradles, floating cores & aura crystals
@@ -834,14 +833,14 @@ export function buildItemModels(world) {
   };
 
   // Standard craftable elemental staffs
-  m.set('arcane_staff', ornateStaffVox(HANDLE, IRON, 0x9a6fe0, 0xe4c6ff, 'prong'));
-  m.set('frost_scepter', ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xeafcff, 'crown'));
-  m.set('storm_staff', ornateStaffVox(0x5c3a20, 0xf2c94c, 0x6ecbff, 0xffffff, 'crescent'));
-  m.set('ember_staff', ornateStaffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a, 'prong'));
-  m.set('void_staff', ornateStaffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff, 'ring'));
+  m.later('arcane_staff', () => ornateStaffVox(HANDLE, IRON, 0x9a6fe0, 0xe4c6ff, 'prong'));
+  m.later('frost_scepter', () => ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xeafcff, 'crown'));
+  m.later('storm_staff', () => ornateStaffVox(0x5c3a20, 0xf2c94c, 0x6ecbff, 0xffffff, 'crescent'));
+  m.later('ember_staff', () => ornateStaffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a, 'prong'));
+  m.later('void_staff', () => ornateStaffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff, 'ring'));
 
   // New Elemental & Space staffs (including Singularity Blackhole staff)
-  m.set('earthshaker_staff', new Vox()
+  m.later('earthshaker_staff', () => new Vox()
     .set(1, 0, 1, 0xf2c94c)
     .box(1, 1, 1, 1, 13, 1, 0x5c3a20)
     .box(0, 13, 0, 2, 14, 2, 0x8a6a4a)
@@ -849,10 +848,10 @@ export function buildItemModels(world) {
     .box(0, 15, -1, 2, 17, 3, 0x9a8068)
     .set(-1, 16, 1, 0xffb02e).set(3, 16, 1, 0xffb02e).set(1, 18, 1, 0xffd24a)
     .build(0.1));
-  m.set('verdant_staff', ornateStaffVox(0x4a6b38, 0xc9a06a, 0x66c978, 0xd8ffb0, 'crescent'));
-  m.set('nebula_staff', ornateStaffVox(0x241a3d, 0x7fe9f5, 0x8a5cff, 0xf4d8ff, 'ring'));
-  m.set('cosmos_staff', ornateStaffVox(0x1b1530, 0xf2c94c, 0x6a3fd9, 0x7fe9f5, 'crown'));
-  m.set('blackhole_staff', new Vox()
+  m.later('verdant_staff', () => ornateStaffVox(0x4a6b38, 0xc9a06a, 0x66c978, 0xd8ffb0, 'crescent'));
+  m.later('nebula_staff', () => ornateStaffVox(0x241a3d, 0x7fe9f5, 0x8a5cff, 0xf4d8ff, 'ring'));
+  m.later('cosmos_staff', () => ornateStaffVox(0x1b1530, 0xf2c94c, 0x6a3fd9, 0x7fe9f5, 'crown'));
+  m.later('blackhole_staff', () => new Vox()
     .set(1, 0, 1, 0x9a5cff)
     .box(1, 1, 1, 1, 13, 1, (x, y) => (y % 3 === 0 ? 0x3b2466 : 0x161024))
     .box(0, 13, 0, 2, 14, 2, 0xf2c94c)
@@ -864,7 +863,7 @@ export function buildItemModels(world) {
     .build(0.1));
 
   // Giant-slaying weapons: sculpted iron-shod lance-staff and caged molten meteor rod
-  m.set('giantbane_staff', new Vox()
+  m.later('giantbane_staff', () => new Vox()
     .set(1, 0, 1, 0xf2c94c)
     .box(1, 1, 1, 1, 14, 1, 0x3a3f46)
     .box(0, 14, 0, 2, 14, 2, IRON)
@@ -873,7 +872,7 @@ export function buildItemModels(world) {
     .box(1, 18, 1, 1, 20, 1, 0xffe08a)
     .set(1, 21, 1, 0xff5a3a)
     .build(0.1));
-  m.set('meteor_rod', new Vox()
+  m.later('meteor_rod', () => new Vox()
     .set(1, 0, 1, 0xff7a2a)
     .box(1, 1, 1, 1, 12, 1, 0x4a2a1a)
     .box(0, 12, 0, 2, 12, 2, 0x3a3f46)
@@ -884,24 +883,24 @@ export function buildItemModels(world) {
     .build(0.1));
 
   // Guild-exclusive weapons & staves (unique+ sculpted silhouettes)
-  m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee, true));
-  m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0, true));
-  m.set('a_aether_staff', ornateStaffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff, 'crescent'));
-  m.set('s_halberd', new Vox()
+  m.later('b_greatsword', () => bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee, true));
+  m.later('a_runeblade', () => bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0, true));
+  m.later('a_aether_staff', () => ornateStaffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff, 'crescent'));
+  m.later('s_halberd', () => new Vox()
     .set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 14, 1, 0x5c3a20).box(0, 13, 0, 2, 13, 2, 0xf2c94c)
     .box(2, 11, 1, 5, 15, 1, 0xf2c94c).box(5, 10, 1, 6, 16, 1, 0xfff2a8)
     .box(-1, 12, 1, 0, 14, 1, 0xe0a040).box(1, 14, 1, 1, 19, 1, 0xffffff)
     .build(0.1));
-  m.set('s_solar_staff', ornateStaffVox(0x6b3f22, 0xf2c94c, 0xff7a3a, 0xfff2a8, 'crown'));
-  m.set('ss_glaive', new Vox()
+  m.later('s_solar_staff', () => ornateStaffVox(0x6b3f22, 0xf2c94c, 0xff7a3a, 0xfff2a8, 'crown'));
+  m.later('ss_glaive', () => new Vox()
     .set(1, 0, 1, 0xff7a3a).box(1, 1, 1, 1, 12, 1, 0x3a3f46).box(0, 12, 0, 2, 12, 2, 0xff7a3a)
     .box(1, 13, 1, 2, 18, 1, 0x6ecbff).box(2, 14, 1, 3, 17, 1, 0xbfefff).set(1, 19, 1, 0xffffff)
     .build(0.1));
-  m.set('ss_astral_staff', ornateStaffVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xeafcff, 'ring'));
-  m.set('sss_greatsword', bladeVox(0x2a0814, 0xff3a6a, 0xd92b4b, 0xffd24a, true));
-  m.set('sss_celestial_staff', ornateStaffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff, 'crown'));
-  m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff, true));
-  m.set('ex_staff', ornateStaffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff, 'crown'));
+  m.later('ss_astral_staff', () => ornateStaffVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xeafcff, 'ring'));
+  m.later('sss_greatsword', () => bladeVox(0x2a0814, 0xff3a6a, 0xd92b4b, 0xffd24a, true));
+  m.later('sss_celestial_staff', () => ornateStaffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff, 'crown'));
+  m.later('ex_blade', () => bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff, true));
+  m.later('ex_staff', () => ornateStaffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff, 'crown'));
   /**
    * 3D voxel models for all 12 Dungeon-Exclusive Weapons (Tiers I–VI).
    *
@@ -912,23 +911,23 @@ export function buildItemModels(world) {
    * Benefits:
    * - Visually distinguishes dungeon clear trophies from standard craftable or guild-rank gear.
    */
-  m.set('delver_fang', new Vox().set(1, 0, 1, 0x9aa1a8).box(1, 1, 1, 1, 3, 1, 0x4a3220).box(-1, 4, 1, 3, 4, 1, 0x9aa1a8).box(1, 5, 1, 1, 12, 1, 0xcfd7e0).set(2, 9, 1, 0x7fe9f5).set(1, 13, 1, 0x7fe9f5).build(0.1));
-  m.set('crypt_wand', ornateStaffVox(0x3b2c2a, 0x6b7078, 0xd9642c, 0xffe27a, 'prong'));
-  m.set('silver_reaver', bladeVox(0x2f343d, 0xdfe6ee, 0xc6d8ea, 0xffffff, true));
-  m.set('moonvault_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x7a8ca8).box(2, 3, 0, 3, 5, 0, 0xb8d4f0).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0xb8d4f0).box(1, 12, 0, 2, 13, 0, 0x7a8ca8).set(3, 7, 1, 0xffffff).build(0.1));
-  m.set('gilded_executioner', bladeVox(0x4a2a1a, 0xf2c94c, 0xe8b83a, 0xffffff, true));
-  m.set('aurelia_scepter', ornateStaffVox(0x5c3a20, 0xf2c94c, 0xffe27a, 0xffffff, 'crescent'));
-  m.set('obsidian_cleaver', new Vox().set(1, 0, 1, 0xd93a4a).box(1, 1, 1, 1, 4, 1, 0x2b2430).box(-2, 4, 1, 4, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 7, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).set(1, 17, 1, 0xffffff).build(0.1));
-  m.set('dreadvault_crossbow', new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
-  m.set('abyss_reaper', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).set(1, 15, 1, 0xe4c6ff).build(0.1));
-  m.set('voidheart_grimoire', openBookVox(0x1f1430, 0xd9ccef, 0x5a28b8, 0xe4c6ff, 0x9a6fe0));
-  m.set('cataclysm_greatsword', bladeVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, true));
-  m.set('chronicle_staff', ornateStaffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, 'crown'));
+  m.later('delver_fang', () => new Vox().set(1, 0, 1, 0x9aa1a8).box(1, 1, 1, 1, 3, 1, 0x4a3220).box(-1, 4, 1, 3, 4, 1, 0x9aa1a8).box(1, 5, 1, 1, 12, 1, 0xcfd7e0).set(2, 9, 1, 0x7fe9f5).set(1, 13, 1, 0x7fe9f5).build(0.1));
+  m.later('crypt_wand', () => ornateStaffVox(0x3b2c2a, 0x6b7078, 0xd9642c, 0xffe27a, 'prong'));
+  m.later('silver_reaver', () => bladeVox(0x2f343d, 0xdfe6ee, 0xc6d8ea, 0xffffff, true));
+  m.later('moonvault_bow', () => new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x7a8ca8).box(2, 3, 0, 3, 5, 0, 0xb8d4f0).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0xb8d4f0).box(1, 12, 0, 2, 13, 0, 0x7a8ca8).set(3, 7, 1, 0xffffff).build(0.1));
+  m.later('gilded_executioner', () => bladeVox(0x4a2a1a, 0xf2c94c, 0xe8b83a, 0xffffff, true));
+  m.later('aurelia_scepter', () => ornateStaffVox(0x5c3a20, 0xf2c94c, 0xffe27a, 0xffffff, 'crescent'));
+  m.later('obsidian_cleaver', () => new Vox().set(1, 0, 1, 0xd93a4a).box(1, 1, 1, 1, 4, 1, 0x2b2430).box(-2, 4, 1, 4, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 7, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).set(1, 17, 1, 0xffffff).build(0.1));
+  m.later('dreadvault_crossbow', () => new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
+  m.later('abyss_reaper', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).set(1, 15, 1, 0xe4c6ff).build(0.1));
+  m.later('voidheart_grimoire', () => openBookVox(0x1f1430, 0xd9ccef, 0x5a28b8, 0xe4c6ff, 0x9a6fe0));
+  m.later('cataclysm_greatsword', () => bladeVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, true));
+  m.later('chronicle_staff', () => ornateStaffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, 'crown'));
   // Craftable OP Relic Tools & Mythic Apex Weapons
-  m.set('vein_breaker', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
-  m.set('world_feller', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
-  m.set('harvest_scythe', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
-  m.set('dawnbreaker_blade', bladeVox(0x4a2a1a, 0xf2c94c, 0xff8a3a, 0xffffff, true));
+  m.later('vein_breaker', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
+  m.later('world_feller', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
+  m.later('harvest_scythe', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
+  m.later('dawnbreaker_blade', () => bladeVox(0x4a2a1a, 0xf2c94c, 0xff8a3a, 0xffffff, true));
   // The katanas: a bound grip, a round guard, and a thin blade (back and pale edge) that curves back
   // toward the tip. The edge carries the blade's lightning colour every few voxels.
   const katanaVox = (wrap, cord, guard, back, edge, spark) => {
@@ -942,12 +941,12 @@ export function buildItemModels(world) {
     }
     return v.build(0.1);
   };
-  m.set('sparkreed_katana', katanaVox(0x26344a, 0xd8d0bc, 0x3a3a40, 0xa8b2bc, 0xe8eef3, 0x8fd8ff));
-  m.set('stormline_katana', katanaVox(0x1c2c5a, 0x6ecbff, 0x2a2e3a, 0x8a96a6, 0xdcecff, 0x6ecbff));
-  m.set('nightbolt_katana', katanaVox(0x160a12, 0xe0182d, 0x0e0a10, 0x2a2430, 0xb8b0c8, 0x9b8cff));
-  m.set('astral_weaver_staff', ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff, 'crown'));
-  m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).set(1, 0, 0, 0xf2c94c).set(1, 14, 0, 0xf2c94c).build(0.1));
-  m.set('titan_crusher', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
+  m.later('sparkreed_katana', () => katanaVox(0x26344a, 0xd8d0bc, 0x3a3a40, 0xa8b2bc, 0xe8eef3, 0x8fd8ff));
+  m.later('stormline_katana', () => katanaVox(0x1c2c5a, 0x6ecbff, 0x2a2e3a, 0x8a96a6, 0xdcecff, 0x6ecbff));
+  m.later('nightbolt_katana', () => katanaVox(0x160a12, 0xe0182d, 0x0e0a10, 0x2a2430, 0xb8b0c8, 0x9b8cff));
+  m.later('astral_weaver_staff', () => ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff, 'crown'));
+  m.later('starfall_bow', () => new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).set(1, 0, 0, 0xf2c94c).set(1, 14, 0, 0xf2c94c).build(0.1));
+  m.later('titan_crusher', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
   /**
    * 3D voxel models for all 25 expanded craftable, droppable, and story/quest-unlocked weapons.
    *
@@ -989,52 +988,52 @@ export function buildItemModels(world) {
     .box(5, 8, 1, 6, 14, 1, edge)
     .box(-1, 10, 1, 0, 12, 1, blade)
     .build(0.1);
-  m.set('flint_dagger', new Vox().box(1, 0, 1, 1, 3, 1, 0x6b4a2b).box(0, 4, 1, 2, 4, 1, 0x8a7d72).box(1, 5, 1, 1, 9, 1, 0x9aa1a8).set(1, 10, 1, 0xd8dee6).build(0.1));
-  m.set('copper_spear', spearVox(HANDLE, 0x8a5a34, COPPER, 0xffc68a));
-  m.set('iron_warhammer', hammerVox(HANDLE, IRON, 0xdfe6ee));
-  m.set('iron_battleaxe', axeVox(HANDLE, IRON, 0xdfe6ee));
-  m.set('recurve_bow', bowVox(0x8a5a34, 0x4a2a1a, 0xd9a86c));
-  m.set('bone_bow', bowVox(0xe3dcc8, 0x6b4a2b, 0xf2c94c));
-  m.set('silver_rapier', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 3, 1, 0x5c3a20).box(0, 3, 0, 2, 4, 2, 0xf2c94c).box(1, 5, 1, 1, 15, 1, 0xdfe6ee).set(1, 16, 1, 0xffffff).build(0.1));
-  m.set('venom_fang_dagger', new Vox().set(1, 0, 1, 0x8be06a).box(1, 1, 1, 1, 3, 1, 0x3b4d2b).box(0, 4, 1, 2, 4, 1, 0x6aa84f).box(1, 5, 1, 1, 10, 1, 0x8be06a).set(2, 8, 1, 0x5a9440).set(1, 11, 1, 0xd8ffb0).build(0.1));
-  m.set('frostbite_halberd', axeVox(0xdfe6ee, 0x7fe9f5, 0xeafcff));
-  m.set('volcanic_greataxe', axeVox(0x3a2420, 0xd93a2a, 0xffa83a));
-  m.set('thunder_javelin_bow', bowVox(0x4b6a8f, 0xf2c94c, 0x7fd8ff, 0xfff2a8));
-  m.set('tidal_trident', new Vox().set(1, 0, 1, 0x7fe9f5).box(1, 1, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
-  m.set('sunforged_claymore', bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff, true));
-  m.set('glacier_wand', ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xffffff, 'prong'));
-  m.set('cinder_grimoire', openBookVox(0x8f2929, 0xf3e3c0, 0xd2551f, 0xffd36a, 0xf2c94c));
-  m.set('rimeglass_grimoire', openBookVox(0x2f5f8f, 0xeaf6ff, 0x5aaee0, 0xbff4ff, 0xdfe6ee));
-  m.set('stormcall_grimoire', openBookVox(0x2c3550, 0xeef0f6, 0x4b78c8, 0xfff27a, 0xf2c94c));
-  m.set('thornleaf_grimoire', openBookVox(0x3b5a2a, 0xeef3dc, 0x4f9a3a, 0xc8ff8a, 0x8a6a3a));
-  m.set('sunlit_grimoire', openBookVox(0xd9a83a, 0xfff8e6, 0xe08a2a, 0xffffff, 0xfff2a8));
-  m.set('gloomwrit_grimoire', openBookVox(0x241c2c, 0xcfc4d6, 0x4a3a5c, 0x9a6fe0, 0x5c4a70));
-  m.set('banshee_lute_staff', ornateStaffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff, 'ring'));
+  m.later('flint_dagger', () => new Vox().box(1, 0, 1, 1, 3, 1, 0x6b4a2b).box(0, 4, 1, 2, 4, 1, 0x8a7d72).box(1, 5, 1, 1, 9, 1, 0x9aa1a8).set(1, 10, 1, 0xd8dee6).build(0.1));
+  m.later('copper_spear', () => spearVox(HANDLE, 0x8a5a34, COPPER, 0xffc68a));
+  m.later('iron_warhammer', () => hammerVox(HANDLE, IRON, 0xdfe6ee));
+  m.later('iron_battleaxe', () => axeVox(HANDLE, IRON, 0xdfe6ee));
+  m.later('recurve_bow', () => bowVox(0x8a5a34, 0x4a2a1a, 0xd9a86c));
+  m.later('bone_bow', () => bowVox(0xe3dcc8, 0x6b4a2b, 0xf2c94c));
+  m.later('silver_rapier', () => new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 3, 1, 0x5c3a20).box(0, 3, 0, 2, 4, 2, 0xf2c94c).box(1, 5, 1, 1, 15, 1, 0xdfe6ee).set(1, 16, 1, 0xffffff).build(0.1));
+  m.later('venom_fang_dagger', () => new Vox().set(1, 0, 1, 0x8be06a).box(1, 1, 1, 1, 3, 1, 0x3b4d2b).box(0, 4, 1, 2, 4, 1, 0x6aa84f).box(1, 5, 1, 1, 10, 1, 0x8be06a).set(2, 8, 1, 0x5a9440).set(1, 11, 1, 0xd8ffb0).build(0.1));
+  m.later('frostbite_halberd', () => axeVox(0xdfe6ee, 0x7fe9f5, 0xeafcff));
+  m.later('volcanic_greataxe', () => axeVox(0x3a2420, 0xd93a2a, 0xffa83a));
+  m.later('thunder_javelin_bow', () => bowVox(0x4b6a8f, 0xf2c94c, 0x7fd8ff, 0xfff2a8));
+  m.later('tidal_trident', () => new Vox().set(1, 0, 1, 0x7fe9f5).box(1, 1, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
+  m.later('sunforged_claymore', () => bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff, true));
+  m.later('glacier_wand', () => ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xffffff, 'prong'));
+  m.later('cinder_grimoire', () => openBookVox(0x8f2929, 0xf3e3c0, 0xd2551f, 0xffd36a, 0xf2c94c));
+  m.later('rimeglass_grimoire', () => openBookVox(0x2f5f8f, 0xeaf6ff, 0x5aaee0, 0xbff4ff, 0xdfe6ee));
+  m.later('stormcall_grimoire', () => openBookVox(0x2c3550, 0xeef0f6, 0x4b78c8, 0xfff27a, 0xf2c94c));
+  m.later('thornleaf_grimoire', () => openBookVox(0x3b5a2a, 0xeef3dc, 0x4f9a3a, 0xc8ff8a, 0x8a6a3a));
+  m.later('sunlit_grimoire', () => openBookVox(0xd9a83a, 0xfff8e6, 0xe08a2a, 0xffffff, 0xfff2a8));
+  m.later('gloomwrit_grimoire', () => openBookVox(0x241c2c, 0xcfc4d6, 0x4a3a5c, 0x9a6fe0, 0x5c4a70));
+  m.later('banshee_lute_staff', () => ornateStaffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff, 'ring'));
   // Story & Quest-Unlocked Weapons
-  m.set('hesper_emberblade', bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8, false));
-  m.set('watcher_longbow', bowVox(0x6b3f22, 0xd96b27, 0xffc24a));
-  m.set('sealbreaker_lance', spearVox(0x382c66, 0xf2c94c, 0x9a7cf0, 0xffffff));
-  m.set('hearthkeeper_staff', ornateStaffVox(0x5c3a20, 0xf2c94c, 0xff7a2a, 0xfff2a8, 'crown'));
-  m.set('beastbane_cleaver', axeVox(0x5a3d2a, 0xc9a184, 0xff6a4a));
-  m.set('forgemaster_maul', hammerVox(0x4a2a1a, 0xf2c94c, 0xff7a2a));
-  m.set('arcanist_scepter', ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0xa87dff, 0xffffff, 'crescent'));
-  m.set('vanguard_banner_spear', spearVox(0x3a62b8, 0xf2c94c, 0xdfe6ee, 0x7fe9f5));
-  m.set('titan_eclipse_edge', bladeVox(0x221b30, 0xffd24a, 0x9a7cf0, 0xffffff, true));
-  m.set('rime_pickaxe', pickaxe(0x90d7e8));
-  m.set('coin', gladeCoin());
+  m.later('hesper_emberblade', () => bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8, false));
+  m.later('watcher_longbow', () => bowVox(0x6b3f22, 0xd96b27, 0xffc24a));
+  m.later('sealbreaker_lance', () => spearVox(0x382c66, 0xf2c94c, 0x9a7cf0, 0xffffff));
+  m.later('hearthkeeper_staff', () => ornateStaffVox(0x5c3a20, 0xf2c94c, 0xff7a2a, 0xfff2a8, 'crown'));
+  m.later('beastbane_cleaver', () => axeVox(0x5a3d2a, 0xc9a184, 0xff6a4a));
+  m.later('forgemaster_maul', () => hammerVox(0x4a2a1a, 0xf2c94c, 0xff7a2a));
+  m.later('arcanist_scepter', () => ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0xa87dff, 0xffffff, 'crescent'));
+  m.later('vanguard_banner_spear', () => spearVox(0x3a62b8, 0xf2c94c, 0xdfe6ee, 0x7fe9f5));
+  m.later('titan_eclipse_edge', () => bladeVox(0x221b30, 0xffd24a, 0x9a7cf0, 0xffffff, true));
+  m.later('rime_pickaxe', () => pickaxe(0x90d7e8));
+  m.later('coin', () => gladeCoin());
   // animal goods and what creatures drop
-  m.set('feather', new Vox().box(0, 0, 0, 0, 2, 0, 0xd9c9a8).box(-1, 3, 0, 1, 8, 0, 0xfff6e3).box(0, 9, 0, 0, 10, 0, 0xfff6e3).set(-2, 5, 0, 0xe9dcc4).set(2, 6, 0, 0xe9dcc4).build(0.1));
-  m.set('bone', new Vox().box(0, 1, 0, 6, 1, 0, 0xf3e6cc).box(-1, 0, 0, -1, 2, 0, 0xf3e6cc).box(7, 0, 0, 7, 2, 0, 0xf3e6cc).set(-2, 0, 0, 0xe4d4b4).set(-2, 2, 0, 0xe4d4b4).set(8, 0, 0, 0xe4d4b4).set(8, 2, 0, 0xe4d4b4).build(0.1));
-  m.set('leather', new Vox().box(0, 0, 0, 6, 0, 5, mix([0x8a5a34, 0x7a4b2c, 0x9a6a40], 90)).box(1, 1, 1, 5, 1, 4, 0x9a6a40).build(0.1));
-  m.set('leather_cap', hat(0x8a5a34, 'cap'));
-  m.set('leather_tunic', tunic(0x8a5a34, 'leather'));
-  m.set('leather_boots', boots(0x8a5a34, 'leather'));
-  m.set('gloom_shard', new Vox().box(0, 0, 0, 1, 2, 1, 0x46336b).box(0, 3, 0, 0, 6, 0, 0x9a6fd6).box(1, 3, 1, 1, 4, 1, 0x6a4fa0).set(0, 7, 0, 0xd9c2ff).build(0.1));
-  m.set('brute_tusk', new Vox().box(0, 0, 0, 1, 1, 1, 0x634857).box(0, 2, 0, 1, 4, 0, 0xf3e6cc).box(1, 5, 0, 1, 7, 0, 0xf3e6cc).set(2, 8, 0, 0xfff6e3).build(0.1));
-  m.set('venom_sac', new Vox().blob(0, 2, 0, 2.3, 2.4, 2.1, mix([0x6aa84f, 0x8be06a, 0x5a9440], 91), 0.1, 91).box(0, 4, 0, 0, 5, 0, 0x436a30).set(-1, 1, 2, 0xd8ffb0).build(0.1));
-  m.set('golem_core', new Vox().blob(0, 2.2, 0, 2.4, 2.2, 2.4, mix([0x8b9098, 0x9a9fa6], 92), 0.1, 92).box(-1, 2, 2, 0, 3, 2, 0x7ff0ff).set(0, 4, 0, 0x7ff0ff).build(0.1));
+  m.later('feather', () => new Vox().box(0, 0, 0, 0, 2, 0, 0xd9c9a8).box(-1, 3, 0, 1, 8, 0, 0xfff6e3).box(0, 9, 0, 0, 10, 0, 0xfff6e3).set(-2, 5, 0, 0xe9dcc4).set(2, 6, 0, 0xe9dcc4).build(0.1));
+  m.later('bone', () => new Vox().box(0, 1, 0, 6, 1, 0, 0xf3e6cc).box(-1, 0, 0, -1, 2, 0, 0xf3e6cc).box(7, 0, 0, 7, 2, 0, 0xf3e6cc).set(-2, 0, 0, 0xe4d4b4).set(-2, 2, 0, 0xe4d4b4).set(8, 0, 0, 0xe4d4b4).set(8, 2, 0, 0xe4d4b4).build(0.1));
+  m.later('leather', () => new Vox().box(0, 0, 0, 6, 0, 5, mix([0x8a5a34, 0x7a4b2c, 0x9a6a40], 90)).box(1, 1, 1, 5, 1, 4, 0x9a6a40).build(0.1));
+  m.later('leather_cap', () => hat(0x8a5a34, 'cap'));
+  m.later('leather_tunic', () => tunic(0x8a5a34, 'leather'));
+  m.later('leather_boots', () => boots(0x8a5a34, 'leather'));
+  m.later('gloom_shard', () => new Vox().box(0, 0, 0, 1, 2, 1, 0x46336b).box(0, 3, 0, 0, 6, 0, 0x9a6fd6).box(1, 3, 1, 1, 4, 1, 0x6a4fa0).set(0, 7, 0, 0xd9c2ff).build(0.1));
+  m.later('brute_tusk', () => new Vox().box(0, 0, 0, 1, 1, 1, 0x634857).box(0, 2, 0, 1, 4, 0, 0xf3e6cc).box(1, 5, 0, 1, 7, 0, 0xf3e6cc).set(2, 8, 0, 0xfff6e3).build(0.1));
+  m.later('venom_sac', () => new Vox().blob(0, 2, 0, 2.3, 2.4, 2.1, mix([0x6aa84f, 0x8be06a, 0x5a9440], 91), 0.1, 91).box(0, 4, 0, 0, 5, 0, 0x436a30).set(-1, 1, 2, 0xd8ffb0).build(0.1));
+  m.later('golem_core', () => new Vox().blob(0, 2.2, 0, 2.4, 2.2, 2.4, mix([0x8b9098, 0x9a9fa6], 92), 0.1, 92).box(-1, 2, 2, 0, 3, 2, 0x7ff0ff).set(0, 4, 0, 0x7ff0ff).build(0.1));
   // Mythic relic: faceted royal-violet crystal bound in gold rings, dropped by Mythical quests
-  m.set('mythic_relic', new Vox()
+  m.later('mythic_relic', () => new Vox()
     .box(-1, 1, -1, 1, 5, 1, 0x8a5ad9)
     .box(0, 0, 0, 0, 6, 0, 0xd8b4ff)
     .box(-2, 2, 0, 2, 4, 0, 0xf2c94c)
@@ -1051,41 +1050,41 @@ export function buildItemModels(world) {
    * Why: Every registered item in `ITEMS` requires a voxel mesh for HUD/inventory/crafting icons.
    * Benefits: Immediate visual recognition across crafting grids, drops, and reward tooltips.
    */
-  m.set('silk_thread', new Vox()
+  m.later('silk_thread', () => new Vox()
     .box(1, 0, 1, 3, 0, 3, 0x8a5a34).box(1, 5, 1, 3, 5, 3, 0x8a5a34)
     .box(1, 1, 1, 3, 4, 3, 0xe8e0ff).box(2, 2, 0, 2, 3, 4, 0xc8b4ff).set(0, 2, 2, 0xffffff)
     .build(0.1));
-  m.set('sunweave_cloth', new Vox()
+  m.later('sunweave_cloth', () => new Vox()
     .box(0, 0, 0, 6, 2, 4, 0xf2c94c).box(1, 1, 0, 5, 3, 4, 0xfff2c0)
     .box(0, 1, 1, 6, 1, 3, 0xd99038).set(3, 3, 2, 0xffffff)
     .build(0.1));
-  m.set('tide_pearl', new Vox()
+  m.later('tide_pearl', () => new Vox()
     .blob(0, 2, 0, 2.2, 2.2, 2.2, mix([0x38d9e8, 0x7ff5ff, 0x269cb0], 93), 0.1, 93)
     .set(0, 4, 0, 0xffffff).set(2, 2, 1, 0xeafcff)
     .build(0.1));
-  m.set('ember_heart', new Vox()
+  m.later('ember_heart', () => new Vox()
     .blob(0, 2, 0, 2.2, 2.2, 2.2, mix([0xd93822, 0xff7a2a, 0x3a2024], 94), 0.15, 94)
     .box(-1, 2, 1, 1, 3, 2, 0xffd24a).set(0, 4, 0, 0xfff2a8)
     .build(0.1));
-  m.set('frost_heart', new Vox()
+  m.later('frost_heart', () => new Vox()
     .box(0, 0, 0, 2, 5, 2, 0x7fe9f5).box(-1, 1, 1, 3, 3, 1, 0xbfefff)
     .box(1, 1, -1, 1, 4, 3, 0xd9f8ff).set(1, 6, 1, 0xffffff)
     .build(0.1));
-  m.set('gale_feather', new Vox()
+  m.later('gale_feather', () => new Vox()
     .box(0, 0, 0, 0, 2, 0, 0xf2c94c).box(-1, 3, 0, 1, 8, 0, 0xbfefff)
     .box(0, 9, 0, 0, 11, 0, 0xffffff).set(-2, 5, 0, 0x7fd8ff).set(2, 7, 0, 0x7fd8ff)
     .build(0.1));
-  m.set('rune_vellum', new Vox()
+  m.later('rune_vellum', () => new Vox()
     .box(0, 0, 0, 5, 4, 1, 0xf2e6c9).box(0, 0, 0, 5, 0, 2, 0xd9c28f).box(0, 4, 0, 5, 4, 2, 0xd9c28f)
     .box(2, 1, 2, 3, 3, 2, 0x9a6fe0).set(2, 2, 2, 0x7fe9f5).set(4, 2, 2, 0xd93a4a)
     .build(0.1));
-  m.set('astral_thread', new Vox()
+  m.later('astral_thread', () => new Vox()
     .box(1, 0, 1, 3, 0, 3, 0xf2c94c).box(1, 5, 1, 3, 5, 3, 0xf2c94c)
     .box(1, 1, 1, 3, 4, 3, 0x9a6fe0).box(0, 2, 2, 4, 3, 2, 0x7fe9f5).set(2, 6, 2, 0xffffff)
     .build(0.1));
-  m.set('snapper_fang', new Vox().box(0, 0, 0, 2, 1, 1, 0x2f5f6a).box(0, 2, 0, 1, 4, 0, 0xe6ecef).box(0, 5, 0, 0, 7, 0, 0xffffff).build(0.1));
-  m.set('ember_axe', axe(0xff9845));
-  m.set('diving_mask', new Vox().box(0, 0, 0, 6, 3, 0, 0x2b2b33).box(1, 1, 0, 2, 2, 0, 0x6fc3e8).box(4, 1, 0, 5, 2, 0, 0x6fc3e8).box(-1, 1, 1, -1, 2, 3, 0x2b2b33).box(7, 1, 1, 7, 2, 3, 0x2b2b33).build(0.1));
+  m.later('snapper_fang', () => new Vox().box(0, 0, 0, 2, 1, 1, 0x2f5f6a).box(0, 2, 0, 1, 4, 0, 0xe6ecef).box(0, 5, 0, 0, 7, 0, 0xffffff).build(0.1));
+  m.later('ember_axe', () => axe(0xff9845));
+  m.later('diving_mask', () => new Vox().box(0, 0, 0, 6, 3, 0, 0x2b2b33).box(1, 1, 0, 2, 2, 0, 0x6fc3e8).box(4, 1, 0, 5, 2, 0, 0x6fc3e8).box(-1, 1, 1, -1, 2, 3, 0x2b2b33).box(7, 1, 1, 7, 2, 3, 0x2b2b33).build(0.1));
   return m;
 }
 

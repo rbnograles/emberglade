@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
-import { toGeometry, turnOf, doorTurn, ahead, viewBounds, viewRadius } from './chunks.js';
+import { toGeometry, turnOf, doorTurn, ahead, viewBounds, viewRadius, sidesFinder } from './chunks.js';
 import { mergeModels } from '../engine/voxel.js';
 import { roofItem, roofTurn } from '../../world/settlements/castle-roofs.js';
 import { STOREY } from '../../world/generation/worldstate.js';
@@ -18,17 +18,26 @@ import { OBJECTS } from '../../world/features/objects.js';
 import { glancingWater } from '../effects/surface-fx.js';
 import { BatchPages } from '../engine/batch-pages.js';
 import { dewhavenTotemModel } from './homestead.js';
+import { deepTest, indoorTest, shellPiece } from './interiors.js';
+import { boxable, boxModel } from './far-models.js';
 
 // too small to see from a hundred tiles, and many: left out
 const SMALL = /^(flower|tallgrass|stick|pebble|clam|glowcap|vine|crop|soil|torch)/;
 
-const addDistantRow = (world, gen, models, cx, z, out) => {
+// What one chunk's rows share while they are listed: which storeys are indoors, and what hides the
+// sides of a wall. Made once a chunk, since a chunk is listed a row at a time.
+const chunkContext = (world, gen) => ({ indoors: indoorTest(world), deep: deepTest(gen), sidesOf: sidesFinder(world, gen) });
+
+const addDistantRow = (world, gen, models, cx, z, out, ctx = chunkContext(world, gen)) => {
   const model = (id) => (models.has(id) ? models.get(id) : null);
-  const add = (id, x, y, z, rot = 0, scale = 1) => {
-    const m = model(id);
-    if (m) out.push({ m, x, y, z, rot, scale });
+  const add = (id, x, y, z, rot = 0, scale = 1, sides = undefined, box = false) => {
+    const m = box && models.has(id) ? boxModel(models.get(id)) : model(id);
+    if (!m || ctx.deep(Math.floor(x), Math.floor(z), y)) return;
+    out.push(sides ? { m, x, y, z, rot, scale, sides } : { m, x, y, z, rot, scale });
   };
-  const addPlaced = (obj, x, y, z, level) => {
+  // Nothing inside a building shows from this far; a wall's faces against its neighbours are left out.
+  const addPlaced = (obj, x, y, z, level, water = false) => {
+    if (!shellPiece(obj.t) && ctx.indoors(x, z, level)) return;
     const od = OBJECTS[obj.t];
     const door = obj.t === 'door' || !!od?.door;
     const fence = obj.t === 'fence' || !!od?.fence;
@@ -37,7 +46,8 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
       : fence ? obj.t + '_post'
         : gate ? obj.t + (obj.open ? '_open' : '')
           : obj.t;
-    add(id, x + 0.5, y, z + 0.5, door ? doorTurn(world, x, z, obj, level) : gate && obj.t === 'gate' ? 0 : turnOf(obj));
+    const box = boxable(obj.t); // walls, stairs and doors as plain boxes
+    add(id, x + 0.5, y, z + 0.5, door ? doorTurn(world, x, z, obj, level) : gate && obj.t === 'gate' ? 0 : turnOf(obj), 1, od?.block && !water ? ctx.sidesOf(x, z, level) : undefined, box);
   };
   for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
     const tile = gen.tile(x, z), px = x + 0.5, pz = z + 0.5;
@@ -58,7 +68,7 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
       continue;
     }
     if (obj.placed) {
-      addPlaced(obj, x, y, z, 0);
+      addPlaced(obj, x, y, z, 0, !!tile.water);
       continue;
     }
     // grown things look as they do close up: the same variant, turn and size (see Chunks.buildObjects)
@@ -70,8 +80,8 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
 
 // What a distant chunk draws: [{ m, x, y, z, rot, scale }], ready for mergeModels.
 export function distantList(world, gen, models, cx, cz) {
-  const out = [];
-  for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) addDistantRow(world, gen, models, cx, z, out);
+  const out = [], ctx = chunkContext(world, gen);
+  for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) addDistantRow(world, gen, models, cx, z, out, ctx);
   return out;
 }
 
@@ -144,10 +154,10 @@ export class DistantChunks {
       this.pending = null;
     } else if (missing.length) {
       const [, cx, cz] = missing[0], key = cx + ',' + cz;
-      if (!this.pending || this.pending.key !== key) this.pending = { key, cx, cz, row: 0, list: [] };
+      if (!this.pending || this.pending.key !== key) this.pending = { key, cx, cz, row: 0, list: [], ctx: chunkContext(this.world, this.gen) };
       if (this.pending.row < CHUNK) {
         do {
-          addDistantRow(this.world, this.gen, this.models, cx, cz * CHUNK + this.pending.row, this.pending.list);
+          addDistantRow(this.world, this.gen, this.models, cx, cz * CHUNK + this.pending.row, this.pending.list, this.pending.ctx);
           this.pending.row++;
         } while (this.pending.row < CHUNK && performance.now() - start < ms);
       } else {
