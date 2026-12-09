@@ -4,9 +4,10 @@ import { CAMP_WARD_HEIGHT } from '../../src/world/features/camp.js';
 import { CampSmoke } from '../../src/render/effects/camp-smoke.js';
 import { distantList } from '../../src/render/environment/distant.js';
 import { homesteadModels } from '../../src/render/environment/homestead.js';
+import { ModelSet } from '../../src/render/engine/model-set.js';
 import { TotemBeams } from '../../src/render/effects/totem-beams.js';
 
-const models = new Map();
+const models = new ModelSet();
 homesteadModels(models);
 const modelTop = (model) => {
   const result = new THREE.Box3();

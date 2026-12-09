@@ -673,7 +673,7 @@ const SHAPES = { trail_cart: buggy, boat, cutter, galleon, submarine, motorbike,
 
 // ---- the parts as you carry them ----
 function parts(m) {
-  const add = (id, v, size = 0.11) => m.set(id, v.build(size));
+  const add = (id, v, size = 0.11) => m.later(id, () => v.build(size));
   add('wheel', new Vox().box(1, 0, 0, 4, 5, 0, P.tyre).box(0, 1, 0, 5, 4, 0, P.tyre)
     .box(1, 1, 0, 4, 4, 0, P.oakL).box(2, 1, 0, 3, 4, 0, P.oak).box(1, 2, 0, 4, 3, 0, P.oak).box(2, 2, 0, 3, 3, 0, P.ironL));
   add('axle', wheel(wheel(new Vox().box(-1, 1, -3, -1, 1, 3, P.iron), 0, -5), 0, 4), 0.13);
@@ -789,22 +789,22 @@ export function addVehicleModels(m) {
   for (const [kind, shape] of Object.entries(SHAPES)) {
     // each kind has its own voxel size, so that the finished thing is as long as the real one
     const steps = VEHICLES[kind].parts.length, size = VEHICLES[kind].modelSize;
-    for (let done = 0; done < steps; done++) m.set(kind + '@' + done, buildVehicle(shape, done, size));
-    m.set(kind, buildVehicle(shape, steps, size));
+    for (let done = 0; done < steps; done++) m.later(kind + '@' + done, () => buildVehicle(shape, done, size));
+    m.later(kind, () => buildVehicle(shape, steps, size));
     // the same things small enough to carry: the finished vehicle, and the bare frame it starts as
-    m.set(kind + '#item', buildItem(shape(steps)));
-    m.set(VEHICLES[kind].frame, buildItem(shape(0)));
+    m.later(kind + '#item', () => buildItem(shape(steps)));
+    m.later(VEHICLES[kind].frame, () => buildItem(shape(0)));
   }
   parts(m);
   const wood = (x, y, z) => [P.oak, P.oakL, P.oak, P.oakD][(x * 3 + y * 5 + z * 7 + 40) % 4];
   const soaked = (x, y, z) => [0x4d4a3a, 0x5a5644, 0x454334][(x * 3 + y * 5 + z * 7 + 40) % 3];
-  m.set('treasure_chest', treasure(wood, P.ironD));
-  m.set('sunken_chest', treasure(soaked, 0x3f5a52, { weed: true }));
-  m.set('treasure_open', treasure(wood, P.ironD, { open: true }));
+  m.later('treasure_chest', () => treasure(wood, P.ironD));
+  m.later('sunken_chest', () => treasure(soaked, 0x3f5a52, { weed: true }));
+  m.later('treasure_open', () => treasure(wood, P.ironD, { open: true }));
   // the better the tier, the brighter its bands: green, blue, violet, gold, rose, starlight
   CHEST_TIERS.forEach((tier, i) => {
     if (!i) return;
-    m.set('treasure_chest@' + i, treasure(wood, tier.colour));
-    m.set('sunken_chest@' + i, treasure(soaked, tier.colour, { weed: true }));
+    m.later('treasure_chest@' + i, () => treasure(wood, tier.colour));
+    m.later('sunken_chest@' + i, () => treasure(soaked, tier.colour, { weed: true }));
   });
 }

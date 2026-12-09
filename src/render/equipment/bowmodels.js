@@ -109,12 +109,12 @@ function addArrow(v, look, x = 0, y0 = 0) {
 export const singleArrow = (id, size = 0.05) => addArrow(new Vox(), ARROW_LOOKS[id] ?? ARROW_LOOKS.arrow).build(size, { jitter: 0.02 });
 
 export function addBowModels(m) {
-  m.set('hunting_bow', huntingBow());
-  m.set('longbow', longbow());
-  m.set('crossbow', crossbow());
-  m.set('arbalest', arbalest());
+  m.later('hunting_bow', () => huntingBow());
+  m.later('longbow', () => longbow());
+  m.later('crossbow', () => crossbow());
+  m.later('arbalest', () => arbalest());
   // arrows in the pack are a small bundle of three, so the icon reads at a glance
   for (const [id, look] of Object.entries(ARROW_LOOKS)) {
-    m.set(id, addArrow(addArrow(addArrow(new Vox(), look, -4, 0), look, 4, 0), look, 0, 2).build(0.1));
+    m.later(id, () => addArrow(addArrow(addArrow(new Vox(), look, -4, 0), look, 4, 0), look, 0, 2).build(0.1));
   }
 }

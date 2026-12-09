@@ -212,15 +212,15 @@ export const mountLook = (v) => v.kind + (v.coat === 'white' ? '#white' : '') + 
 export function addMountModels(m) {
   addWholeModels(m, WILD); // as they are found
   const steed = WILD.wild_horse, back = steed.back;
-  m.set('horse', saddled(steed, back, 0x5f7a4a));
-  m.set('horse#barded', saddled(steed, back, 0x5f7a4a, barding(steed, 0x3f6f96)));
-  m.set('unicorn', saddled(WILD.wild_unicorn, back, 0xad85e2));
-  m.set('pegasus', saddled(WILD.wild_pegasus, back, 0x3f6f96));
-  m.set('camel', saddled(WILD.wild_camel, 13, 0xb8433a, (v) => v.box(-4, 11, -3, -3, 13, 2, 0xc9a56a).box(3, 11, -3, 4, 12, 2, 0xc9a56a))); // packs fore and aft of the hump
+  m.later('horse', () => saddled(steed, back, 0x5f7a4a));
+  m.later('horse#barded', () => saddled(steed, back, 0x5f7a4a, barding(steed, 0x3f6f96)));
+  m.later('unicorn', () => saddled(WILD.wild_unicorn, back, 0xad85e2));
+  m.later('pegasus', () => saddled(WILD.wild_pegasus, back, 0x3f6f96));
+  m.later('camel', () => saddled(WILD.wild_camel, 13, 0xb8433a, (v) => v.box(-4, 11, -3, -3, 13, 2, 0xc9a56a).box(3, 11, -3, 4, 12, 2, 0xc9a56a))); // packs fore and aft of the hump
   // war horses: half as big again, black under a red blanket or white under a blue one
   const black = WILD.black_war_horse, white = WILD.white_war_horse;
-  m.set('war_horse', saddled(black, back, 0xb8433a));
-  m.set('war_horse#barded', saddled(black, back, 0xb8433a, barding(black, 0xb8433a)));
-  m.set('war_horse#white', saddled(white, back, 0x3f6f96));
-  m.set('war_horse#white#barded', saddled(white, back, 0x3f6f96, barding(white, 0x3f6f96)));
+  m.later('war_horse', () => saddled(black, back, 0xb8433a));
+  m.later('war_horse#barded', () => saddled(black, back, 0xb8433a, barding(black, 0xb8433a)));
+  m.later('war_horse#white', () => saddled(white, back, 0x3f6f96));
+  m.later('war_horse#white#barded', () => saddled(white, back, 0x3f6f96, barding(white, 0x3f6f96)));
 }

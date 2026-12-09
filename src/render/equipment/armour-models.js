@@ -435,13 +435,13 @@ export function wornArmourParts(id) {
 export function addArmourModels(m) {
   for (const [family, { arms, legs, shoulders: sh }] of Object.entries(LIMB_PIECES)) {
     const kind = KINDS[family] ?? 'plate';
-    m.set(arms, gloves(ARMOUR_ITEMS[arms].color, kind));
-    m.set(legs, trousers(ARMOUR_ITEMS[legs].color, kind));
-    m.set(sh, shoulders(ARMOUR_ITEMS[sh].color, kind));
+    m.later(arms, () => gloves(ARMOUR_ITEMS[arms].color, kind));
+    m.later(legs, () => trousers(ARMOUR_ITEMS[legs].color, kind));
+    m.later(sh, () => shoulders(ARMOUR_ITEMS[sh].color, kind));
   }
-  for (const [id, [set, r, end]] of SET_PIECES) m.set(id, iconVox(set, r, end).build(0.1, { jitter: 0 }));
+  for (const [id, [set, r, end]] of SET_PIECES) m.later(id, () => iconVox(set, r, end).build(0.1, { jitter: 0 }));
   // the workbench families' pieces, crafted by hand (crafted-armour.js), over their older models
-  for (const [id, [look, end]] of CRAFTED_PIECES()) m.set(id, iconOf(craftedVox(look, end)).build(0.1, { jitter: 0 }));
+  for (const [id, [look, end]] of CRAFTED_PIECES()) m.later(id, () => iconOf(craftedVox(look, end)).build(0.1, { jitter: 0 }));
 }
 
 // shared with render/mecha-armour.js
